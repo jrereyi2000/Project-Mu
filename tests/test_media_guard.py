@@ -216,14 +216,6 @@ class HeartbeatTests(unittest.TestCase):
 
 
 class TimeoutTests(unittest.TestCase):
-    def test_the_gemini_client_carries_a_per_request_timeout(self):
-        with mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "42"}), \
-                mock.patch("google.genai.Client") as client:
-            media_guard.gemini_client("KEY")
-        options = client.call_args.kwargs["http_options"]
-        self.assertEqual(options["timeout"], 42_000)      # google-genai takes milliseconds
-        self.assertEqual(client.call_args.kwargs["api_key"], "KEY")
-
     def test_the_go_client_carries_the_same_timeout(self):
         """The default writer is a Go model, so the Go transport is the client most likely to stall."""
         from newsroom.tool_loop import go_transport
@@ -234,33 +226,26 @@ class TimeoutTests(unittest.TestCase):
         options = client.call_args.kwargs["http_options"]
         self.assertEqual(options.timeout, 90_000)
 
+    def test_the_go_client_carries_the_default_timeout(self):
+        from newsroom.tool_loop import go_transport
+        os.environ.pop(media_guard.CALL_TIMEOUT_ENV, None)
+        with mock.patch.dict(os.environ, {go_transport.GO_KEY_ENV: "oc_sk_test"}), \
+                mock.patch("google.genai.Client") as client:
+            go_transport.go_client(label="test")
+        options = client.call_args.kwargs["http_options"]
+        self.assertEqual(options.timeout, 300_000)       # milliseconds, the SDK's unit
+
     def test_every_media_client_builder_passes_the_timeout(self):
         from newsroom import fact_gate, social_publish
-        with mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "11"}), \
-                mock.patch("google.genai.Client") as client, \
-                mock.patch("newsroom.social_writer.load_api_key", lambda: "KEY"), \
-                mock.patch.object(fact_gate, "_env", lambda name: "KEY"):
-            fact_gate.client_for_model("gemini-3.8-flash")
-            social_publish._gemini_client()
+        from newsroom.tool_loop import go_transport
+        with mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "11",
+                                          go_transport.GO_KEY_ENV: "oc_sk_test"}), \
+                mock.patch("google.genai.Client") as client:
+            fact_gate.client_for_model("deepseek-v4.1-flash")
+            social_publish._model_client("glm-5.3-flash")
         self.assertEqual(client.call_count, 2)
         for call in client.call_args_list:
-            self.assertEqual(call.kwargs["http_options"]["timeout"], 11_000)
-
-    def test_the_client_call_gemini_builds_carries_the_default_timeout(self):
-        """F1's root: `call_gemini` itself, which is what the takes call and every fallback reach."""
-        from engines import llm_provider
-        captured = {}
-
-        def stop_before_the_network(**kwargs):
-            captured.update(kwargs)
-            raise RuntimeError("stop here")
-
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop(media_guard.CALL_TIMEOUT_ENV, None)
-            with mock.patch("google.genai.Client", stop_before_the_network):
-                with self.assertRaises(RuntimeError):
-                    llm_provider.call_gemini("a prompt", model="gemini-3.8-flash")
-        self.assertEqual(captured["http_options"]["timeout"], 300_000)   # milliseconds, google-genai's unit
+            self.assertEqual(call.kwargs["http_options"].timeout, 11_000)
 
     def test_a_database_connect_is_bounded(self):
         with mock.patch.dict(os.environ, {media_guard.CONNECT_TIMEOUT_ENV: "7"}):
@@ -288,24 +273,14 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(retry.exp_base, 2.0)
         self.assertEqual(retry.jitter, 1.0)
 
-    def test_the_gemini_and_go_clients_carry_the_retry_options(self):
+    def test_the_go_client_carries_the_retry_options(self):
         from newsroom.tool_loop import go_transport
-
-        def retry_of(options):
-            """`retry_options` from the dict `gemini_client` passes or the `HttpOptions` `go_client` builds."""
-            if hasattr(options, "retry_options"):
-                return options.retry_options
-            return options["retry_options"]
-
         with mock.patch.dict(os.environ, {go_transport.GO_KEY_ENV: "oc_sk_test"}), \
                 mock.patch("google.genai.Client") as client:
-            media_guard.gemini_client("KEY")
             go_transport.go_client(label="test")
-        retries = [retry_of(call.kwargs["http_options"]) for call in client.call_args_list]
-        self.assertEqual(len(retries), 2)
-        for retry in retries:
-            self.assertEqual(retry.http_status_codes, [429, 500, 502, 503, 504])
-            self.assertEqual(retry.attempts, 4)
+        retry = client.call_args.kwargs["http_options"].retry_options
+        self.assertEqual(retry.http_status_codes, [429, 500, 502, 503, 504])
+        self.assertEqual(retry.attempts, 4)
 
     def test_mu_media_retry_attempts_overrides_the_default(self):
         with mock.patch.dict(os.environ, {media_guard.RETRY_ATTEMPTS_ENV: "7"}):
@@ -332,12 +307,12 @@ class RetryTests(unittest.TestCase):
                 self.assertEqual(media_guard.is_rate_limit_text(text), expected)
 
 
-class GoogleRateLimitTextTests(unittest.TestCase):
-    """AUDIT NP-H1: Google's two real 429 bodies are transient throttles, not the spent Go allowance.
+class ProviderRateLimitTextTests(unittest.TestCase):
+    """AUDIT NP-H1: the SDK's two real 429 bodies are transient throttles, not the spent Go allowance.
 
-    The bodies are the ones `repro_u2_retry.py` saw from the SDK (`GOOGLE_429` / `GOOGLE_429_SHORT`), flattened
-    exactly as the two callers flatten them: `"Gemini error: {e}"` (weekly_run's requeue predicate) and
-    `"ClientError: {e}"` (_publish's retry pass). Both used to come back False, so neither retry ever fired.
+    The bodies are the ones `repro_u2_retry.py` saw from the SDK, flattened exactly as the two callers flatten
+    them: `"Go model error: {e}"` (weekly_run's requeue predicate) and `"ClientError: {e}"` (_publish's retry
+    pass). Both used to come back False, so neither retry ever fired.
     """
 
     GOOGLE_429_QUOTA = {"error": {
@@ -355,26 +330,26 @@ class GoogleRateLimitTextTests(unittest.TestCase):
     GO_ALLOWANCE_429 = {"error": {"code": 429, "message": "You have reached your weekly usage limit",
                                   "status": "RESOURCE_EXHAUSTED"}}
 
-    def test_both_real_google_bodies_are_rate_limits(self):
+    def test_both_real_provider_bodies_are_rate_limits(self):
         from google.genai import errors
         for body in (self.GOOGLE_429_QUOTA, self.GOOGLE_429_EXHAUSTED):
             with self.subTest(message=body["error"]["message"][:40]):
                 self.assertTrue(media_guard.is_rate_limit_text(
-                    "Gemini error: " + str(errors.ClientError(429, body))))
+                    "Go model error: " + str(errors.ClientError(429, body))))
                 self.assertTrue(media_guard.is_rate_limit_text(
                     f"ClientError: {errors.ClientError(429, body)}"))
 
     def test_a_go_allowance_behind_a_429_is_still_not_a_rate_limit(self):
         from google.genai import errors
         self.assertFalse(media_guard.is_rate_limit_text(
-            "Gemini error: " + str(errors.ClientError(429, self.GO_ALLOWANCE_429))))
+            "Go model error: " + str(errors.ClientError(429, self.GO_ALLOWANCE_429))))
 
     def test_a_column_number_that_only_looks_like_a_429_is_not_a_rate_limit(self):
         self.assertFalse(media_guard.is_rate_limit_text(
-            "Gemini error: Expecting ',' delimiter: line 1 column 4291 (char 4290)"))
+            "Go model error: Expecting ',' delimiter: line 1 column 4291 (char 4290)"))
 
     def test_the_shared_allowance_rule_matches_too(self):
-        """The same rule decides `go_allowance_error`, so a per-minute throttle never spends a paid Gemini call."""
+        """The same rule decides `go_allowance_error`, so a per-minute throttle never retries a spent allowance."""
         from google.genai import errors
         from engines import llm_provider
         self.assertFalse(llm_provider.go_allowance_error(
@@ -392,32 +367,18 @@ class GoogleRateLimitTextTests(unittest.TestCase):
 
 
 class MediaClientRetryCoverageTests(unittest.TestCase):
-    """AUDIT NP-M2: the clients the article pool reaches outside media_guard carry the retry policy too."""
+    """AUDIT NP-M2: the Go-transport clients the article pool reaches outside media_guard carry the retry policy."""
 
-    def test_the_takes_extraction_client_carries_the_retry_policy(self):
+    def test_the_go_transport_client_carries_the_retry_policy_and_timeout(self):
         from engines import llm_provider
-        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "KEY"}), \
+        from newsroom.tool_loop import go_transport
+        with mock.patch.dict(os.environ, {go_transport.GO_KEY_ENV: "oc_sk_test"}), \
                 mock.patch("google.genai.Client") as client:
-            llm_provider.call_gemini("a headline and an article", "gemini-3.8-flash", label="takes")
+            go_transport.go_client(label="takes")
         opts = client.call_args.kwargs["http_options"]
-        self.assertEqual(opts["retry_options"].http_status_codes, [429, 500, 502, 503, 504])
-        self.assertEqual(opts["retry_options"].attempts, media_guard.DEFAULT_RETRY_ATTEMPTS)
-        self.assertEqual(opts["timeout"], llm_provider.call_timeout_ms())
-
-    def test_the_league_memory_embedder_carries_the_retry_policy_with_its_own_timeout(self):
-        from newsroom import league_memory
-        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "KEY"}), \
-                mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
-                mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
-                mock.patch("db.llm_usage.log_usage"), \
-                mock.patch("google.genai.Client") as client:
-            client.return_value.models.embed_content.return_value = mock.Mock(
-                embeddings=[mock.Mock(values=[0.1, 0.2])])
-            vectors = league_memory.embed_text(["hello"])
-        self.assertEqual(vectors, [[0.1, 0.2]])
-        opts = client.call_args.kwargs["http_options"]
-        self.assertEqual(opts["timeout"], 30_000)
-        self.assertEqual(opts["retry_options"].http_status_codes, [429, 500, 502, 503, 504])
+        self.assertEqual(opts.retry_options.http_status_codes, [429, 500, 502, 503, 504])
+        self.assertEqual(opts.retry_options.attempts, media_guard.DEFAULT_RETRY_ATTEMPTS)
+        self.assertEqual(opts.timeout, llm_provider.call_timeout_ms())
 
 
 class _Cur:
@@ -474,8 +435,6 @@ class MediaRunProgressTests(unittest.TestCase):
         statements = []
 
         class _Dispatcher:
-            api_key = "KEY"
-
             def __init__(self, debug_mode=False):
                 statements.append("dispatcher")
 
@@ -581,42 +540,47 @@ def _call_with_deadline(call, limit: float):
 
 
 class StalledResponseTests(unittest.TestCase):
-    """F1: the client `call_gemini` builds itself is timed, so a stalled response raises instead of hanging.
+    """F1: the Go client the media step builds is timed, so a stalled response raises instead of hanging.
 
     These are real calls to a real (local, stalled) socket, not assertions about a mock's keyword arguments:
     a google-genai upgrade that changed the unit or dropped the field fails here (auditor F6).
     """
 
     def test_the_takes_extraction_call_times_out(self):
-        """`_record_agent_memory` calls `agent_memory.gemini_text` with no client on a Gemini route (F1)."""
+        """`_record_agent_memory` calls `agent_memory.memory_text` on the Go route (F1)."""
         from newsroom import agent_memory
+        from engines import llm_provider
+        from newsroom.tool_loop import go_transport
         with _StalledServer() as server, \
                 mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2",
                                              # retries off (NP-M2 gave this client the retry policy): this test
                                              # is about the per-request timeout alone, not the backoff times it
                                              media_guard.RETRY_ATTEMPTS_ENV: "1",
-                                             "GEMINI_API_KEY": "dummy-key"}), \
+                                             go_transport.GO_KEY_ENV: "oc_sk_test"}), \
+                mock.patch.object(llm_provider, "_GO_CLIENT", None), \
                 mock.patch("google.genai.Client", _stalled_client(server.port)):
-            error, elapsed = _call_with_deadline(
-                lambda: agent_memory.gemini_text("dummy-key", "gemini-3.8-flash", "a headline and an article",
-                                                 label="takes #1", provider="gemini"),
-                limit=5)
+            try:
+                error, elapsed = _call_with_deadline(
+                    lambda: agent_memory.memory_text("glm-5.3-flash", "a headline and an article",
+                                                     label="takes #1"),
+                    limit=5)
+            finally:
+                llm_provider._GO_CLIENT = None
         self.assertIsInstance(error, httpx.ReadTimeout, f"no timeout: still blocked after {elapsed:.1f}s")
         self.assertGreaterEqual(elapsed, 1.5)
         self.assertLess(elapsed, 4.0)
 
-    def test_an_ollama_error_raises_at_once_and_never_builds_a_gemini_client(self):
-        """F1's other half, as JR ruled on 2026-11-29: an Ollama failure is not answered through Gemini, so no
-        Gemini client is built at all — nothing can then stall, and nothing can be bought."""
+    def test_an_ollama_error_raises_at_once_and_never_builds_a_google_client(self):
+        """F1's other half, as JR ruled on 2026-11-29: an Ollama failure is not answered through another
+        provider, so no Google-endpoint client is built at all — nothing can then stall, and nothing is bought."""
         import requests
         from engines import llm_provider
         with mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2",
                                           # retries off (NP-M2), as above
-                                          media_guard.RETRY_ATTEMPTS_ENV: "1",
-                                          "GEMINI_API_KEY": "dummy-key"}), \
+                                          media_guard.RETRY_ATTEMPTS_ENV: "1"}), \
                 mock.patch.object(llm_provider, "call_ollama",
                                   side_effect=requests.exceptions.ConnectionError("no ollama here")), \
-                mock.patch("google.genai.Client") as gemini_client:
+                mock.patch("google.genai.Client") as google_client:
             error, elapsed = _call_with_deadline(
                 lambda: llm_provider.generate_text("a headline and an article", source="agent_memory",
                                                    provider="ollama", log_tokens=False),
@@ -624,29 +588,25 @@ class StalledResponseTests(unittest.TestCase):
         self.assertIsInstance(error, requests.exceptions.ConnectionError,
                               f"the Ollama error must raise directly (got {error!r} after {elapsed:.1f}s)")
         self.assertLess(elapsed, 2.0)
-        gemini_client.assert_not_called()
+        google_client.assert_not_called()
 
-    def test_the_guarded_clients_really_time_out(self):
-        """The clients `gemini_client` and `go_client` build, against the same stalled socket."""
+    def test_the_go_client_really_times_out(self):
+        """The client `go_client` builds, against the same stalled socket."""
         from newsroom.tool_loop import go_transport
         with _StalledServer() as server, \
                 mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "1",
                                              # retries off (U2): this test is about the per-request timeout
                                              # alone, not the retry backoff that multiplies it
                                              media_guard.RETRY_ATTEMPTS_ENV: "1",
-                                             go_transport.GO_KEY_ENV: "oc_sk_test",
-                                             "GEMINI_API_KEY": "dummy-key"}), \
+                                             go_transport.GO_KEY_ENV: "oc_sk_test"}), \
                 mock.patch("google.genai.Client", _stalled_client(server.port)):
-            for name, build in (("gemini_client", lambda: media_guard.gemini_client("dummy-key")),
-                                ("go_client", lambda: go_transport.go_client(label="test"))):
-                with self.subTest(client=name):
-                    client = build()
-                    error, elapsed = _call_with_deadline(
-                        lambda: client.models.generate_content(model="gemini-3.8-flash", contents="hello"),
-                        limit=4)
-                    self.assertIsInstance(error, httpx.ReadTimeout,
-                                          f"{name}: no timeout, still blocked after {elapsed:.1f}s")
-                    self.assertLess(elapsed, 3.0)
+            client = go_transport.go_client(label="test")
+            error, elapsed = _call_with_deadline(
+                lambda: client.models.generate_content(model="glm-5.3-flash", contents="hello"),
+                limit=4)
+            self.assertIsInstance(error, httpx.ReadTimeout,
+                                  f"no timeout, still blocked after {elapsed:.1f}s")
+            self.assertLess(elapsed, 3.0)
 
 
 def _lock_dsn():

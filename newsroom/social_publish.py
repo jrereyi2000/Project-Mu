@@ -1,8 +1,8 @@
 """Agent Wire publishing (docs/done/SOCIAL_MATRIX.md §2–§5, build step 5).
 
-Runs a planned week (newsroom/social_desk.py) end to end: writes each post with Gemini (newsroom/social_writer.py),
-gives it a simulated posting time and computed engagement, saves it to news_feed with its tags and agent memory,
-then writes the reply pass and recomputes the week's trends.
+Runs a planned week (newsroom/social_desk.py) end to end: writes each post with an OpenCode Go model
+(newsroom/social_writer.py), gives it a simulated posting time and computed engagement, saves it to news_feed
+with its tags and agent memory, then writes the reply pass and recomputes the week's trends.
 
   run_social_week(conn_info, season, week)          # the weekly ~100 posts (called by newsroom/weekly_run.py)
   run_team_social(conn_info, season, week, team_id) # a team wakeup's posts (called by dispatch_team_local)
@@ -626,9 +626,9 @@ class _Writer:
     """Builds prompts (needs the DB for memory blocks) and writes posts in parallel."""
 
     def __init__(self, cur, ctx, accounts_full, cfg, client, model, max_workers, log):
-        from newsroom.tool_loop.go_transport import is_go_model
-        if client is None and is_go_model(model):
-            client = _model_client(model)                # a Go run never needs GEMINI_API_KEY
+        from engines.llm_provider import resolve_provider
+        if client is None and resolve_provider(label="agent_wire", model=model) == "go":
+            client = _model_client(model)                # a Go run uses the Go transport
         self.cur, self.ctx, self.cfg, self.client, self.log = cur, ctx, cfg, client, log
         self.accounts = accounts_full
         self.model, self.max_workers = model, max_workers
@@ -709,22 +709,18 @@ class _Writer:
         return line
 
 
-def _gemini_client():
-    from newsroom.social_writer import load_api_key
-    key = load_api_key()
-    if not key:
-        raise RuntimeError("GEMINI_API_KEY is not set (environment or .env)")
-    return media_guard.gemini_client(key)          # with a per-request timeout (P8-17)
-
-
 def _model_client(model: str):
     """The client a social model runs on: OpenCode Go's Google-compatible client for a Go id (`glm-5.3-flash`,
-    `muse-spark-1.3-contributor`, …), else Gemini's. A Go id never needs GEMINI_API_KEY, and a missing Go key
-    raises from the transport rather than silently writing through Gemini."""
+    `muse-spark-1.3-contributor`, …). The writer handles an explicit Ollama model separately; a retired
+    Gemini-family or other non-Go id raises a clear error here rather than building any other client. A missing
+    Go key raises from the transport."""
     from newsroom.tool_loop.go_transport import go_client, is_go_model
-    if is_go_model(model):
-        return go_client(label="social_publish")
-    return _gemini_client()
+    if not is_go_model(model):
+        raise ValueError(
+            f"Unsupported model for the OpenCode Go transport: {model!r}. "
+            "Only OpenCode Go model ids are served (Gemini-family ids are retired)."
+        )
+    return go_client(label="social_publish")
 
 
 def _load_accounts_full(cur) -> dict:
@@ -843,7 +839,9 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
             if tagger is None:
                 from newsroom.swarm_dispatcher import EntityTaggingService
                 tagger = EntityTaggingService(conn_info)
-            client = client or _model_client(model)
+            from engines.llm_provider import resolve_provider
+            client = client or (_model_client(model)
+                                if resolve_provider(label="agent_wire", model=model) == "go" else None)
             writer = _Writer(cur, ctx, _load_accounts_full(cur), cfg, client, model, max_workers, log)
 
             first = [a for a in plan["assignments"] if a["kind"] != "REPLY" and a.get("agent_id")]
@@ -920,7 +918,9 @@ def run_team_social(conn_info: str, season: int, week: int, team_id: int, local_
             if tagger is None:
                 from newsroom.swarm_dispatcher import EntityTaggingService
                 tagger = EntityTaggingService(conn_info)
-            client = client or _model_client(model)
+            from engines.llm_provider import resolve_provider
+            client = client or (_model_client(model)
+                                if resolve_provider(label="agent_wire", model=model) == "go" else None)
             writer = _Writer(cur, ctx, _load_accounts_full(cur), cfg, client, model, max_workers, log)
             log(f"[Agent Wire] Team {team_id} wakeup: writing {len(plan['assignments'])} posts...")
             saved, failed, retried = _publish(conn, cur, ctx, plan["assignments"], writer, followers, cfg,

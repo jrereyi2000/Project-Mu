@@ -1,8 +1,8 @@
 """Season/week of the article currently being written, for the writer research tools (newsroom/db_tools.py).
 
-SwarmDispatcher._execute_agent sets it around each Gemini call. Gemini's automatic function calling runs the
-tools on the same thread, so every tool call made while writing an article sees that article's season and
-publication week. Each worker thread has its own value, so parallel articles don't interfere.
+SwarmDispatcher._execute_agent sets it around each Go model call. The Go AFC loop runs the tools on the same
+thread, so every tool call made while writing an article sees that article's season and publication week. Each
+worker thread has its own value, so parallel articles don't interfere.
 
 A Week N article is published before Week N kicks off, so results from Week N onward are hidden: games in those
 weeks are treated as not yet played, and newer articles are invisible. This keeps a rerun of an old week from

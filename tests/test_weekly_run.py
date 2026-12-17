@@ -147,9 +147,9 @@ class ShortCallModelDefaultTests(unittest.TestCase):
             self.assertEqual(resolve_provider(source="agent_wire", model=module.SOCIAL_MODEL), "go")
 
     def test_an_env_value_still_wins_over_the_glm_default(self):
-        module = self._reload_with(AGENT_MEMORY_MODEL="gemini-3.8-flash",
+        module = self._reload_with(AGENT_MEMORY_MODEL="deepseek-v4.1-flash",
                                    SOCIAL_MODEL="muse-spark-1.3-contributor")
-        self.assertEqual(module.MEMORY_MODEL, "gemini-3.8-flash")
+        self.assertEqual(module.MEMORY_MODEL, "deepseek-v4.1-flash")
         self.assertEqual(module.SOCIAL_MODEL, "muse-spark-1.3-contributor")
 
     def test_the_article_default_is_not_part_of_this_flip(self):
@@ -232,8 +232,6 @@ class ArticleStageTests(unittest.TestCase):
         out = io.StringIO()
 
         class _Dispatcher:
-            api_key = "KEY"
-
             def __init__(self, debug_mode=False):
                 self.debug_mode = debug_mode
 
@@ -257,7 +255,7 @@ class ArticleStageTests(unittest.TestCase):
                 saved = not dry_run and (flag is True or (flag == "partial" and index == 0))
                 results.append({
                     "article_id": 700 + len(results) if saved else None,
-                    "error": None if saved else "Gemini error: 429 rate limit",
+                    "error": None if saved else "Go model error: 429 rate limit",
                     "slot": job.slot,
                     "article_type": job.article_type,
                 })
@@ -321,7 +319,7 @@ class ArticleStageTests(unittest.TestCase):
         self.assertTrue(run["live"])
         self.assertTrue(run["save_to_db"])
         self.assertTrue(run["should_requeue"]({"error": "429 Too Many Requests"}))
-        self.assertFalse(run["should_requeue"]({"error": "Gemini error: 400 bad request"}))
+        self.assertFalse(run["should_requeue"]({"error": "Go model error: 400 bad request"}))
 
     def test_the_article_pool_defaults_to_the_constant(self):
         self._run()
@@ -447,7 +445,7 @@ class ArticleStageTests(unittest.TestCase):
 
     # --- the injected requeue predicate, fed the text it really gets (NP-H1 acceptance 2) ---------------------
 
-    def test_the_requeue_predicate_fires_on_a_real_google_429(self):
+    def test_the_requeue_predicate_fires_on_a_real_provider_429(self):
         from google.genai import errors
         self._run()
         retry = self.captured["runs"][0]["should_requeue"]
@@ -461,8 +459,8 @@ class ArticleStageTests(unittest.TestCase):
                                "message": "You have reached your weekly usage limit"}}
         for body in (quota, exhausted):
             with self.subTest(message=body["error"]["message"][:30]):
-                self.assertTrue(retry({"error": f"Gemini error: {errors.ClientError(429, body)}"}))
-        self.assertFalse(retry({"error": f"Gemini error: {errors.ClientError(429, allowance)}"}),
+                self.assertTrue(retry({"error": f"Go model error: {errors.ClientError(429, body)}"}))
+        self.assertFalse(retry({"error": f"Go model error: {errors.ClientError(429, allowance)}"}),
                          "the spent Go allowance is never requeued")
 
     # --- LOW: the specific worker flag wins over the alias ---------------------------------------------------

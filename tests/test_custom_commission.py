@@ -116,20 +116,21 @@ class TestCustomCommission(unittest.TestCase):
 
     def test_classify_article_endpoint_validation(self):
         # Empty prompt should return 400
-        res = self.client.post(
-            "/api/debug/classify_article",
-            json={"prompt": ""},
-            headers={"X-Debug-Token": self.token},
-        )
+        with patch.dict(os.environ, {"DEBUG_TOKEN": self.token}):
+            res = self.client.post(
+                "/api/debug/classify_article",
+                json={"prompt": ""},
+                headers={"X-Debug-Token": self.token},
+            )
         self.assertEqual(res.status_code, 400)
 
 
 class TestClassifyPromptRoutesByModel(unittest.TestCase):
-    """AUDIT R6 F2 / AUDIT_QUEUE_INVENTORY.md R11: the classification client follows the model id. A Go model
-    (`glm-5.3-flash`, the writer default) runs on OpenCode Go and needs no GEMINI_API_KEY; a `gemini-*` id keeps
-    Google's endpoint and key. Nothing here makes a network call."""
+    """AUDIT R6 F2 / AUDIT_QUEUE_INVENTORY.md R11: classification is Go-only. A Go model
+    (`glm-5.3-flash`, the writer default) runs on OpenCode Go and needs only OPENCODE_GO_API_KEY; a
+    retired paid model id is refused without building any client. Nothing here makes a network call."""
 
-    def test_a_go_model_routes_to_go_without_a_gemini_key(self):
+    def test_a_go_model_routes_to_go_without_a_google_key(self):
         fake = _FakeClient()
         import newsroom.custom_commission as cc
         with tempfile.TemporaryDirectory() as tmp, \
@@ -139,7 +140,7 @@ class TestClassifyPromptRoutesByModel(unittest.TestCase):
                 patch.object(cc, "load_article_catalog", return_value=CATALOG), \
                 patch("db.llm_usage.log_response"), \
                 patch("newsroom.tool_loop.go_transport.go_client", return_value=fake) as go_client, \
-                patch("google.genai.Client", side_effect=AssertionError("a Gemini client was built")):
+                patch("google.genai.Client", side_effect=AssertionError("a Google client was built")):
             out = cc.classify_prompt("Bills third downs", season=2028, week=10)
 
         self.assertEqual(out["article_type_id"], "MACRO_SLATE_RECAP")
@@ -148,23 +149,17 @@ class TestClassifyPromptRoutesByModel(unittest.TestCase):
         self.assertEqual(go_client.call_args, ((), {"api_key": None, "session": None,
                                                    "label": "custom_commission"}))
 
-    def test_a_gemini_model_routes_to_google_with_its_own_key(self):
-        fake = _FakeClient()
+    def test_a_gemini_model_is_rejected_without_building_a_client(self):
         import newsroom.custom_commission as cc
         with tempfile.TemporaryDirectory() as tmp, \
-                patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "test-go", "GEMINI_API_KEY": "test-gem"}, clear=True), \
+                patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "test-go"}, clear=True), \
                 patch.object(cc, "ROOT", tmp), \
-                patch.object(cc, "load_teams", return_value=[]), \
-                patch.object(cc, "load_article_catalog", return_value=CATALOG), \
-                patch("db.llm_usage.log_response"), \
                 patch("newsroom.tool_loop.go_transport.go_client",
                       side_effect=AssertionError("a Go client was built for a Gemini model")), \
-                patch("google.genai.Client", return_value=fake) as gemini:
-            out = cc.classify_prompt("Bills third downs", season=2028, week=10, model="gemini-3.8-flash")
-
-        self.assertEqual(out["article_type_id"], "MACRO_SLATE_RECAP")
-        gemini.assert_called_once_with(api_key="test-gem")
-        self.assertEqual(fake.calls[0]["model"], "gemini-3.8-flash")
+                patch("google.genai.Client", side_effect=AssertionError("a Google client was built")):
+            with self.assertRaises(ValueError) as ctx:
+                cc.classify_prompt("Bills third downs", season=2028, week=10, model="gemini-3.8-flash")
+        self.assertIn("OpenCode Go", str(ctx.exception))
 
     def test_a_go_model_without_the_go_key_fails_loudly_and_never_calls_google(self):
         import newsroom.custom_commission as cc
@@ -178,14 +173,14 @@ class TestClassifyPromptRoutesByModel(unittest.TestCase):
         self.assertIn("OPENCODE_GO_API_KEY", str(ctx.exception))
         built.assert_not_called()
 
-    def test_a_gemini_model_without_a_gemini_key_keeps_its_own_error(self):
+    def test_a_gemini_model_without_any_key_is_still_rejected(self):
         import newsroom.custom_commission as cc
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.dict(os.environ, {}, clear=True), \
                 patch.object(cc, "ROOT", tmp):
-            with self.assertRaises(RuntimeError) as ctx:
+            with self.assertRaises(ValueError) as ctx:
                 cc.classify_prompt("Bills third downs", season=2028, week=10, model="gemini-3.8-flash")
-        self.assertIn("GEMINI_API_KEY", str(ctx.exception))
+        self.assertIn("OpenCode Go", str(ctx.exception))
 
 
 if __name__ == "__main__":

@@ -483,7 +483,7 @@ class RelationshipAndPickStorageTests(unittest.TestCase):
         acct = {"agent_id": "fan", "archetype": "PUNDIT_PANEL", "team_id": None, "handle": "@fan",
                 "display_name": "Fan", "persistent_memory": ""}
         a = dict(self.pick_assignment(), agent_id="fan", handle="@fan", team_id=None, archetype="PUNDIT_PANEL")
-        writer = social._Writer(Cur(), ctx, {"fan": acct}, CFG, None, "gemini-3.8-flash", 1, lambda *args: None)
+        writer = social._Writer(Cur(), ctx, {"fan": acct}, CFG, mock.MagicMock(), "glm-5.3-flash", 1, lambda *args: None)
         with mock.patch.object(social, "write_post", return_value={"text": "ok", "problems": []}) as wp:
             writer.write([a])
         passed = wp.call_args.kwargs["assignment"]
@@ -502,7 +502,7 @@ class RelationshipAndPickStorageTests(unittest.TestCase):
                 "display_name": "Fan", "persistent_memory": ""}
         a = {"agent_id": "fan", "kind": "REACTION", "subject": {"type": "game", "id": 3},
              "subjects": [{"type": "team", "id": 2}], "facts": {"week": 9}, "team_id": 1, "handle": "@fan"}
-        writer = social._Writer(Cur(), ctx, {"fan": acct}, CFG, None, "gemini-3.8-flash", 1, lambda *args: None)
+        writer = social._Writer(Cur(), ctx, {"fan": acct}, CFG, mock.MagicMock(), "glm-5.3-flash", 1, lambda *args: None)
         captured = {}
 
         def fake_prompt(*args, **kwargs):
@@ -529,7 +529,7 @@ class RelationshipAndPickStorageTests(unittest.TestCase):
                 "display_name": "Fan", "persistent_memory": ""}
         a = {"agent_id": "fan", "kind": "REACTION", "subject": {"type": "game", "id": 3},
              "subjects": [{"type": "team", "id": 2}], "facts": {"week": 9}, "team_id": 1, "handle": "@fan"}
-        writer = social._Writer(Cur(), ctx, {"fan": acct}, CFG, None, "gemini-3.8-flash", 1, lambda *args: None)
+        writer = social._Writer(Cur(), ctx, {"fan": acct}, CFG, mock.MagicMock(), "glm-5.3-flash", 1, lambda *args: None)
         with mock.patch("newsroom.relationships.relationship_block",
                         return_value="You can't stand the Team2.") as rel:
             system, _ = writer.prompt(a)

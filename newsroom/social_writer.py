@@ -1,29 +1,25 @@
 """Agent Wire post writer (docs/done/SOCIAL_MATRIX.md §3, build step 4).
 
-Turns one social-desk assignment (newsroom/social_desk.py) into a prompt, calls Gemini (or an OpenCode Go model,
-or a local Ollama model) once with no tools, and cleans the reply into a post. The facts packet is the only
+Turns one social-desk assignment (newsroom/social_desk.py) into a prompt, calls an OpenCode Go model (or an
+explicit local Ollama model) once with no tools, and cleans the reply into a post. The facts packet is the only
 source of numbers; the account's tweet persona (agent_personas.json "archetypes") sets the voice. Nothing here
 writes to the database.
 """
 import json
-import os
 import random
 import re
 import time
 
-# USD per 1M tokens (input, output incl. thinking). docs/done/SOCIAL_MATRIX.md §9; Gemini 3.8 Flash doubles Jan 1, 2027.
-PRICES = {
-    "gemini-3.8-flash": (0.75, 3.75),
-    "gemini-3.5-flash-lite": (0.30, 2.50),
-    "gemini-3.1-flash-lite": (0.25, 1.50),
-}
+# No per-token paid text prices remain: OpenCode Go ids bill to the subscription allowance and local
+# Ollama models are free. Kept as an empty mapping for callers that read the table.
+PRICES = {}
 
 MAX_CHARS = 280
 MAX_HASHTAGS = 2
 MONEY_PROBLEM = "dollar figure not in FACTS"
 RUMOR_PROBLEM = "rumor worded as a done deal"
 
-# A 0.0 from `cost_usd` is never "free" unless the model is genuinely unpriced-free (a local Ollama run).
+# A 0.0 from `cost_usd` is never "free" unless the model is genuinely local (a local Ollama run).
 # AUDIT R6 F4: an OpenCode Go post is covered by the subscription, and a comparison must say so.
 ALLOWANCE_NOTE = "Go allowance (not $0 free)"
 UNPRICED_NOTE = "unpriced model (no per-token price known)"
@@ -688,7 +684,7 @@ def billing(model: str) -> str:
     'local'     an `ollama:` model: nothing is charged.
     'allowance' an OpenCode Go id: covered by the Go subscription, so `cost_usd` 0.0 means "not billed per
                 token", never "free".
-    'priced'    a model in `PRICES`: `cost_usd` is its list-price cost.
+    'priced'    a model in `PRICES`: `cost_usd` is its list-price cost (none by default).
     'unpriced'  anything else: no price is known, and 0.0 is missing data rather than a free run.
     """
     if model and (model.startswith("ollama/") or model.startswith("ollama:")):
@@ -754,8 +750,8 @@ def _finish(raw: str, assignment, corpus, same_kind, fantasy_active, allowed, ru
 
 def _is_go_client(client) -> bool:
     """True when `client` can reach OpenCode Go: a genai.Client aimed at Go's Google-compatible endpoint, or a
-    test double (nothing to read HTTP options from, so the caller is trusted). A real Gemini client is not, so a
-    Go model never runs on the client a caller built for Google."""
+    test double (nothing to read HTTP options from, so the caller is trusted). A real client pointed at a
+    non-Go endpoint is not, so a Go model never runs on a client a caller built for another host."""
     if client is None:
         return False
     try:
@@ -772,9 +768,9 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
                allowed=None, rumor: bool = False, provider: str | None = None,
                fallback_model: str | None = None, label: str | None = None,
                assignment: dict = None, corpus: list = None, same_kind: list = None) -> dict:
-    """One LLM call (no tools); supports Gemini, an OpenCode Go model (GLM-5.3-Flash and the other Go ids) or local
-    Ollama. An Ollama connection error or timeout raises to the caller: no automatic Gemini fallback (JR, 2026-11-29),
-    and `fallback_model` stays accepted for caller compatibility as a no-op.
+    """One LLM call (no tools); supports an OpenCode Go model (GLM-5.3-Flash and the other Go ids) or explicit
+    local Ollama. An Ollama connection error or timeout raises to the caller: no automatic fallback between
+    providers (JR, 2026-11-29), and `fallback_model` stays accepted for caller compatibility as a no-op.
     The reply is the OUTPUT_CONTRACT JSON (parse_post_json, resolved against `assignment`; plain text still works).
     If the post runs over 280 characters, names an ungrounded dollar figure, frames a rumor as a done deal, or is
     too_similar to `corpus` (the week's posts and the account's recent ones; `same_kind` for the opener check),
@@ -782,9 +778,9 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
     Returns {"raw", "text", "hashtags", "problems", "about", "picks", "season_calls", "structured", "usage",
     "cost_usd", "seconds", "calls"}: parse_post_json's "calls" come back as "season_calls" because "calls" has
     always been the number of LLM calls.
-    The client follows the model: an `ollama:` model goes to Ollama, an explicit `provider="gemini"` or a
-    `gemini-*` id to `genai.Client`, and any other id (`glm-5.3-flash`, `muse-spark-1.3-contributor`) to
-    `go_transport.go_client()`, which raises when no Go key is set instead of falling back to Gemini."""
+    The client follows the model: an `ollama:` model goes to Ollama, and any OpenCode Go id (`glm-5.3-flash`,
+    `muse-spark-1.3-contributor`) to `go_transport.go_client()`, which raises when no Go key is set. Retired
+    paid model ids are refused by `resolve_provider` instead of building any client."""
     from engines.llm_provider import (
         resolve_provider, resolve_model, call_ollama, OLLAMA_FALLBACK_EXCEPTIONS,
     )
@@ -812,7 +808,7 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
             usage_total["output"] += usage["output_tokens"]
             return text, usage
 
-        # A connection error or timeout raises to the caller: no automatic Gemini fallback (JR, 2026-11-29).
+        # A connection error or timeout raises to the caller: no automatic fallback between providers (JR, 2026-11-29).
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": prompt},
@@ -845,21 +841,14 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
                 "billing": billing(model), "cost_note": cost_note(model),
                 "seconds": round(time.time() - start, 2), "calls": calls}
 
-    # Gemini and OpenCode Go share this flow: the same config, parse, cleaning, guards and one-rewrite pass. Only
-    # the client and the model resolution differ (`go_transport` serves Go through the same Google-shaped SDK).
+    # OpenCode Go flow: config, parse, cleaning, guards and one-rewrite pass. `go_transport` serves
+    # Go through the same Google-shaped SDK, authenticated by OPENCODE_GO_API_KEY.
     from engines.llm_config import make_content_config
     from newsroom.tool_loop import go_transport
 
-    explicit = (provider or "").strip().lower()
-    go = prov == "go" or (prov == "gemini" and explicit != "gemini" and go_transport.is_go_model(model))
-    if go:
-        model = resolve_model("go", label="agent_wire", model=model)
-        if not _is_go_client(client):
-            client = go_transport.go_client(label="social_writer")
-    elif client is None:
-        from newsroom import media_guard
-        key = load_api_key()
-        client = media_guard.gemini_client(key)          # per-request timeout (P8-17)
+    model = resolve_model("go", label="agent_wire", model=model)
+    if not _is_go_client(client):
+        client = go_transport.go_client(label="social_writer")
 
     config, model = make_content_config(model=model, system_instruction=system, temperature=temperature)
     start = time.time()
@@ -887,17 +876,3 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
     return {"raw": raw, **post, "usage": usage_total, "cost_usd": cost_usd(model, usage_total),
             "billing": billing(model), "cost_note": cost_note(model),
             "seconds": round(time.time() - start, 2), "calls": calls}
-
-
-def load_api_key():
-    """GEMINI_API_KEY / GOOGLE_API_KEY from the environment, else from the project's .env."""
-    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if key:
-        return key
-    env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
-    if os.path.exists(env):
-        with open(env) as f:
-            for line in f:
-                if line.startswith(("GEMINI_API_KEY=", "GOOGLE_API_KEY=")):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    return None

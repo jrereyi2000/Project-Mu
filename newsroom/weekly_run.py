@@ -10,7 +10,7 @@ It is called by the weekly pipeline after the stats sync (`pipeline/weekly_engin
     python3 -m newsroom.weekly_run --week 1           # preseason slate, before any games are played
     python3 -m newsroom.weekly_run --week 23          # Super Bowl week (no games complete Week 22)
     python3 -m newsroom.weekly_run --week 7 --force   # publish again even though Week 7 exists
-    python3 -m newsroom.weekly_run --dry-run          # print the plan and prompts; no Gemini calls, no writes
+    python3 -m newsroom.weekly_run --dry-run          # print the plan and prompts; no model calls, no writes
     python3 -m newsroom.weekly_run --fantasy-only     # only the Mu Fantasy slate (docs/done/FANTASY_EDITORIAL_MATRIX.md)
     python3 -m newsroom.weekly_run --skip-fantasy     # national slate and Agent Wire posts, no fantasy slate
     python3 -m newsroom.weekly_run --social-only      # only the Agent Wire posts (docs/done/SOCIAL_MATRIX.md)
@@ -37,14 +37,14 @@ DEFAULT_MODEL = DEFAULT_WRITER_MODEL   # every article; teammates below work on 
 # (`docs/reference/OPEN_DECISIONS.md` D3): an allowance call, so the quality re-read stays owed
 # (`docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §1). An env var still wins, and a Go call that hits the
 # weekly/monthly allowance raises (`engines.llm_provider.generate_text`, JR 2026-11-29): the item fails or falls
-# to its own template while the rest of the week runs, and no Gemini call is bought behind the run's back
+# to its own template while the rest of the week runs, and no other provider is called behind the run's back
 # (PROJECT_SPEC §7.3, §7.8, §7.12).
 MEMORY_MODEL = os.environ.get("AGENT_MEMORY_MODEL") or "glm-5.3-flash"
 SOCIAL_MODEL = os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash"
 FINAL_WEEK = PUBLICATION_FINAL_WEEK   # the Super Bowl week, the last slate (see POSTSEASON_EDITORIAL_SLATES)
 # How many articles are written at once in the one national + fantasy pool, and how many Agent Wire posts at once.
 # The article stage is about as long as the slowest article (measurement in the newsroom parallelization plan
-# §0 S11), and the Gemini key's 2,000 requests/min limit is far above the full-width peak (D1). An env var wins.
+# §0 S11), and the Go allowance's rate limit is far above the full-width peak (D1). An env var wins.
 def _worker_count(name: str, default: int) -> int:
     """A positive worker count from `name`, or `default`.
 
@@ -362,7 +362,7 @@ def _run_weekly_swarm(
                     # Agents' "season so far" memories, through last week, before any prompt is built
                     from newsroom.agent_memory import refresh_season_summaries
                     beat.stage(f"agent season summaries (through Week {week - 1})")
-                    n = refresh_season_summaries(conn_info, dispatcher.api_key, MEMORY_MODEL, season, week)
+                    n = refresh_season_summaries(conn_info, MEMORY_MODEL, season, week)
                     print(f"[Newsroom] Refreshed {n} agent season summaries through Week {week - 1}.")
                     # Writer relationships: grade what the season's stored data can decide, then apply last week's
                     # graded picks and calls; a season's first run (Week 1) grades last season's calls and decays
@@ -531,8 +531,8 @@ def main():
     parser.add_argument("--week", type=int, default=None,
                         help="Slate week to publish (default: latest fully completed week + 1)")
     parser.add_argument("--force", action="store_true", help="Publish even if the week already has a slate")
-    parser.add_argument("--dry-run", action="store_true", help="Print the plan and prompts; no Gemini calls, no DB writes")
-    parser.add_argument("--model", default=None, help="Override the Gemini model")
+    parser.add_argument("--dry-run", action="store_true", help="Print the plan and prompts; no model calls, no DB writes")
+    parser.add_argument("--model", default=None, help="Override the OpenCode Go model id")
     parser.add_argument("--article-workers", type=_positive_int, default=None,
                         help="Article pool size for the national and Mu Fantasy slates together "
                              "(default: MU_MEDIA_ARTICLE_WORKERS or 20)")

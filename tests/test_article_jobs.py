@@ -185,7 +185,7 @@ def test_a_failed_job_logs_not_saved_and_the_summary_counts_the_slate():
                            save_to_db=False, slot=None, article_type=None, feed_id=None):
             ok = article_type != "FAILED"
             return {"article_type": article_type, "slot": slot,
-                    "error": None if ok else "Gemini error: 429 rate limit",
+                    "error": None if ok else "Go model error: 429 rate limit",
                     "text": "ok" if ok else "", "article_id": 9 if ok else None, "headline": None,
                     "excerpt": None, "fact_gate_status": None, "fact_gate": None}
 
@@ -196,7 +196,7 @@ def test_a_failed_job_logs_not_saved_and_the_summary_counts_the_slate():
     assert [r["article_id"] for r in results] == [9, None]
     assert sum(1 for line in logged if line.startswith("✅")) == 1
     assert sum(1 for line in logged if line.startswith("⏭️")) == 1
-    assert any("not saved: Gemini error: 429 rate limit" in line for line in logged)
+    assert any("not saved: Go model error: 429 rate limit" in line for line in logged)
     assert "articles: 1 saved, 1 failed, 0 requeued" in logged[-1]
 
 

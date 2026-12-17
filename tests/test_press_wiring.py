@@ -262,9 +262,9 @@ class CompiledPromptTests(unittest.TestCase):
         P8-06 row all promise. The code read only the desk config, so the env override was dead; the explicit
         `model` still beats the env, and with neither the desk's own `glm-5.3-flash` answers."""
         from newsroom.social_publish import load_config
-        self.assertEqual(self._team_social_model(social_model="gemini-3.8-flash"), "gemini-3.8-flash")
+        self.assertEqual(self._team_social_model(social_model="deepseek-v4.1-flash"), "deepseek-v4.1-flash")
         self.assertEqual(self._team_social_model(model="muse-spark-1.3-contributor",
-                                                 social_model="gemini-3.8-flash"),
+                                                 social_model="deepseek-v4.1-flash"),
                          "muse-spark-1.3-contributor")
         self.assertEqual(self._team_social_model(), load_config()["model"])
 
@@ -277,7 +277,7 @@ class CompiledPromptTests(unittest.TestCase):
         self.assertIn("SOCIAL_MODEL", doc)
         self.assertIn("R6 F3", doc)
         self.assertNotIn("P8-06b", doc)                                  # that decision is made, not pending
-        self.assertNotIn("(`gemini-3.8-flash` unless env says otherwise)", doc)
+        self.assertNotIn("unless env says otherwise", doc)
 
 
 # ----------------------------------------------------------------------------------------------- Play Game hook

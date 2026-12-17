@@ -91,7 +91,9 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(kind_key(assignment("MEME", "game")), "MEME")
 
     def test_cost(self):
-        self.assertAlmostEqual(cost_usd("gemini-3.8-flash", {"input": 1_000_000, "cached": 0, "output": 0, "thinking": 1_000_000}), 4.5)
+        usage = {"input": 1_000_000, "cached": 0, "output": 0, "thinking": 1_000_000}
+        self.assertEqual(cost_usd("glm-5.3-flash", usage), 0.0)      # Go allowance: not billed per token
+        self.assertEqual(cost_usd("ollama:qwen2.5:14b", usage), 0.0)
 
 
 if __name__ == "__main__":
@@ -352,7 +354,7 @@ class TooSimilarTests(unittest.TestCase):
         self.assertFalse(SW.too_similar("What a game by the defense", ["what a game, KC"]))
 
 
-class _FakeGemini:
+class _FakeGoClient:
     def __init__(self, replies):
         self.replies = list(replies)
         self.contents = []
@@ -366,10 +368,10 @@ class _FakeGemini:
 class WritePostTests(unittest.TestCase):
     def run_write(self, replies, **kw):
         from unittest import mock
-        client = _FakeGemini(replies)
+        client = _FakeGoClient(replies)
         with mock.patch("engines.llm_config.make_content_config", lambda model, system_instruction, temperature: (None, model)), \
-                mock.patch("engines.llm_provider.resolve_provider", lambda **k: "gemini"):
-            return SW.write_post(client, "gemini-3.8-flash", "sys", "prompt", **kw), client
+                mock.patch("engines.llm_provider.resolve_provider", lambda **k: "go"):
+            return SW.write_post(client, "glm-5.3-flash", "sys", "prompt", **kw), client
 
     def test_returns_parsed_fields(self):
         raw = json.dumps({"text": "Bills by 3", "about": [{"type": "team", "name": "Cowboys", "lean": -1}],

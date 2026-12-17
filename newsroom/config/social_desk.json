@@ -1,5 +1,5 @@
 {
-  "_comment": "Agent Wire social desk settings (docs/done/SOCIAL_MATRIX.md §5, PROJECT_SPEC §7.8). model_by_kind overrides model for a post kind (any kind in kind_factor). D3 (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md): every decision/short-call site runs glm-5.3-flash on OpenCode Go for allowance; this supersedes the Gemini 3.8 Flash pick of Oct 14, 2026. A Go id builds the Go client, so no GEMINI_API_KEY is needed here.",
+  "_comment": "Agent Wire social desk settings (docs/done/SOCIAL_MATRIX.md §5, PROJECT_SPEC §7.8). model_by_kind overrides model for a post kind (any kind in kind_factor). D3 (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md): every decision/short-call site runs glm-5.3-flash on OpenCode Go for allowance. A Go id builds the Go client and authenticates with OPENCODE_GO_API_KEY; local Ollama is an explicit alternative.",
   "model": "glm-5.3-flash",
   "model_by_kind": {},
   "max_workers": 5,
