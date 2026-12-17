@@ -22,6 +22,14 @@ CURVES: Dict[str, dict] = {
         "glute_projection": 1, "glute_lift": 1, "thigh_outer": 1,
         "ribcage_depth": 1, "posture_lordosis": 1, "abdomen": 1,
     }},
+    "human_max": {"distance": 0.35, "steps": {
+        "bust_size": 2, "bust_projection": 1,
+        "abdomen": 1, "flanks": -1, "hip_width": 2,
+        "hip_dips": -1, "saddlebags": 1, "glute_size": 2,
+        "glute_projection": 1, "glute_lift": 1, "thigh_outer": 2,
+        "thigh_inner": 1, "thigh_muscle": 1, "ribcage_depth": 1,
+        "posture_lordosis": 1, "leg_ratio": 1,
+    }},
     "bbl": {"distance": 0.65, "steps": {
         "bust_size": 1, "bust_projection": 1, "waist_width": -3,
         "waist_depth": -1, "waist_shape": 1, "abdomen": 2, "flanks": -1,
@@ -55,6 +63,8 @@ CURVES: Dict[str, dict] = {
         "calf_size": 0, "upper_arm": 0, "thigh_muscle": 1,
     }},
 }
+
+CURVES = dict(sorted(CURVES.items(), key=lambda item: item[1]["distance"]))
 
 #: target multipliers for the allometric solver at full distance
 MAX_GAINS = {

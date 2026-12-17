@@ -102,6 +102,14 @@ def _body_paragraph(p: dict, detail: str) -> str:
         parts.append(f"Body: {measurements}.")
     if ratios:
         parts.append(f"Ratios: {ratios}.")
+    distance = float(style.get("distance", 0.0))
+    if distance >= 0.30:
+        if style.get("profile") == "human_max":
+            parts.append("Priority silhouette: a tight human waist, clearly narrower than the "
+                         "ribcage, flaring into full hips and glutes, with a long leg line.")
+        else:
+            parts.append("Priority silhouette: an extreme hourglass; the waist is visibly narrower "
+                         "than the ribcage and flares hard into the hips; the legs stay long.")
 
     frame = _f("frame", p.get("frame", {}).get("robusticity"))
     silhouette = _f("silhouette", r.get("silhouette"))

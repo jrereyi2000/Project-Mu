@@ -25,7 +25,9 @@ PROFILES = {
     "college_women_20": {"sex": "female", "age": 20, "curve": "glam",
                          "detail": "full"},
     "college_women_20_anime": {"sex": "female", "age": 20, "curve": "anime",
-                               "detail": "full"},
+                               "detail": "core"},
+    "college_women_20_human_max": {"sex": "female", "age": 20, "curve": "human_max",
+                                   "detail": "core"},
 }
 
 
@@ -81,6 +83,8 @@ def build(args, index: int) -> dict:
 
 
 def cmd_prompt(args) -> int:
+    if args.detail == "full" and (args.curve or "") in ("human_max", "bbl", "anime", "anime_max"):
+        args.detail = "core"
     rows = [build(args, i) for i in range(1, max(1, args.variants) + 1)]
     text = compiler.profiles_text(rows, detail=args.detail)
     if args.out:
