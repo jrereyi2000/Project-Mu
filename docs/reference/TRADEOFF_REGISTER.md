@@ -69,7 +69,7 @@
 | T-33 | Data | 15 OK / 8 BLOCKED / 14 IMPOSSIBLE metrics; one approximation shipped | Y | Leave |
 | T-34 | Data | Legacy `db_handler` name-keyed GREATEST upsert left in place | Y | **Revisit now** |
 | T-35 | Data | Snapshot-origin entry seasons, started proxy, missing nflverse datasets | Y | Revisit |
-| T-36 | Data | P5: 2 features unmeasurable in shadow, 6 untuneable until data exists | Y | **Revisit now** |
+| T-36 | Data | P5: 2 features unmeasurable in shadow, 6 untuneable until data exists | Y | Closed in repo 2026-12-17 (data D1-D4 → T-35) |
 | T-37 | Data | `extract.py` Gemini re-read / vote heuristics for ambiguous tables (Gemini API retired 2026-12-16; `extract.py` removed) | OBSOLETE | Historical only |
 | T-38 | Data | Real NFL history loaded by hand; `madden_2036` archival-only | Y | Leave |
 | T-39 | Platform | Fresh-save reset; obsolete code kept and marked for later deletion | PARTIAL | Revisit (prune) |
@@ -394,8 +394,8 @@
 - **Sources:** `docs/reference/P5_REPORT_READINESS.md` §0–§1, :56, :177, :262, :319–322; `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md:507` (post-2034 deferral); `docs/done/PERSONALITY_EVOLUTION_PLAN.md` note.
 - **What traded:** full P5 feature validation for build-wave time: `scout_directors` and `media_voters` cannot be observed in a shadow season (design gap; `media_voters` never runs under `season_loop`, `scout_directors` board/report rows active-only), `coach_loop`/`player_loop` model behavior forced off by `MU_NO_LLM=1`, 12 features record evidence no reader reads, 3 keep evidence only in files, 6 §7.2 comparators did not exist, and 6 features cannot be tuned until missing inputs/columns exist (e.g. `staff_moves` tree-edge column, hire-quality/cash data). Post-2034 deferral for some comparator changes.
 - **Why:** time and missing schema/data; shadow-mode design limits.
-- **Status:** **Y** — partly improved (20/20 comparator report built 2026-11-12) but the structural gaps remain.
-- **Recommendation:** **REVISIT NOW** for pre-canonical readiness — add the missing `staff_moves` tree-edge column, decide the shadow measurement for `scout_directors`/`media_voters`, and build a real comparator or explicitly mark features REPORT_ONLY rather than leaving silent gaps.
+- **Status:** **Y (repo gaps closed 2026-12-17, `p5-gaps-closure`)** — the P5 feature-report spine (20/20 readers, `feature_compare`), shadow observability (`award_ballot_shadows`, `scout_director_shadows`, `personality_shadow_summaries` and the file-only fallbacks), the `staff_moves` tree-edge/mentor and `tree_shadow` columns (`2027_03_10_staff_moves_tree_provenance.sql`), safe `MU_NO_LLM` enforcement plus explicit `llm_half` metrics, and the D1-D4 `not scorable in P5` markers are all on main with offline tests. External data bands (D1-D4) remain T-35/JR data decisions.
+- **Recommendation:** **LEAVE in repo** — all buildable T-36 gaps are closed and tested; D1-D4 external datasets are tracked under T-35/JR (`not scorable in P5` option A until a curated source exists).
 
 #### T-37 · `extract.py` Gemini screenshot extraction re-read / vote heuristics
 - **Date:** ongoing from 2026-10/13 (retired 2026-12-16, D49)
