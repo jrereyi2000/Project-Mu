@@ -37,11 +37,12 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from PIL import Image
 
 from headshots.portraits import season_backends
+from headshots.portraits import season_context
 from headshots.portraits import season_policy
 from headshots.portraits import season_prompts
 from headshots.portraits import season_store
@@ -384,7 +385,14 @@ def build_season_plan(
     if replan_reason is not None and not isinstance(replan_reason, str):
         raise SeasonRunnerError("replan_reason must be a string")
 
-    enriched = [_enrich_context(ctx, number) for ctx in contexts]
+    enriched: list[dict[str, Any]] = []
+    for ctx in contexts:
+        enriched_ctx = _enrich_context(ctx, number)
+        # Refresh the context hash over the enriched record (season/base flags added by
+        # _enrich_context) so run-time context_hash verification (audit-c5 INFO-1) matches.
+        enriched_ctx["context_hash"] = season_context.sha256_canonical(
+            {key: value for key, value in enriched_ctx.items() if key != "context_hash"})
+        enriched.append(enriched_ctx)
     all_keys = [ctx.get("player_key") for ctx in enriched if ctx.get("player_key")]
     only_keys = _normalize_only(only)
     if only_keys is not None:
@@ -694,7 +702,9 @@ _DONOR_POSITION_TIERS = {
     "FS": "tier2_skill", "SS": "tier2_skill", "S": "tier2_skill",
     "K": "tier1_speed", "P": "tier1_speed", "LS": "tier1_speed",
     "LB": "tier3_power", "MIKE": "tier3_power", "WILL": "tier3_power", "SAM": "tier3_power",
+    "MLB": "tier3_power", "LOLB": "tier3_power", "ROLB": "tier3_power",
     "DE": "tier4_edge", "EDGE": "tier4_edge", "LEDG": "tier4_edge", "REDG": "tier4_edge",
+    "LE": "tier4_edge", "RE": "tier4_edge",
     "DT": "tier5_lineman", "NT": "tier5_lineman", "OT": "tier5_lineman", "LT": "tier5_lineman",
     "RT": "tier5_lineman", "OG": "tier5_lineman", "LG": "tier5_lineman", "RG": "tier5_lineman",
     "C": "tier5_lineman", "IOL": "tier5_lineman",
@@ -1129,16 +1139,20 @@ def run_season(
     backend_configs: Any = None,
     config: Any = None,
     time_budget: float | str | None = None,
+    clock: Callable[[], float] | None = None,
 ) -> dict[str, Any]:
     """Run one season's planned pass chains with resume/priority queue; never approves anything.
 
     N-7: refuses a stale plan_version, a plan missing route_policy/eligibility_config, a plan
     config_hash/eligibility gate disagreement, or a --config that differs from the plan; re-evaluates
     the eligibility gate for every record at run time; and edit passes can never route to codex.
-    The persistent per-season priority queue (plan.json `backlog`) is processed in tier order
-    (required due edits -> optional style edits -> extra eligible rows); `--limit` and `--time-budget`
-    leave the remaining queue jobs as `deferred` without attempts/rework, recorded in
-    `seasons/<YYYY>/backlog.json` for a clean resume.
+    Also refuses non-edit pass kinds (audit-c5 F-C), verifies the stored context_hash/plan_hash
+    (INFO-1) and the canonical sheet sha (N-2 NIT). The persistent per-season priority queue
+    (plan.json `backlog`) is processed in tier order (required due edits -> optional style edits ->
+    extra eligible rows); `--limit` and `--time-budget` charge only rows about to generate
+    (approved/resume-skipped/unchanged/carry-forward rows cost no budget) and leave the remaining
+    queue jobs as `deferred` without attempts/rework, recorded in `seasons/<YYYY>/backlog.json`
+    for a clean resume. ``clock`` optionally injects a monotonic seconds callable for tests.
     """
     number = season_store.validate_season(season)
     if plan is None:
@@ -1245,11 +1259,15 @@ def run_season(
     default_edit_order = list(season_policy.ROUTE_ORDER)
 
     def _order_for_kind(kind: Any) -> list[str]:
+        kind_text = str(kind or "").strip().lower()
+        if kind_text not in season_policy.EDIT_PASS_KINDS:
+            raise SeasonRunnerError(
+                f"seasonal runner only runs edit passes; invalid pass kind {kind!r}")
         if effective_override is not None:
             order_for = list(effective_override)
         else:
             order_for = season_policy.route_order_for(kind, plan_route_policy)
-        if str(kind or "").strip().lower() != "base" and "codex" in order_for:
+        if "codex" in order_for:
             raise SeasonRunnerError(
                 f"edit pass kind {kind!r} cannot route to codex; codex is reserved for initial "
                 "base headshot generation")
@@ -1335,8 +1353,11 @@ def run_season(
             "attempt": None,
             "updated_at": None,
         })
+    if clock is not None and not callable(clock):
+        raise SeasonRunnerError("clock must be a callable returning monotonic seconds")
+    clock_fn = clock if clock is not None else time.monotonic
     processed_jobs = 0
-    loop_started = time.monotonic()
+    loop_started = clock_fn()
 
     for record in records:
         key_raw = record.get("player_key")
@@ -1349,6 +1370,38 @@ def run_season(
         except ValueError as exc:
             counts["blocked"] += 1
             add_result(STATUS_BLOCKED, key=str(key_raw), error=str(exc))
+            continue
+
+        # F-C: seasonal plans only ever contain edit passes; refuse a hand-edited non-edit kind
+        # (for example "base") before any work on the record so codex can never be reached.
+        pass_entries = record.get("passes") or []
+        invalid_kinds = []
+        for entry in pass_entries:
+            entry_kind = entry.get("kind") if isinstance(entry, Mapping) else None
+            if str(entry_kind or "").strip().lower() not in season_policy.EDIT_PASS_KINDS:
+                invalid_kinds.append(entry_kind)
+        if invalid_kinds:
+            counts["blocked"] += 1
+            add_result(STATUS_BLOCKED, key=key, error="invalid_pass_kind",
+                       reasons=["invalid_pass_kind"], passes=[])
+            continue
+
+        # INFO-1 hardening: verify the plan record hashes so hand-edited context/prompts are caught.
+        stored_context = record.get("context")
+        stored_context_hash = record.get("context_hash")
+        if isinstance(stored_context, Mapping) and stored_context_hash is not None:
+            fresh_context_hash = season_context.sha256_canonical(
+                {k: v for k, v in stored_context.items() if k != "context_hash"})
+            if fresh_context_hash != stored_context_hash:
+                counts["blocked"] += 1
+                add_result(STATUS_BLOCKED, key=key, error="context_hash_mismatch",
+                           reasons=["context_hash_mismatch"])
+                continue
+        stored_plan_hash = record.get("plan_hash")
+        if stored_plan_hash is not None and _player_plan_hash(record) != stored_plan_hash:
+            counts["blocked"] += 1
+            add_result(STATUS_BLOCKED, key=key, error="plan_hash_mismatch",
+                       reasons=["plan_hash_mismatch"])
             continue
 
         # N-7: re-evaluate the eligibility gate at run time; never trust plan.json's stored flag.
@@ -1384,30 +1437,6 @@ def run_season(
                     eligibility=copy.deepcopy(fresh_eligibility),
                 )
                 continue
-
-        # Priority queue budget: --limit / --time-budget defer leftover queued jobs without work.
-        queue_info = record.get("queue") if isinstance(record.get("queue"), Mapping) else {}
-        is_queued_job = (queue_info.get("tier") is not None and not record.get("blocked")
-                         and not record.get("needs_base"))
-        if is_queued_job:
-            defer_reason = None
-            if limit_value is not None and processed_jobs >= limit_value:
-                defer_reason = "limit"
-            elif time_budget_value is not None and \
-                    (time.monotonic() - loop_started) >= time_budget_value:
-                defer_reason = "time_budget"
-            if defer_reason is not None:
-                counts["deferred"] += 1
-                add_result(
-                    STATUS_DEFERRED,
-                    key=key,
-                    tier=queue_info.get("tier"),
-                    priority=queue_info.get("priority"),
-                    reason=defer_reason,
-                    error=None,
-                )
-                continue
-            processed_jobs += 1
 
         # 1. An approved season manifest is current: skip unless the caller asked to rerun.
         if not rerun:
@@ -1587,6 +1616,32 @@ def run_season(
                 )
                 continue
 
+        # Priority queue budget (audit-c5 F-A): charge --limit / --time-budget only when a row is
+        # about to generate. Approved, blocked, ineligible, unchanged/carry-forward, needs_base,
+        # skipped-failed and resume-skipped rows never consume a slot.
+        queue_info = record.get("queue") if isinstance(record.get("queue"), Mapping) else {}
+        is_queued_job = (queue_info.get("tier") is not None and not record.get("blocked")
+                         and not record.get("needs_base"))
+        if is_queued_job:
+            defer_reason = None
+            if limit_value is not None and processed_jobs >= limit_value:
+                defer_reason = "limit"
+            elif time_budget_value is not None and \
+                    (clock_fn() - loop_started) >= time_budget_value:
+                defer_reason = "time_budget"
+            if defer_reason is not None:
+                counts["deferred"] += 1
+                add_result(
+                    STATUS_DEFERRED,
+                    key=key,
+                    tier=queue_info.get("tier"),
+                    priority=queue_info.get("priority"),
+                    reason=defer_reason,
+                    error=None,
+                )
+                continue
+            processed_jobs += 1
+
         # 4. Dry run never calls a backend and writes nothing.
         if dry_run:
             counts["planned"] += 1
@@ -1627,6 +1682,9 @@ def run_season(
             pass_seed = _optional_int(pass_entry.get("pass_seed"))
             if pass_seed is None:
                 pass_seed = seed_value
+            if str(kind or "").strip().lower() not in season_policy.EDIT_PASS_KINDS:
+                error = f"pass {index + 1} invalid_pass_kind: {kind!r}"
+                break
             pass_order = _order_for_kind(kind)
             default_route = backend_name or (pass_order[0] if pass_order else None)
             route_cfg_for_refs = configs_by_route.get(
@@ -1644,6 +1702,12 @@ def run_season(
                 _, sheet_bytes = _staged_canonical_sheet(sheet_value)
                 if sheet_bytes is None:
                     error = f"pass {index + 1} (age_up) failed: canonical_sheet_missing"
+                    break
+                expected_sheet = record.get("canonical_sheet")
+                expected_sheet_sha = expected_sheet.get("sha256") \
+                    if isinstance(expected_sheet, Mapping) else None
+                if expected_sheet_sha and _sha256_bytes(sheet_bytes) != expected_sheet_sha:
+                    error = f"pass {index + 1} (age_up) failed: canonical_sheet_sha_mismatch"
                     break
             refs = _refs_for_pass(kind, working_image=working_image, base_bytes=base_bytes,
                                   donor_plate_bytes=donor_bytes, sheet_bytes=sheet_bytes)
@@ -1673,9 +1737,9 @@ def run_season(
                     if route_name.strip().lower() in season_backends.PAID_OR_UNSUPPORTED_ROUTES:
                         raise season_backends.SeasonBackendError(
                             f"refused paid/unsupported route {route_name!r} from generate()")
-                    if str(kind).strip().lower() != "base" and route_name.strip().lower() == "codex":
+                    if route_name.strip().lower() == "codex":
                         raise season_backends.SeasonBackendError(
-                            f"refused codex route for edit pass kind {kind!r}; codex is reserved "
+                            f"refused codex route for seasonal pass kind {kind!r}; codex is reserved "
                             "for initial base headshot generation")
                     backend_value = str(extra.get("backend") or route_name)
                     model_value = extra.get("model")

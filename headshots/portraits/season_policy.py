@@ -137,10 +137,14 @@ OPPONENT_SCHEDULE_FILTER: bool = False
 #: these default skill positions; offensive line (C/G/T, OT/OG/IOL) and special
 #: teamers (K/P/LS) never change from their default style. Jersey swaps still
 #: apply to anyone whose team/jersey changed, and age-up stays per plan.
+#: Includes the front-seven strings Madden 27 saves actually use (LE/RE/MLB/LOLB/ROLB;
+#: audit-c5 M-5332 F-B) alongside the draft-vocabulary codes. Whether the front seven
+#: should get style edits at all is JR question JQ-1 (pending, not guessed).
 STYLE_GATE_POSITIONS: tuple[str, ...] = (
     "QB", "HB", "FB", "RB", "WR", "TE",
     "CB", "NB", "FS", "SS", "S", "LB", "MIKE", "WILL", "SAM",
-    "EDGE", "DE", "DT", "NT",
+    "MLB", "LOLB", "ROLB",
+    "EDGE", "DE", "LE", "RE", "DT", "NT",
 )
 STYLE_GATE_EXCLUDED_POSITIONS: tuple[str, ...] = (
     "C", "G", "T", "OG", "OT", "LG", "RG", "LT", "RT", "IOL", "OL",
@@ -283,6 +287,11 @@ def _normalize_player_override_spec(raw: Any, *, where: str) -> dict[str, Any]:
         facial_raw = merged_style["facial_hair"]
         if not isinstance(facial_raw, str) or not facial_raw.strip():
             raise ValueError(f"normalize_config: player_overrides[{where}].facial_hair must be a string")
+        facial_key = " ".join(facial_raw.strip().lower().replace("_", " ").split())
+        if facial_key not in FACIAL_RANK and facial_key not in _FACIAL_ALIASES:
+            raise ValueError(
+                f"normalize_config: player_overrides[{where}].facial_hair {facial_raw!r} "
+                "is not in the facial-hair vocabulary")
         out["facial_hair"] = normalize_facial_hair(facial_raw)
     if "jewelry" in merged_style:
         jewelry_raw = merged_style["jewelry"]
@@ -290,7 +299,24 @@ def _normalize_player_override_spec(raw: Any, *, where: str) -> dict[str, Any]:
             jewelry_raw = [jewelry_raw]
         if not isinstance(jewelry_raw, (list, tuple)):
             raise ValueError(f"normalize_config: player_overrides[{where}].jewelry must be a list of strings")
-        out["jewelry"] = _clean_jewelry(jewelry_raw)
+        jewelry_out: list[str] = []
+        for item in jewelry_raw:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(
+                    f"normalize_config: player_overrides[{where}].jewelry items must be non-empty strings")
+            text = item.strip()
+            low = text.lower()
+            if any(token in low for token in JEWELRY_BRAND_TOKENS):
+                raise ValueError(
+                    f"normalize_config: player_overrides[{where}].jewelry item {text!r} "
+                    "names a brand/logo")
+            if text not in JEWELRY_ITEM_TIER:
+                raise ValueError(
+                    f"normalize_config: player_overrides[{where}].jewelry item {text!r} "
+                    "is not in the jewelry vocabulary")
+            if text not in jewelry_out:
+                jewelry_out.append(text)
+        out["jewelry"] = jewelry_out
     return out
 
 
@@ -944,6 +970,12 @@ def _styles_for_age(texture: str, age: Any) -> list[str]:
 
 
 # --- vocabulary: jewelry (metal-neutral tiers; NO brand names/logos in data) --------------------
+#: Brand/logo tokens refused in override jewelry data (audit-c5 M-5332 F-D).
+JEWELRY_BRAND_TOKENS: tuple[str, ...] = (
+    "nike", "adidas", "gucci", "louis vuitton", "rolex", "cartier", "patek",
+    "tiffany", "chanel", "hermes", "versace", "dior", "puma", "jordan", "gatorade",
+    "johnny dang", "johnny", "dang",
+)
 #: Tier = size/complexity/quality (§2.4). Silver and gold are the SAME tier; the
 #: metal is picked by a free seeded draw at render time. Plain descriptions only.
 JEWELRY_TIERS: dict[int, list[dict[str, Any]]] = {

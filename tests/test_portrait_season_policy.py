@@ -1434,3 +1434,56 @@ def test_per_player_seed_and_style_overrides_by_player_key_and_pgid():
                 {"pg1": {"jewelry": 7}}, {"": {"seed": 1}}):
         with pytest.raises(ValueError):
             sp.normalize_config({"player_overrides": bad})
+
+
+def test_madden_front_seven_positions_mapped_and_style_gate_madden_vocabulary():
+    # F-B: Madden 27 saves use LE/RE/MLB/LOLB/ROLB; map them and name them in the gate list.
+    full_vocab = ("QB", "HB", "FB", "WR", "TE", "LT", "LG", "C", "RG", "RT",
+                  "LE", "RE", "DT", "LOLB", "MLB", "ROLB", "CB", "FS", "SS", "K", "P", "LS")
+    allowed = {"QB", "HB", "FB", "WR", "TE", "LE", "RE", "DT", "LOLB", "MLB", "ROLB",
+               "CB", "FS", "SS"}
+    held = {"LT", "LG", "C", "RG", "RT", "K", "P", "LS"}
+    cfg = sp.normalize_config({})
+    for index, pos in enumerate(full_vocab):
+        ctx = make_context(pgid=7000 + index, position=pos, age=27, overall=88, popularity=75)
+        assert ctx["position_group"] is not None, pos
+        ok, reason = sp._style_gate_check(ctx, cfg)
+        if pos in allowed:
+            assert (ok, reason) == (True, "allowed"), pos
+        else:
+            assert pos in held
+            assert (ok, reason) == (False, "position_excluded"), pos
+    for pos, group in (("LE", "EDGE"), ("RE", "EDGE"), ("MLB", "LB"),
+                       ("LOLB", "LB"), ("ROLB", "LB")):
+        assert sc.POSITION_GROUP_MAP[pos] == group
+        assert sp.POSITION_CATEGORY[group] == "modest"  # jewelry secondary weight, not conservative
+        assert pos in sp.STYLE_GATE_POSITIONS
+    # Raw front-seven strings actually receive style edits (not POSITION_STYLE_GATE) by default.
+    high = persona(5, 6)
+    for index, pos in enumerate(("LE", "RE", "MLB", "LOLB", "ROLB")):
+        ctx = make_context(pgid=7100 + index, position=pos, age=27, overall=88,
+                           popularity=75, personality=high, team="CAR", jersey=18)
+        prior = state(age=27, facial_hair="stubble", jewelry=[])
+        plan = sp.plan_player(ctx, prior, season=2035, config={
+            "p_hair_change": 0.0, "p_facial_hair": 1.0, "p_jewelry_reroll": 1.0,
+            "p_jewelry_skip": 0.0})
+        assert plan["plan"]["hair"]["rule"] != "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["facial_hair"]["rule"] != "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["jewelry"]["gate"]["style_gate_allowed"] is True, pos
+
+
+def test_override_validation_refuses_unknown_facial_hair_and_invalid_jewelry():
+    valid = sp.normalize_config({"player_overrides": {"pg1": {
+        "facial_hair": "full beard",
+        "jewelry": ["thin silver chain", "black wristband", "thin silver chain"],
+    }}})
+    spec = valid["player_overrides"]["pg1"]
+    assert spec["facial_hair"] == "full_beard"
+    assert spec["jewelry"] == ["thin silver chain", "black wristband"]
+    for bad_facial in ("handlebar", "designer stubble", "fullbeard"):
+        with pytest.raises(ValueError, match=r"player_overrides\[pg1\]"):
+            sp.normalize_config({"player_overrides": {"pg1": {"facial_hair": bad_facial}}})
+    for bad_jewelry in ([3], ["a 24k Rolex watch"], ["a Rolex watch"], ["fancy unknown chain"],
+                        [""], ["thin silver chain", 7]):
+        with pytest.raises(ValueError, match=r"player_overrides\[pg1\]"):
+            sp.normalize_config({"player_overrides": {"pg1": {"jewelry": bad_jewelry}}})

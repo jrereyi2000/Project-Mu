@@ -1467,7 +1467,8 @@ def test_backlog_priority_queue_limit_time_budget_deferred_and_clean_resume(port
     assert backlog["counts"] == {"1": 1, "2": 1, "3": 1}
     assert backlog["policy"]["required_pass_kinds"] == ["jersey", "age_up"]
 
-    # --limit 1 processes only the tier-1 required job; leftovers are deferred without attempts.
+    # --limit 1 processes only the tier-1 required job; pg2003 is unchanged (no generation,
+    # so it never consumes a slot and is reported unchanged, not deferred); leftovers defer.
     calls: list = []
     report = season_runner.run_season(
         2035, limit=1,
@@ -1475,12 +1476,12 @@ def test_backlog_priority_queue_limit_time_budget_deferred_and_clean_resume(port
     )
     statuses = {row["key"]: row["status"] for row in report["results"]}
     assert statuses == {
-        "pg2001": "ran", "pg2002": "deferred", "pg2003": "deferred", "pg2004": "ineligible",
+        "pg2001": "ran", "pg2002": "deferred", "pg2003": "unchanged", "pg2004": "ineligible",
     }
     by_key = {row["key"]: row for row in report["results"]}
     assert by_key["pg2002"]["reason"] == "limit" and by_key["pg2002"]["tier"] == 2
-    assert by_key["pg2003"]["reason"] == "limit" and by_key["pg2003"]["tier"] == 3
-    assert report["counts"]["deferred"] == 2 and report["counts"]["ran"] == 1
+    assert report["counts"]["deferred"] == 1 and report["counts"]["ran"] == 1
+    assert report["counts"]["unchanged"] == 1
     assert len(calls) == 1 and calls[0].kind == "jersey"
     assert season_store.list_attempts("pg2002", 2035) == []
     assert season_store.list_attempts("pg2003", 2035) == []
@@ -1488,8 +1489,8 @@ def test_backlog_priority_queue_limit_time_budget_deferred_and_clean_resume(port
     assert state["plan_id"] == plan["plan_id"]
     assert state["entries"]["pg2001"]["status"] == "ran"
     assert state["entries"]["pg2002"]["status"] == "deferred"
-    assert state["entries"]["pg2003"]["status"] == "deferred"
-    assert state["deferred"] == ["pg2002", "pg2003"]
+    assert state["entries"]["pg2003"]["status"] == "unchanged"
+    assert state["deferred"] == ["pg2002"]
 
     # Clean resume: completed pg2001 is skipped as resume, pg2002 runs, pg2003 unchanged; no rework.
     report2 = season_runner.run_season(
@@ -1502,7 +1503,8 @@ def test_backlog_priority_queue_limit_time_budget_deferred_and_clean_resume(port
     assert len(season_store.list_attempts("pg2001", 2035)) == 1  # no duplicate/rework
     assert season_store.load_backlog(2035)["deferred"] == []
 
-    # Time budget: a fresh season with budget 0 defers every queued job and calls no backend.
+    # Time budget: a fresh season with budget 0 defers every queued job about to generate
+    # (the unchanged tier-3 row costs nothing and stays unchanged); no backend call.
     make_plan(players, season=2036, config=cfg)
     budget_calls: list = []
     budget_report = season_runner.run_season(
@@ -1512,10 +1514,11 @@ def test_backlog_priority_queue_limit_time_budget_deferred_and_clean_resume(port
     budget_statuses = {row["key"]: row["status"] for row in budget_report["results"]}
     assert budget_statuses["pg2001"] == "deferred"
     assert budget_statuses["pg2002"] == "deferred"
-    assert budget_statuses["pg2003"] == "deferred"
+    assert budget_statuses["pg2003"] == "unchanged"
     assert budget_statuses["pg2004"] == "ineligible"
-    assert budget_report["counts"]["deferred"] == 3 and budget_calls == []
-    assert season_store.load_backlog(2036)["deferred"] == ["pg2001", "pg2002", "pg2003"]
+    assert budget_report["counts"]["deferred"] == 2 and budget_report["counts"]["unchanged"] == 1
+    assert budget_calls == []
+    assert season_store.load_backlog(2036)["deferred"] == ["pg2001", "pg2002"]
     assert season_store.list_attempts("pg2001", 2036) == []
 
 
@@ -1739,3 +1742,195 @@ def test_cli_player_seed_override_and_time_budget_defer(portrait_root, tmp_path,
     assert [p["kind"] for p in override_rec["passes"]] == ["hair", "facial_hair", "jewelry"]
     assert override_rec["appearance_after"]["facial_hair"] == "goatee"
     assert override_rec["appearance_after"]["jewelry"] == ["thin silver chain"]
+
+
+# --- audit-c5 M-5332 recheck fixes (F-A/F-B/F-C/F-D, NITs) --------------------------------------
+def _backlog_fixture_players():
+    return [
+        player(3001, name="Jersey One", portrait_id=6001, status="Signed", overall=84,
+               base_jersey_differs=True),
+        player(3002, name="Jersey Two", portrait_id=6002, status="Signed", overall=84,
+               base_jersey_differs=True),
+        player(3003, name="Jersey Three", portrait_id=6003, status="Signed", overall=84,
+               base_jersey_differs=True),
+        player(3004, name="Style One", portrait_id=6004, status="Signed", overall=84),
+        player(3005, name="Style Two", portrait_id=6005, status="Signed", overall=84),
+        player(3006, name="Extra Unchanged", portrait_id=6006, status="Signed", overall=84),
+        player(3009, name="Free Agent", portrait_id=6007, status="FreeAgent", overall=95,
+               base_jersey_differs=True),
+    ]
+
+
+def _backlog_fixture_config():
+    return {
+        "p_hair_change": 0.0, "p_facial_hair": 0.0, "p_jewelry_reroll": 0.0,
+        "no_jewelry": True,
+        "player_overrides": {
+            "pg3004": {"jewelry": ["thin silver chain"]},
+            "pg3005": {"jewelry": ["thin silver chain"]},
+        },
+    }
+
+
+def test_repeated_limit_runs_progress_and_non_generation_rows_do_not_consume_limit(portrait_root):
+    for index, pgid in enumerate((3001, 3002, 3003, 3004, 3005, 3006, 3009), start=1):
+        write_base(f"pg{pgid}", name=f"Player {pgid}", pgid=pgid, portrait_id=6000 + index)
+    players = _backlog_fixture_players()
+    cfg = _backlog_fixture_config()
+    plan = make_plan(players, season=2037, config=cfg)
+    assert plan["backlog"]["tiers"] == {
+        "1": ["pg3001", "pg3002", "pg3003"],
+        "2": ["pg3004", "pg3005"],
+        "3": ["pg3006"],
+    }
+    calls: list = []
+
+    def gen(request):
+        calls.append(request)
+        return png((len(calls) % 250, 1, 1))
+
+    reports = [season_runner.run_season(2037, limit=2, generate=gen) for _ in range(3)]
+    statuses = [{row["key"]: row["status"] for row in rep["results"]} for rep in reports]
+    # Three runs of --limit 2 process 2/2/1 backend jobs; the unchanged tier-3 row is unchanged
+    # (not deferred), never consumes a slot, and final deferred is empty.
+    assert reports[0]["counts"]["ran"] == 2 and reports[0]["counts"]["deferred"] == 3
+    assert reports[1]["counts"]["ran"] == 2 and reports[1]["counts"]["deferred"] == 1
+    assert reports[2]["counts"]["ran"] == 1 and reports[2]["counts"]["deferred"] == 0
+    assert statuses[0] == {
+        "pg3001": "ran", "pg3002": "ran", "pg3003": "deferred", "pg3004": "deferred",
+        "pg3005": "deferred", "pg3006": "unchanged", "pg3009": "ineligible",
+    }
+    assert statuses[1] == {
+        "pg3001": "skipped_resume", "pg3002": "skipped_resume", "pg3003": "ran",
+        "pg3004": "ran", "pg3005": "deferred", "pg3006": "unchanged", "pg3009": "ineligible",
+    }
+    assert statuses[2] == {
+        "pg3001": "skipped_resume", "pg3002": "skipped_resume", "pg3003": "skipped_resume",
+        "pg3004": "skipped_resume", "pg3005": "ran", "pg3006": "unchanged", "pg3009": "ineligible",
+    }
+    assert len(calls) == 5
+    for key in ("pg3001", "pg3002", "pg3003", "pg3004", "pg3005"):
+        assert len(season_store.list_attempts(key, 2037)) == 1, key
+    assert season_store.list_attempts("pg3006", 2037) == []
+    backlog = season_store.load_backlog(2037)
+    assert backlog["deferred"] == []
+    assert backlog["entries"]["pg3006"]["status"] == "unchanged"
+
+    # Approved rows never consume --limit: with every row approved, a limit=1 run skips them all
+    # as skipped_approved and defers none.
+    approved_plan = make_plan(players[:2], season=2038, config=cfg)
+    assert approved_plan["players"][0]["passes"]
+    assert approved_plan["players"][1]["passes"]
+    for key in ("pg3001", "pg3002"):
+        approve_attempt(key, 2038, png((4, 4, 4)))
+    approved_report = season_runner.run_season(
+        2038, limit=1,
+        generate=lambda r: (_ for _ in ()).throw(AssertionError("approved rows must not call")))
+    assert {row["key"]: row["status"] for row in approved_report["results"]} == {
+        "pg3001": "skipped_approved", "pg3002": "skipped_approved",
+    }
+    assert approved_report["counts"]["deferred"] == 0
+    assert season_store.load_backlog(2038)["deferred"] == []
+
+
+def test_nonzero_time_budget_with_injected_clock_defers_remaining_generation_jobs(portrait_root):
+    for index, pgid in enumerate((3001, 3002, 3003, 3004, 3005, 3006, 3009), start=1):
+        write_base(f"pg{pgid}", name=f"Player {pgid}", pgid=pgid, portrait_id=6000 + index)
+    make_plan(_backlog_fixture_players(), season=2039, config=_backlog_fixture_config())
+    ticks = iter([0.0, 10.0, 20.0, 30.0, 40.0, 50.0])
+    calls: list = []
+    report = season_runner.run_season(
+        2039, time_budget=25, clock=lambda: next(ticks),
+        generate=lambda request: calls.append(request) or png((2, 3, 4)),
+    )
+    statuses = {row["key"]: row["status"] for row in report["results"]}
+    assert statuses == {
+        "pg3001": "ran", "pg3002": "ran", "pg3003": "deferred", "pg3004": "deferred",
+        "pg3005": "deferred", "pg3006": "unchanged", "pg3009": "ineligible",
+    }
+    assert len(calls) == 2
+    assert report["counts"]["deferred"] == 3
+    assert season_store.load_backlog(2039)["deferred"] == ["pg3003", "pg3004", "pg3005"]
+    for key in ("pg3003", "pg3004", "pg3005"):
+        assert season_store.list_attempts(key, 2039) == []
+
+
+def test_run_blocks_hand_edited_base_pass_kind_before_any_backend_call(portrait_root):
+    write_base("pg3201", name="Jersey Swap", pgid=3201, portrait_id=6001)
+    plan = make_plan([player(3201, name="Jersey Swap", portrait_id=6001,
+                             base_jersey_differs=True)],
+                     season=2040, config=UNCHANGED_CONFIG, dry_run=True)
+    record = plan["players"][0]
+    assert any(p["kind"] == "jersey" for p in record["passes"])
+    tampered = copy.deepcopy(plan)
+    tampered_rec = tampered["players"][0]
+    for entry in tampered_rec["passes"] + tampered_rec["prompts"] + tampered_rec["rendered_prompts"]:
+        entry["kind"] = "base"
+    calls: list = []
+    report = season_runner.run_season(
+        2040, plan=tampered,
+        generate=lambda request: calls.append(request) or png())
+    assert calls == []
+    row = report["results"][0]
+    assert row["status"] == season_runner.STATUS_BLOCKED
+    assert row["error"] == "invalid_pass_kind"
+    assert row["reasons"] == ["invalid_pass_kind"]
+
+
+def test_run_verifies_context_hash_plan_hash_and_canonical_sheet_sha(portrait_root):
+    write_base("pg3301", name="Eligible Guard", pgid=3301, portrait_id=6001)
+    write_base("pg3302", name="Free Agent Guard", pgid=3302, portrait_id=6002)
+    eligible = player(3301, name="Eligible Guard", portrait_id=6001, base_jersey_differs=True)
+    free_agent = player(3302, name="Free Agent Guard", portrait_id=6002, status="FreeAgent",
+                        overall=60, base_jersey_differs=True)
+    plan = make_plan([eligible, free_agent], season=2041, config=UNCHANGED_CONFIG, dry_run=True)
+
+    # INFO-1: editing the stored context (plus flags/passes, as in the audit's n7 t2 probe) is
+    # blocked by context_hash_mismatch and never reaches the backend.
+    forged = copy.deepcopy(plan)
+    forged_rec = forged["players"][1]
+    forged_rec["ineligible"] = False
+    forged_rec["eligible"] = True
+    forged_rec["eligibility"]["eligible"] = True
+    forged_rec["context"]["status"] = "Signed"
+    forged_rec["context"]["overall"] = 90
+    calls: list = []
+    forged_report = season_runner.run_season(
+        2041, plan=forged, only=["pg3302"],
+        generate=lambda request: calls.append(request) or png())
+    assert calls == []
+    row = forged_report["results"][0]
+    assert row["status"] == season_runner.STATUS_BLOCKED
+    assert row["error"] == "context_hash_mismatch"
+
+    # INFO-1: a tampered prompt/pass record is blocked by plan_hash_mismatch.
+    prompt_tampered = copy.deepcopy(plan)
+    prompt_tampered["players"][0]["rendered_prompts"][0]["prompt"] = "forged prompt text"
+    prompt_report = season_runner.run_season(
+        2041, plan=prompt_tampered,
+        generate=lambda request: calls.append(request) or png())
+    assert calls == []
+    assert prompt_report["results"][0]["status"] == season_runner.STATUS_BLOCKED
+    assert prompt_report["results"][0]["error"] == "plan_hash_mismatch"
+
+    # N-2 NIT: the run checks the canonical sheet's sha against plan.json before generating.
+    write_base("pg3401", name="George Crawford", pgid=3401, portrait_id=6003,
+               base_image=png((5, 5, 5)), person_kind="canonical_cast")
+    sheet_cfg = {"p_hair_change": 0.0, "p_facial_hair": 0.0, "p_jewelry_reroll": 0.0,
+                 "no_jewelry": True}
+    sheet_plan = make_plan(
+        [player(3401, name="George Crawford", position="QB", age=33,
+                person_kind="canonical_cast", portrait_id=6003)],
+        season=2042, config=sheet_cfg, dry_run=True)
+    sheet_record = sheet_plan["players"][0]
+    assert sheet_record["canonical_sheet"]["sha256"]
+    sheet_tampered = copy.deepcopy(sheet_plan)
+    sheet_tampered["players"][0]["canonical_sheet"]["sha256"] = "0" * 64
+    sheet_calls: list = []
+    sheet_report = season_runner.run_season(
+        2042, plan=sheet_tampered,
+        generate=lambda request: sheet_calls.append(request) or png((7, 7, 7)))
+    assert sheet_calls == []
+    sheet_row = sheet_report["results"][0]
+    assert sheet_row["status"] == season_runner.STATUS_FAILED
+    assert "canonical_sheet_sha_mismatch" in (sheet_row.get("error") or "")

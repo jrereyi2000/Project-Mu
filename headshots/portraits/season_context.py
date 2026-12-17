@@ -119,6 +119,8 @@ def normalize_status(value: Any) -> str | None:
 
 #: Position -> position group (mirrors engines/mock_draft_engine.POSITION_GROUP_MAP and
 #: engines/gm_direction.py's group names; kept local so the context builder has no engine import).
+#: Also maps the position strings Madden 27 franchise saves actually use for the front seven
+#: (LE/RE/MLB/LOLB/ROLB; audit-c5 M-5332 F-B).
 POSITION_GROUP_MAP: dict[str, str] = {
     "QB": "QB",
     "HB": "RB", "RB": "RB", "FB": "RB",
@@ -127,8 +129,10 @@ POSITION_GROUP_MAP: dict[str, str] = {
     "LT": "OT", "RT": "OT", "OT": "OT",
     "LG": "IOL", "C": "IOL", "RG": "IOL", "IOL": "IOL", "OG": "IOL",
     "LEDG": "EDGE", "REDG": "EDGE", "EDGE": "EDGE", "DE": "EDGE",
+    "LE": "EDGE", "RE": "EDGE",
     "DT": "DT", "NT": "DT",
     "MIKE": "LB", "WILL": "LB", "SAM": "LB", "LB": "LB", "ILB": "LB", "OLB": "LB",
+    "MLB": "LB", "LOLB": "LB", "ROLB": "LB",
     "CB": "CB", "NB": "CB", "DB": "CB",
     "FS": "S", "SS": "S", "S": "S",
     "K": "SPECIALISTS", "P": "SPECIALISTS", "PK": "SPECIALISTS",
