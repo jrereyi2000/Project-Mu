@@ -79,6 +79,7 @@ regresses or cost does not improve.
 | S16 | Model routing is Go-only (`newsroom/model_default.py:14`, `NEWSROOM_MODEL` default `glm-5.3-flash`; `FACT_GATE_MODEL` `deepseek-v4.1-flash`; no paid Gemini/OpenAI/Bedrock; `MODEL_OPTIONS_DEC2026.md` D49). | The experiment uses only OpenCode Go models and the existing Go transport/meter; no new provider or paid API. Both arms use the same writer model selected by/after the cast. |
 | S17 | Read-week/on-demand media direction (2026-12-17, `PRE_CANONICAL_WORK.md` §2b): articles may later be generated on demand for selected slots/weeks, with a stronger writer affordable for fewer selected articles; Hero pre-generated; opinion desk stays weekly. | `build_article_dossier` and the slim/planner paths must be callable **per single article** (no weekly batch assumption) so they fit the on-demand flow. The experiment runs on a frozen archive week; it sets no production scheduling. |
 | S18 | D54 (2026-12-17, `docs/reference/OPEN_DECISIONS.md:1135-1141`): the **canonical quote ledger replaces T-13's quote-invention/voiced-media policy entirely**. Quotes in articles/social/beat/voiced media must come from the ledger/transcripts (head-coach press transcripts + Mu-owned quote bank), never invented named quotes; writers read quotes via a ledger tool/brief block and may quote only verbatim from the ledger; deterministic gate enforces ledger-only named quoting and `voiced_safe` derives from ledger source; T-13 deterministic checks remain in force until ledger integration replaces them. `quote-ledger-build` (M-5719) is running offline, flag off until audit + JR live enable. | Both arms must share one quote policy. Add a **ledger quotes** dossier section and keep the ledger's read-only quote tool in the slim set as soon as M-5719 lands and its tool name is fixed; if it has not landed by U4, run both arms under the current T-13 rules and do not treat invented-quote rates as an experiment win. Dossier never invents quotes; it carries ledger source ids. |
+| S19 | Model cast M-5701 report landed `52781d12` (`docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md`): Hero Slot `MACRO_SLATE_RECAP`, 2036 W18, 49 tools, 4 Go models ran (`glm-5.3-flash`, `glm-5.3`, `muse-ember-1.1`, `hy4-flash`; `muse-spark-1.3-contributor` not listed in the 37-entry catalogue). Automated results (before JR's blind read): 10–25 tools, 33–475 s, input 166,791–358,094 tokens (cache hit 70.6–79.3%), writer list $0.0066–$0.4410 / allowance $0.0046–$0.1323; 0 dispatch errors but 3–6 tool-result errors per arm (`column p.rookie_season does not exist` on `get_player_season_stats`/`get_player_context`/`get_award_race`/`get_defense_special_teams_leaders`) plus no archive agent-memory block; structure pass 2/4; fact-gate contradicted 0–14.6% (screen, includes phrasing false positives). Blind packet `blind_packet.md` + `scoring_sheet.md` await JR; no model switch from the test. | U4 still waits for JR's blind read/selection, not just the report; writer model remains `WRITER_MODEL` parameter. The cast's known archive schema drift is a **shared environment limit**: preflight must detect tool errors and block cells whose required dossier sections depend on unreadable tools (or use a JR-approved read-only scratch fixture), rather than turning `"column ... does not exist"` into empty evidence. Cast cost data calibrates the budget caps (writer list $0.47 total for 4 Hero runs). |
 
 ### 0.1 V3 dossier failure lessons, and what has changed since
 
@@ -516,11 +517,14 @@ def build_evidence_pack(
 
 ### 3.1 Preconditions and cast coupling
 
-1. `docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md` is committed and JR has read the blind
-   packet / selected or accepted the cast's writer model. The experiment plan is written now
-   assuming the cast selects the writer; **writer model is parameterized** as `WRITER_MODEL`
-   (read from the cast doc/decision; if JR has not named one, use the production control
-   `glm-5.3-flash` and record that in the manifest). Same `WRITER_MODEL` for all arms.
+1. `docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md` is committed (it landed `52781d12`
+   with four Go candidates and the anonymous blind packet) and **JR has read the blind packet
+   and selected or accepted the cast's writer model**. The report alone is not the selection:
+   the experiment plan is written assuming the cast selects the writer, and **writer model is
+   parameterized** as `WRITER_MODEL` (read from JR's decision; if JR has not named one, use the
+   production control `glm-5.3-flash` and record that in the manifest). Same `WRITER_MODEL` for
+   all arms. Note the cast's shared archive limits (`madden_2036` has no agent-memory block and
+   missing `p.rookie_season` breaks several player tools); §3.2 preflight handles them.
 2. Planner model for Arm C is parameterized as `PLANNER_MODEL` (Q5) and must be a currently
    listed Go model; verify `/inference/go/v1/models`/route like the cast does before Stage 1.
 3. JR approves the plan, slots/weeks and Go budget cap (§11 Q1–Q7); no paid API/Bedrock/Extra
@@ -535,7 +539,18 @@ def build_evidence_pack(
   No scratch restore required for a read-only run, but the manifest records DB name, server
   identity, table row-count checksums for games/articles/teams/players/records and the git
   commit; if JR prefers a disposable `mu_scratch_dossier_eval_*` copy, the runner accepts `--db`
-  DSN and verifies read-only.
+  DSN and verifies read-only. **Known archive limits (cast report §1/§4):** `nfl_mirror_picks.pick_type`
+  is missing (no agent-memory block) and `p.rookie_season` is missing, so
+  `get_player_season_stats`, `get_player_context`, `get_award_race` and
+  `get_defense_special_teams_leaders` return `Error: column p.rookie_season does not exist`.
+  Every arm sees the same environment, but the dossier preflight must not convert a tool error
+  into empty evidence: record the error per section and block a cell whose required section
+  depends on a broken tool. Options for JR (Q11): (a) pick slots/families whose required sections
+  and slim tools do not use the four broken tools (box scores, standings, record book,
+  career/team/coach tools work per the cast); or (b) approve a disposable read-only scratch clone
+  restored from the archive with the missing columns added as a fixture (no production DB
+  change), with the snapshot hash recorded in the manifest. Both arms in a cell must use the
+  same option and snapshot.
 - **Freeze manifest** (`manifest.json`): commit SHA, prompt builder/dossier schema/pack schema
   version, `dossier_templates.json` + `slim_tool_sets.json` SHA-256, `WRITER_MODEL`,
   `PLANNER_MODEL`, `FACT_GATE_MODEL`, temperature 0.7, max output tokens, thinking/effort, retry
@@ -607,8 +622,10 @@ Stages:
   case, `MODEL_OPTIONS_DEC2026.md` §2) plus ~$0.02/article fact gate, Stage 1 (12 writer runs)
   ≈ **$4.70 list equivalent**; planner Arm C adds ~$0.005–0.03/article depending on model;
   diagnostic fact-check calls ~1–2 per article (~$0.01–0.02 each); Stage 2 total stays under
-  **~$15–20 list equivalent**. Actual archive compare runs were ~$0.05/article; the cap below
-  leaves headroom.
+  **~$15–20 list equivalent**. Actual archive compare runs were ~$0.05/article, and the M-5701
+  cast (one Hero slot × 4 models) spent **writer list $0.4686 / allowance $0.1568** plus
+  fact-check list $0.0615 / allowance $0.0369, so Stage 1 should land well under the cap; the
+  cap below leaves headroom for expensive models/planner.
 
 ### 3.5 Procedure (U4)
 
@@ -933,8 +950,9 @@ quality/grounding gates fail on the smoke pair.
 
 ## 9. Dependencies and coordination
 
-- **Model cast (M-5701):** `model-cast-blind-test` is running; `docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md`
-  is not yet committed as of this writing. U4 waits for its result and JR's writer selection;
+- **Model cast (M-5701):** the report landed `52781d12` (`docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md`):
+  four Go candidates ran the frozen Hero Slot 2036 W18 assignment; the blind packet and scoring
+  sheet await JR's read, and no automatic model switch follows. U4 waits for JR's read/selection;
   the plan parameterizes `WRITER_MODEL` everywhere so no unit hardcodes a cast result. Do not
   edit its doc or `verify_output/model_compare/20261217_model_cast_blind/`.
 - **Writing-frontier spikes:** E1, C1, G1 landed 2026-12-17 (awaiting audit). Next-wave
@@ -1009,3 +1027,4 @@ are built (after approval), update `PROJECT_SPEC.md` in the same work:
 | Q8 | Confirm editorial contract: dossier is evidence preparation only; persona/creative-texture rules unchanged; under D54 named quotes come only from the canonical quote ledger (both arms same policy; current T-13 gate until ledger lands); no numeric OVR in writer evidence; opinion-desk takes never article evidence. | Confirm as stated; D54 supersedes T-13 quote policy (2026-12-17); U0/U1 add the ledger `quotes` section/tool once M-5719 fixes its name, else both arms stay on current T-13 rules. |
 | Q9 | If adopted, integration scope and default? | Default-off feature flag, fixed-week shadow first, then JR turns on; optional additive `news_feed` evidence columns; keep `full` available as fallback and control. |
 | Q10 | Should a separate A1/A2/C3/C4 spike run before U0/U1, or should this plan's U0/U1 own them? | Let this plan's U0/U1 own the dossier-bundle/A2/C3/C4 pieces to avoid duplicate work; reuse any spike module that lands first. |
+| Q11 | How to handle the known `madden_2036` archive schema drift (`p.rookie_season` missing on 4 player tools; no agent-memory block)? | Prefer option (a): use slots/families whose required dossier sections do not depend on the four broken tools and record the shared errors; if a needed slot is blocked, approve option (b) a disposable read-only scratch fixture from the archive with the missing columns added (no production DB change), hash pinned in the manifest. Both arms use the same snapshot. |
