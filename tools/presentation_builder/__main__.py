@@ -86,9 +86,9 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
         print(f"  by kind: {by_kind}")
         print(
             "  sources: "
-            f"{sources['vanilla']} vanilla, {sources['recovered_mod']} recovered_mod "
-            f"({sources['recovered_mod_by_kind']}); deferred gaps: {sources['deferred']} "
-            f"({sources['deferred_by_kind']})"
+            f"{sources['vanilla']} vanilla, {sources['recovered_mod']} recovered_mod, "
+            f"{sources.get('owned', 0)} owned ({sources.get('owned_by_kind', {})}); "
+            f"deferred gaps: {sources['deferred']} ({sources['deferred_by_kind']})"
         )
         print(
             "  D51 template mapping: "

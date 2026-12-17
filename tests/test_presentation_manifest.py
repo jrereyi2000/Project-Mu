@@ -628,8 +628,9 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
 
 
 def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
-    """M-5581 + D51: recovered baseline names are never claimed as vanilla assets; mapped
-    specs use proven vanilla 3495249 templates while 50 unmapped specs stay deferred."""
+    """M-5581 + D51 + D52: recovered baseline names are never claimed as vanilla assets;
+    72 D51-mapped specs use proven vanilla templates and the last 50 specs are D52
+    Mu-owned replacements (15 EBX + 35 textures, no deferred gaps)."""
     from tools.presentation_builder.manifest import (
         RECOVERED_FONT_SOURCE,
         VANILLA_EBX_CLONE_KEYS,
@@ -645,24 +646,29 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     summary = source_summary(specs)
     assert summary == {
         "vanilla": 176,
-        "recovered_mod": 50,
-        "recovered_mod_by_kind": {"ebx_clone": 26, "texture_clone": 24},
-        "template_mapped": 72,
-        "template_mapped_by_kind": {"ebx_clone": 72},
-        "template_mapped_by_group": {"font_style": 60, "scorebug_ebx": 8, "ticker_ebx": 4},
-        "unmapped_by_group": {
-            "quarter_card_ebx": 10,
-            "quarter_card_texture": 3,
+        "recovered_mod": 0,
+        "recovered_mod_by_kind": {},
+        "owned": 50,
+        "owned_by_kind": {"ebx_clone": 15, "texture_clone": 35},
+        "owned_by_group": {
+            "quarter_card_texture": 13,
             "scorebug_ebx": 13,
             "scorebug_texture_cbs": 12,
             "scorebug_texture_fox": 9,
-            "ticker_ebx": 3,
+            "ticker_ebx": 2,
+            "ticker_texture": 1,
         },
-        "deferred": 50,
-        "deferred_by_kind": {"ebx_clone": 26, "texture_clone": 24},
+        "owned_by_asset_class": {"quarter_card": 13, "scorebug": 34, "ticker": 3},
+        "template_mapped": 72,
+        "template_mapped_by_kind": {"ebx_clone": 72},
+        "template_mapped_by_group": {"font_style": 60, "scorebug_ebx": 8, "ticker_ebx": 4},
+        "unmapped_by_group": {},
+        "deferred": 0,
+        "deferred_by_kind": {},
     }
     assert template_mapping_summary(specs)["mapped"] == 72
-    assert len(deferred_specs(specs)) == 50
+    assert template_mapping_summary(specs)["unmapped"] == 0
+    assert deferred_specs(specs) == []
 
     by_kind_origin = {}
     for spec in specs:
@@ -675,12 +681,27 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
             assert spec.source_recovered and spec.source_recovered.strip()
             assert spec.payload_rel and spec.payload_sha256
             assert spec_deferred_reason(spec)
+        elif spec.source_origin == "owned":
+            owned = spec.metadata["owned_replacement"]
+            assert spec.payload_rel == "" and spec.payload_sha256 == ""
+            assert spec.source_vanilla.strip()
+            assert spec.source_vanilla.strip().lower() != spec.source_recovered.strip().lower()
+            assert owned["template"] == spec.source_vanilla
+            assert owned["recipe"] in (
+                "owned_vanilla_template_clone_v1",
+                "procedural_bc7_v1",
+            )
+            assert owned["recovered_payload_rel"] and len(owned["recovered_payload_sha256"]) == 64
+            assert spec_deferred_reason(spec) is None
         else:
             assert spec.source_vanilla.strip()
             assert spec.source_vanilla.strip().lower() != (spec.source_recovered or "").strip().lower()
-    assert by_kind_origin[("ebx_clone", "recovered_mod")] == 26
-    assert by_kind_origin[("texture_clone", "recovered_mod")] == 24
+    assert by_kind_origin.get(("ebx_clone", "recovered_mod"), 0) == 0
+    assert by_kind_origin.get(("texture_clone", "recovered_mod"), 0) == 0
     assert by_kind_origin[("ebx_clone", "vanilla")] == 90  # 18 original + 72 D51 mapped
+    assert by_kind_origin[("ebx_clone", "owned")] == 15
+    assert by_kind_origin[("texture_clone", "owned")] == 35
+    assert by_kind_origin[("texture_clone", "vanilla")] == 33
 
     # The 50 font rows use the real vanilla Nordt-Medium template + staged recovered TTF bytes.
     font_res = [s for s in specs if s.kind == "res_clone"]
@@ -701,18 +722,20 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     assert len(mapped_ebx) == 72
     assert vanilla_ebx == set(VANILLA_EBX_CLONE_KEYS) | mapped_ebx
     assert set(VANILLA_EBX_CLONE_KEYS).isdisjoint(mapped_ebx)
-    recovered_tex = {s.key for s in specs if s.kind == "texture_clone" and s.source_origin == "recovered_mod"}
-    assert len(recovered_tex) == 24
-    assert "cbs.hud_selective.tex.scorehud_mh_darktab_cbs" in recovered_tex
-    assert "fox.scorebug.scorehud_mh_bottomfade_fox" in recovered_tex
-    assert "cbs.watermark.logo" not in recovered_tex
+    owned_ebx = {s.key for s in specs if s.kind == "ebx_clone" and s.source_origin == "owned"}
+    owned_tex = {s.key for s in specs if s.kind == "texture_clone" and s.source_origin == "owned"}
+    assert len(owned_ebx) == 15
+    assert len(owned_tex) == 35
+    assert "cbs.hud_selective.tex.scorehud_mh_darktab_cbs" in owned_tex
+    assert "fox.scorebug.scorehud_mh_bottomfade_fox" in owned_tex
+    assert "fox.quarter_card.championship_corner_fox" in owned_tex
+    assert "cbs.watermark.logo" not in owned_tex
 
     # M-5590: the 32 vanilla texture payload gaps are closed: 27 Oodle .casrecord
     # chunks + 5 isolated shared-logo rows use the MNF chunk/RES .casrecord pair and a
-    # pinned decoded fixture, so only the 50 unmapped recovered-mod specs stay deferred.
+    # pinned decoded fixture.
     deferred = deferred_specs(specs)
-    vanilla_deferred = [s for s in deferred if s.source_origin == "vanilla"]
-    assert vanilla_deferred == []
+    assert deferred == []
     vanilla_tex = [
         s for s in specs if s.kind == "texture_clone" and s.source_origin == "vanilla"
     ]
@@ -739,8 +762,7 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
 
 def test_default_manifest_d51_vanilla_template_mapping_matches_pinned_fixture():
     """D51 Option 2: 72 mapped specs use proven vanilla 3495249 templates (no recovered
-    payload); 50 unmapped specs stay deferred with exact blockers. The fixture pins the
-    per-key mapping and the vanilla index type checks."""
+    payload); D52 later resolved the 50 former unmapped specs as owned replacements."""
     from tools.presentation_builder.manifest import (
         deferred_specs,
         spec_deferred_reason,
@@ -763,17 +785,10 @@ def test_default_manifest_d51_vanilla_template_mapping_matches_pinned_fixture():
         "scorebug_ebx": 8,
         "ticker_ebx": 4,
     }
-    assert fixture["summary"]["unmapped"] == 50
-    assert fixture["summary"]["unmapped_by_group"] == {
-        "quarter_card_ebx": 10,
-        "quarter_card_texture": 3,
-        "scorebug_ebx": 13,
-        "scorebug_texture_cbs": 12,
-        "scorebug_texture_fox": 9,
-        "ticker_ebx": 3,
-    }
+    assert fixture["summary"]["unmapped"] == 0
+    assert fixture["summary"]["unmapped_by_group"] == {}
     assert len(fixture["mapped"]) == 72
-    assert len(fixture["unmapped"]) == 50
+    assert fixture["unmapped"] == {}
     template_sources = fixture["vanilla_template_sources"]
     assert template_sources and all(v["kind"] == "ebx" for v in template_sources.values())
     specs = generate_default_manifest()
@@ -797,23 +812,197 @@ def test_default_manifest_d51_vanilla_template_mapping_matches_pinned_fixture():
         assert mapping["recovered_payload_rel"] == entry["recovered_payload_rel"]
         assert len(mapping["recovered_payload_sha256"]) == 64
         assert spec_deferred_reason(spec) is None
-    deferred = deferred_specs(specs)
-    assert {s.key for s in deferred} == set(fixture["unmapped"])
-    assert all(s.source_origin == "recovered_mod" for s in deferred)
-    assert all(s.kind == "ebx_clone" or s.kind == "texture_clone" for s in deferred)
-    for key, entry in fixture["unmapped"].items():
-        spec = spec_by_key[key]
-        assert template_mapping_group(spec) == entry["group"]
+    assert deferred_specs(specs) == []
+    assert len(fixture["mapped"]) + len(fixture.get("unmapped", {})) == 72
+
+
+def test_default_manifest_d52_owned_replacements_match_pinned_fixture():
+    """D52: all 50 residual P8-13 specs are Mu-owned replacements with a real vanilla
+    structural template, authored/generated recipe metadata and pinned generated DDS SHAs."""
+    from tools.presentation_builder.manifest import source_summary
+    from tools.presentation_builder.owned import generate_owned_texture_dds
+
+    fixture_path = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "dynamic_presentation"
+        / "owned_replacements_3495249.json"
+    )
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["build"] == 3495249
+    specs = generate_default_manifest()
+    owned_specs = [s for s in specs if s.source_origin == "owned"]
+    assert len(owned_specs) == 50
+    assert {s.key for s in owned_specs} == set(fixture["owned"])
+    sources = fixture["vanilla_template_sources"]
+    assert len(sources) >= 20
+    assert all(v["kind"] == "ebx" for v in sources.values())
+    summary = source_summary(specs)
+    assert fixture["summary"]["total"] == 50
+    assert fixture["summary"]["owned_by_kind"] == summary["owned_by_kind"]
+    assert fixture["summary"]["owned_by_group"] == summary["owned_by_group"]
+    assert fixture["summary"]["owned_by_asset_class"] == summary["owned_by_asset_class"]
+    assert fixture["summary"]["reclassified_texture_assets"] == 11
+    assert fixture["summary"]["pc_readback_required"] == 15
+    assert fixture["summary"]["owned_by_kind"] == {"ebx_clone": 15, "texture_clone": 35}
+
+    reclassified = 0
+    for key, entry in fixture["owned"].items():
+        spec = next(s for s in owned_specs if s.key == key)
+        owned = spec.metadata["owned_replacement"]
+        assert spec.source_origin == "owned"
+        assert spec.kind == entry["kind"]
+        assert spec.network == entry["network"]
+        assert spec.asset_class == entry["asset_class"]
+        assert spec.dest_asset == entry["dest_asset"]
+        assert spec.source_vanilla == entry["template"]
+        assert spec.source_vanilla in sources
+        assert sources[spec.source_vanilla]["type"] == entry["template_type"]
         assert spec.source_recovered == entry["source_recovered"]
-        assert spec_deferred_reason(spec) == entry["reason"]
-        assert spec.payload_rel and spec.payload_sha256
-    for key in ("cbs.hud_selective.cloned.scorehud_mh_darktabplate_cbs",
-                "cbs.omission.wildcard_corner_cbs",
-                "fox.quarter_card.championship_corner_fox",
-                "cbs.omission.bottomlineticker_supersimobserver_shared"):
-        assert "D51 Option 2 vanilla-template mapping" in spec_by_key[key].metadata.get(
-            "vanilla_template_mapping", {}
-        ).get("rule", "") or "D51 Option 2 vanilla-template mapping" in fixture["unmapped"][key]["reason"]
+        assert spec.source_vanilla.strip().lower() != spec.source_recovered.strip().lower()
+        # No recovered payload is staged or imported for an owned spec.
+        assert spec.payload_rel == "" and spec.payload_sha256 == ""
+        assert owned["template"] == entry["template"]
+        assert owned["template_type"] == entry["template_type"]
+        assert owned["group"] == entry["group"]
+        assert owned["recipe"] == entry["recipe"]
+        assert owned["rule"] == entry["rule"]
+        assert owned["recovered_payload_rel"] == entry["recovered_payload_rel"]
+        assert owned["recovered_payload_sha256"] == entry["recovered_payload_sha256"]
+        assert owned["pc_readback_required"] == entry["pc_readback_required"]
+        assert owned["pc_evidence"] == entry["pc_evidence"]
+        assert owned["notes"] == entry["notes"]
+        if spec.kind == "texture_clone":
+            assert owned["width"] == entry["width"]
+            assert owned["height"] == entry["height"]
+            assert owned["pixel_format"] == entry["pixel_format"] == 66
+            assert owned["pixel_format_name"] == entry["pixel_format_name"] == "BC7_UNORM"
+            assert owned["dxgi_format"] == entry["dxgi_format"] == 98
+            assert owned["mip_count"] == entry["mip_count"] == 1
+            assert owned["art"] == entry["art"]
+            assert owned["asset_sha256"] == entry["asset_sha256"]
+            assert entry["asset_bytes"] == len(generate_owned_texture_dds(key))
+            assert hashlib.sha256(generate_owned_texture_dds(key)).hexdigest() == entry["asset_sha256"]
+            if entry.get("reclassified_from_kind") == "ebx_clone":
+                reclassified += 1
+                assert entry["recovered_payload_rel"].endswith(".ebx")
+                assert owned["recovered_asset_type"] == "TextureAsset"
+                assert owned["width"] in (960, 276)
+                assert owned["height"] in (220, 224)
+        else:
+            assert spec.kind == "ebx_clone"
+            assert owned["recipe"] == "owned_vanilla_template_clone_v1"
+    assert reclassified == 11
+
+
+def test_validate_manifest_gates_owned_provenance_and_metadata():
+    from tools.presentation_builder.manifest import AssetSpec
+
+    specs = generate_default_manifest()
+    owned_ebx = next(s for s in specs if s.source_origin == "owned" and s.kind == "ebx_clone")
+    owned_tex = next(s for s in specs if s.source_origin == "owned" and s.kind == "texture_clone")
+    assert validate_manifest([owned_ebx]) == []
+    assert validate_manifest([owned_tex]) == []
+
+    def copy(spec: AssetSpec, **overrides) -> AssetSpec:
+        data = {**spec.__dict__}
+        data["metadata"] = json.loads(json.dumps(spec.metadata))
+        data.update(overrides)
+        return AssetSpec(**data)
+
+    errors = validate_manifest([copy(owned_ebx, metadata={})])
+    assert any("requires metadata['owned_replacement']" in e for e in errors), errors
+
+    bad_ebx_meta = json.loads(json.dumps(owned_ebx.metadata))
+    bad_ebx_meta["owned_replacement"]["template"] = "UI/Screen/InGame/OtherTemplate"
+    errors = validate_manifest([copy(owned_ebx, metadata=bad_ebx_meta)])
+    assert any("must match source_vanilla" in e for e in errors), errors
+
+    pinned = copy(owned_ebx, payload_rel="r5/cbs/decoded/x.ebx", payload_sha256=_sha256_bytes(b"x"))
+    errors = validate_manifest([pinned])
+    assert any("must not pin a recovered payload" in e for e in errors), errors
+
+    repeated = copy(owned_ebx, source_vanilla=owned_ebx.source_recovered)
+    errors = validate_manifest([repeated])
+    assert any("must not repeat the recovered baseline name" in e for e in errors), errors
+
+    bad_tex_meta = json.loads(json.dumps(owned_tex.metadata))
+    bad_tex_meta["owned_replacement"]["asset_sha256"] = "not-a-sha"
+    errors = validate_manifest([copy(owned_tex, metadata=bad_tex_meta)])
+    assert any("64-hex 'asset_sha256'" in e for e in errors), errors
+
+    bad_tex_pixel = json.loads(json.dumps(owned_tex.metadata))
+    bad_tex_pixel["owned_replacement"]["pixel_format"] = 999
+    errors = validate_manifest([copy(owned_tex, metadata=bad_tex_pixel)])
+    assert any("not a known RenderFormat" in e for e in errors), errors
+
+    bad_group = json.loads(json.dumps(owned_ebx.metadata))
+    bad_group["owned_replacement"]["group"] = "mystery"
+    errors = validate_manifest([copy(owned_ebx, metadata=bad_group)])
+    assert any("'owned_replacement.group'" in e for e in errors), errors
+
+
+def test_stage_assets_generates_deterministic_owned_bc7_dds(tmp_path):
+    """Owned texture specs stage as deterministic BC7_UNORM mip-1 DX10 DDS from recipes."""
+    from tools.presentation_builder.texture import texture_res_info
+
+    specs = generate_default_manifest()
+    owned_tex = next(
+        s for s in specs
+        if s.key == "fox.scorebug.scorehud_mh_bottomfade_fox"
+    )
+    assert owned_tex.source_origin == "owned"
+    assert owned_tex.kind == "texture_clone"
+    receipt_a = stage_assets([owned_tex], tmp_path / "a")
+    receipt_b = stage_assets([owned_tex], tmp_path / "b")
+    assert receipt_a["owned_generated_count"] == 1
+    assert receipt_a["converted_count"] == 0
+    assert receipt_a["baseline_count"] == 0
+    assert receipt_a["deferred_count"] == 0
+    entry = receipt_a["entries"][0]
+    assert entry["source"] == "owned_generated"
+    assert entry["owned_generated"] is True
+    assert entry["source_path"] is None
+    assert entry["staged_path"].endswith("fox.scorebug.scorehud_mh_bottomfade_fox.dds")
+    assert entry["staged_sha256"] == owned_tex.metadata["owned_replacement"]["asset_sha256"]
+    assert entry["conversion"]["format"] == "dds"
+    assert entry["conversion"]["pixel_format"] == "BC7_UNORM"
+    assert entry["conversion"]["width"] == 512
+    assert entry["conversion"]["height"] == 128
+    assert entry["conversion"]["mips"] == 1
+    assert entry["conversion"]["decoder"] == "owned-procedural-bc7-v1"
+    # deterministic bytes across runs
+    entry_b = receipt_b["entries"][0]
+    assert entry_b["staged_sha256"] == entry["staged_sha256"]
+    assert Path(entry["staged_path"]).read_bytes() == Path(entry_b["staged_path"]).read_bytes()
+    # valid DX10 DDS header (DDS magic + width/height/dxgi 98) and BC7 block payload size
+    data = Path(entry["staged_path"]).read_bytes()
+    assert data[:4] == b"DDS "
+    assert struct.unpack_from("<II", data, 12) == (128, 512)  # height, width
+    assert struct.unpack_from("<I", data, 28)[0] == 1  # mip count
+    assert data[84:88] == b"DX10"
+    assert struct.unpack_from("<I", data, 128)[0] == 98  # DXGI_FORMAT_BC7_UNORM
+    assert len(data) == 148 + (512 // 4) * (128 // 4) * 16
+
+    # A mismatched generated-DDS pin is refused before any staged file is trusted.
+    bad_meta = json.loads(json.dumps(owned_tex.metadata))
+    bad_meta["owned_replacement"]["asset_sha256"] = "0" * 64
+    bad_spec = AssetSpec(**{**owned_tex.__dict__, "metadata": bad_meta})
+    with pytest.raises(StagingError, match="SHA-256 mismatch"):
+        stage_assets([bad_spec], tmp_path / "bad")
+
+
+def test_bc7_mode6_solid_block_layout_and_palette_parity():
+    """The owned BC7 mode-6 encoder sets the 7-bit mode prefix, paired endpoints, p-bits,
+    and leaves the 63 index bits zero; mixed-parity channels are refused."""
+    from tools.presentation_builder.owned import encode_bc7_mode6_solid_block
+
+    block = encode_bc7_mode6_solid_block((10, 22, 46, 254))
+    assert len(block) == 16
+    # LSB-first 7-bit mode 6 is 0b1000000 = 0x40 in the first byte (bit 6 set)
+    assert block[0] & 0x7F == 0x40
+    with pytest.raises(ValueError):
+        encode_bc7_mode6_solid_block((11, 22, 46, 254))
 
 
 def test_validate_manifest_gates_d51_mapping_provenance_and_metadata():

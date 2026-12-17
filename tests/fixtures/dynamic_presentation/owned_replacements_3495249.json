@@ -1,0 +1,2306 @@
+{
+  "schema_version": 1,
+  "build": 3495249,
+  "basis": "D52 (JR, 2026-12-17): generate Mu-owned replacements for all 50 remaining P8-13 presentation specs (26 EBX: 13 scorebug, 3 ticker, 10 quarter-card; 24 textures: 12 CBS HUD, 9 FOX HUD, 3 FOX quarter-card). Owned specs use source_origin='owned', real vanilla 3495249 structural templates, and authored/generated recipes with pinned DDS SHAs; no recovered-baseline payload is staged or imported. The 10 PlayoffWM2 corner EBX rows + CBS TickerScoreBox are recovered TextureAsset EBX payloads and are reclassified to owned generated textures (960x220 / 276x224 BC7_UNORM mip1).",
+  "summary": {
+    "total": 50,
+    "owned_by_kind": {
+      "ebx_clone": 15,
+      "texture_clone": 35
+    },
+    "owned_by_group": {
+      "quarter_card_texture": 13,
+      "scorebug_ebx": 13,
+      "scorebug_texture_cbs": 12,
+      "scorebug_texture_fox": 9,
+      "ticker_ebx": 2,
+      "ticker_texture": 1
+    },
+    "owned_by_asset_class": {
+      "quarter_card": 13,
+      "scorebug": 34,
+      "ticker": 3
+    },
+    "reclassified_texture_assets": 11,
+    "pc_readback_required": 15,
+    "owned_texture_bytes": 3759580
+  },
+  "vanilla_template_sources": {
+    "content/broadcastgraphics/textures/logos/gametype/logo_generic": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_Generic"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_mn_long": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_MN_Long"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_mn_short": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_MN_Short"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_mn_short_black": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_MN_Short_BLACK"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_mn_short_white": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_MN_Short_WHITE"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_mn_stacked": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_MN_Stacked"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_sn_short": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_SN_Short"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_sn_short_outline": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_SN_Short_OUTLINE"
+    },
+    "content/broadcastgraphics/textures/logos/gametype/logo_tn_short": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/GameType/Logo_TN_Short"
+    },
+    "content/broadcastgraphics/textures/logos/general/logo_eas": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/General/Logo_EAS"
+    },
+    "content/broadcastgraphics/textures/logos/general/logo_eas_madden_black": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/broadcastgraphics/textures/Logos/General/Logo_EAS_Madden_Black"
+    },
+    "content/broadcastgraphics/textures/logos/general/logo_eas_madden_white": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "Content/broadcastgraphics/textures/Logos/General/Logo_EAS_Madden_White"
+    },
+    "content/ui/BottomlineTicker/BottomlineTickerController": {
+      "kind": "ebx",
+      "type": "LogicPrefabBlueprint",
+      "index_name": "content/ui/BottomlineTicker/BottomlineTickerController"
+    },
+    "content/ui/BottomlineTicker/Widgets/BottomlineTicker_NewsWidget": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_NewsWidget"
+    },
+    "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_mondaynightlogo": {
+      "kind": "ebx",
+      "type": "ImageLibraryTexture",
+      "index_name": "content/ui/ImageAssetLibraries/global/Icons/assets/logos/icon_logos_MondayNightLogo"
+    },
+    "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_sundaynightlogo": {
+      "kind": "ebx",
+      "type": "ImageLibraryTexture",
+      "index_name": "content/ui/ImageAssetLibraries/global/Icons/assets/logos/icon_logos_SundayNightLogo"
+    },
+    "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_thursdaynightlogo": {
+      "kind": "ebx",
+      "type": "ImageLibraryTexture",
+      "index_name": "content/ui/ImageAssetLibraries/global/Icons/assets/logos/icon_logos_ThursdayNightLogo"
+    },
+    "content/ui/texture/presentation/banners/gamescoresmall/gss_mnp_logo": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/GameScoreSmall/GSS_MNP_Logo"
+    },
+    "content/ui/texture/presentation/banners/halftime/aroundtheleage/mnp_logo_secondary": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/Halftime/AroundTheLeage/MNP_Logo_Secondary"
+    },
+    "content/ui/texture/presentation/banners/halftime/aroundtheleage/snp_logo_secondary": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/Halftime/AroundTheLeage/SNP_Logo_Secondary"
+    },
+    "content/ui/texture/presentation/banners/halftime/aroundtheleage/tnp_logo_secondary1": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/Halftime/AroundTheLeage/TNP_Logo_Secondary1"
+    },
+    "content/ui/texture/presentation/banners/thursdaynight/endofquarter/tnp_logo": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/ThursdayNight/EndOfQuarter/TNP_Logo"
+    },
+    "content/ui/texture/presentation/banners/thursdaynight/endofquarter/tnp_logo_shield": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/ThursdayNight/EndOfQuarter/TNP_Logo_Shield"
+    },
+    "content/ui/texture/presentation/banners/thursdaynight/endofquarter/tnp_logo_short": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Texture/Presentation/Banners/ThursdayNight/EndOfQuarter/TNP_Logo_SHORT"
+    },
+    "content/ui/widgets/scorehud/sundaynight/snplogo_sn": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "content/ui/Widgets/ScoreHUD/SundayNight/SNPLogo_SN"
+    },
+    "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "Presentation/Banners/Screens/MaddenHero/Textures/Watermark/EASportsLogo-White1"
+    },
+    "presentation/banners/screens/maddenhero/textures/watermark/mnp_logo_secondary1": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "Presentation/Banners/Screens/MaddenHero/Textures/Watermark/MNP_Logo_Secondary1"
+    },
+    "presentation/banners/screens/maddenhero/textures/watermark/snp_logo_secondary1": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "Presentation/Banners/Screens/MaddenHero/Textures/Watermark/SNP_Logo_Secondary1"
+    },
+    "presentation/banners/screens/maddenhero/textures/watermark/tnp_logo_secondaryb1": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "Presentation/Banners/Screens/MaddenHero/Textures/Watermark/TNP_Logo_SecondaryB1"
+    },
+    "presentation/banners/screens/mondaynight/textures/playerbanner/mnp": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "Presentation/Banners/Screens/MondayNight/textures/playerbanner/MNP"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/DiamondGridBg_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/DiamondGridBg_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_FieldPosition_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_FieldPosition_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PrePlayHints_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PrePlayHints_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_ScoreMessage_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_ScoreMessage_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_GenericMessage_MN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_GenericMessage_MN"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_PlayerStats_MN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_PlayerStats_MN"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_TeamVsTeamStats_MN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_TeamVsTeamStats_MN"
+    },
+    "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/Texture/ScoreHud_MN_MNP_140"
+    },
+    "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_glow_140": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/Texture/ScoreHud_MN_MNP_Glow_140"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_TeamScore_SN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_TeamScore_SN"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_PlayerStats_TN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_PlayerStats_TN"
+    },
+    "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_shield_tn": {
+      "kind": "ebx",
+      "type": "TextureAsset",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_Shield_TN"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_TeamDownStats_TN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_TeamDownStats_TN"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_Timeout_Widget_TN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_Timeout_Widget_TN"
+    }
+  },
+  "owned": {
+    "cbs.hud_selective.cloned.scorehud_mh_darktabplate_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/DiamondGridBg_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla MaddenHero RimeWidgetBlueprint structural template (CBS custom HUD dark tab plate; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktabplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktabplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/4085845bc7d39fde39f52d1694b7c3ccb9c700e0.ebx",
+      "recovered_payload_sha256": "371521009ec1b13301b107c028cc85f150f410649252a73830ef6e9d8758c85d",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback of the owned clone plus authored CBS root HUD graph wiring/live acceptance; vanilla has no custom dark-tab-plate widget",
+      "notes": "owned structural clone; root HUD does not reference this custom name, so PC graph authoring or acceptance is needed to wire/confirm its role"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_fieldgoaltab_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_FieldPosition_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla MaddenHero RimeWidgetBlueprint structural template (CBS field-goal tab; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltab_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltab_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/959cfe6d21f1a45d241d9cb47c50fbcd69775ca1.ebx",
+      "recovered_payload_sha256": "99a6b6c75e962ab0d0be25ea810dd3a779265c7f9ac9d405a9b30f2ba565fcb4",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom field-goal tab",
+      "notes": "owned structural clone of the closest vanilla FieldPosition MH widget; custom field-goal tab graph not replicated"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_fieldgoaltabbackground_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PrePlayHints_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla MaddenHero RimeWidgetBlueprint structural template (CBS field-goal tab background; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltabbackground_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltabbackground_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/930f4e0fa1b29a6922a19ce306f499b3b57c7ebc.ebx",
+      "recovered_payload_sha256": "223354bd0588ad59d13c9f9f8e4d089b99a9b1e791c1cbea57f82db0928fbd2e",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom field-goal tab background",
+      "notes": "owned structural clone of the closest vanilla PrePlayHints MH widget; custom background graph not replicated"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_flagbarplate_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_ScoreMessage_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla MaddenHero RimeWidgetBlueprint structural template (CBS flag bar plate; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbarplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbarplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/e85c9f8a9788bd5dc09364716eaf87cbe3326d80.ebx",
+      "recovered_payload_sha256": "ab95221ecb692c0da0c92f3df9f31934ff5e0763cec098b0a3e527690d2a677a",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom flag bar plate",
+      "notes": "owned structural clone of the closest vanilla ScoreMessage MH widget; custom flag bar plate graph not replicated"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_nodowndistancebarplate_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_GenericMessage_MN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla RimeWidgetBlueprint structural template (CBS no-down-distance bar plate; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancebarplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancebarplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/62c4ea227b15f0187d1d580948f4850acdc89972.ebx",
+      "recovered_payload_sha256": "9ff8bc49e6bf3088bf010790971d4828c8c93c2c250554baff17ae3e06953b03",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom no-down-distance bar plate",
+      "notes": "owned structural clone using the vanilla MondayNight GenericMessage widget as closest compatible template"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_playerheadshots_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_PlayerStats_TN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla RimeWidgetBlueprint structural template (CBS player headshots container; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerheadshots_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerheadshots_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/094afe01cbef1c98f0bdbbf7356f228f29213dc7.ebx",
+      "recovered_payload_sha256": "8be145dfeb439f04843544ce85f97308ad996b2ea2f33e9d5862a4546d9e46c9",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom player-headshots widget",
+      "notes": "owned structural clone using the vanilla ThursdayNight PlayerStats widget as closest compatible template"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_playerstatssideplate_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_TeamDownStats_TN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla RimeWidgetBlueprint structural template (CBS player-stats side plate; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatssideplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatssideplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/5d9969ccbe5471ae026e6306a2cb0279053dd9a4.ebx",
+      "recovered_payload_sha256": "dc91d1015dfb7253e07a722b10668279b14f09bbf7cf897403190e25c18c4ca6",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom player-stats side plate",
+      "notes": "owned structural clone using the vanilla ThursdayNight TeamDownStats widget as closest compatible template"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_teamtabplate_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_TeamScore_SN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla RimeWidgetBlueprint structural template (CBS team tab plate; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtabplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtabplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/b59b3fef7c60b2227dbf27d3423f187b9f086aaf.ebx",
+      "recovered_payload_sha256": "818f868c739d18ff9e10f76d05eb3ba6d51a555d50b32619960048242ef6f643",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom team tab plate",
+      "notes": "owned structural clone using the vanilla SundayNight TeamScore widget as closest compatible template"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_teamvsteamtabplate_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_TeamVsTeamStats_MN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla RimeWidgetBlueprint structural template (CBS team-vs-team tab plate; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamvsteamtabplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamvsteamtabplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/9f9e82ea7a3f83461cbb347eeed4051827062f95.ebx",
+      "recovered_payload_sha256": "9007da61d60a6dea86c2c59aac36b6155c20cf9bb843cc010c903fddf8b79098",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom team-vs-team tab plate",
+      "notes": "owned structural clone using the vanilla MondayNight TeamVsTeamStats widget as closest compatible template"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_tickerbridge_cbs": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_Timeout_Widget_TN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla RimeWidgetBlueprint structural template (CBS ticker bridge; no vanilla counterpart)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerbridge_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerbridge_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/955ee986afd193f74c182455a34480c69e6c9b52.ebx",
+      "recovered_payload_sha256": "7c331104c1da458fdea3d961d5c13ffa17c2feb929fc5b750cd2c611aa2dd6b0",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the custom ticker bridge",
+      "notes": "owned structural clone using the vanilla ThursdayNight Timeout widget as closest compatible template"
+    },
+    "cbs.hud_selective.cloned.scorehud_playerstats_mh_home": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_PlayerStats_MN",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "owned home-variant player-stats structural template (vanilla has only ScoreHud_PlayerStats_MH, already mapped, so use the MondayNight PlayerStats widget as a distinct owned recipe without double-rewiring)",
+      "dest_asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh_home",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh_home",
+      "recovered_payload_rel": "r5/cbs/decoded/a084ff998b53206a3a2eb769c365023594b47ca1.ebx",
+      "recovered_payload_sha256": "74757b78776f73561b87738780f1c519764541ef548dfb2d391d0f534efc9f90",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored CBS root HUD graph wiring/live acceptance for the home player-stats variant",
+      "notes": "owned structural clone; avoids double-rewiring the already-mapped CBS ScoreHud_PlayerStats_MH clone"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_darktab_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktab_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktab_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/3a8a01b73a4825a58159beb8bb7fa8edbfbb6c45.bin",
+      "recovered_payload_sha256": "9a8acb3fc5f2f05f0860809b0166588ad481c33185f65c6d789964c86ac79f6f",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS dark tab plate owned procedural art",
+      "width": 776,
+      "height": 104,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "horizontal_bands",
+        "palette": [
+          [
+            10,
+            22,
+            46,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            6,
+            12,
+            26,
+            254
+          ]
+        ],
+        "palette_name": "cbs_dark",
+        "seed": "2f6a5cfe22ee40f0",
+        "block_grid": 4
+      },
+      "asset_sha256": "94b06823cb0de0722b2f68b9b4d8d9c14aa72478410b1ab7e218a3d5fec50657",
+      "asset_bytes": 80852,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/33beb84200eab88e36488ba9c201f027f18d8be0.bin: 776x104 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/33beb84200eab88e36488ba9c201f027f18d8be0.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flagbargloss_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_mondaynightlogo",
+      "template_type": "ImageLibraryTexture",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbargloss_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbargloss_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/320f0cc94f01d66b74aa6472a17a66efdb066ca1.bin",
+      "recovered_payload_sha256": "30f62322150681f606a75bacd39819ede54a1e5ba29f49ae31b25f86b6b5fb93",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS flag bar gloss owned procedural art",
+      "width": 580,
+      "height": 116,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "gradient_v",
+        "palette": [
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            246,
+            202,
+            80,
+            254
+          ]
+        ],
+        "palette_name": "cbs_glow",
+        "seed": "2bcc54174a31322a",
+        "block_grid": 4
+      },
+      "asset_sha256": "af700b618d5277368d4df3f8212990fd2a91c603fdaae60c2d7820a0e2206e8c",
+      "asset_bytes": 67428,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/a5747f29bf39ee2de9594a1fd60d889eb5e86497.bin: 580x116 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/a5747f29bf39ee2de9594a1fd60d889eb5e86497.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flaggloweraser_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/maddenhero/textures/watermark/mnp_logo_secondary1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaggloweraser_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaggloweraser_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/a35312eda33bd60dde71820d0b550cd8f229f114.bin",
+      "recovered_payload_sha256": "1ddef2ccdb1f419cac1c675c709b47fcd0567c18ce06a89b0f2df07c2a530122",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS flag glow eraser owned procedural art",
+      "width": 512,
+      "height": 128,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "fade_h",
+        "palette": [
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            246,
+            202,
+            80,
+            254
+          ]
+        ],
+        "palette_name": "cbs_glow",
+        "seed": "22475ce526c5f2ea",
+        "block_grid": 4
+      },
+      "asset_sha256": "a7d436ab6e07e8d6b8b61259ed25e15c1d13c6262c8650d2f2b2e2900a8291f6",
+      "asset_bytes": 65684,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/56be725fcec0a3ba6050b84e9d64f282f0daaeb2.bin: 512x128 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/56be725fcec0a3ba6050b84e9d64f282f0daaeb2.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flagglowhexagon_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagglowhexagon_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagglowhexagon_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/cad856acbf4dd057fe872aeb8e98790ee8c53d3e.bin",
+      "recovered_payload_sha256": "4445d4ea4a7e781bd1b863e1b9e3adafc419eb100d297403b8ad8cd9390ddabf",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS flag glow hexagon owned procedural art",
+      "width": 512,
+      "height": 128,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "hex",
+        "palette": [
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            246,
+            202,
+            80,
+            254
+          ]
+        ],
+        "palette_name": "cbs_glow",
+        "seed": "3941e5023d7ecdef",
+        "block_grid": 4
+      },
+      "asset_sha256": "31779f148c4d8480c900e1cea82395a6fc906c6824845bf925c91552b5f075f8",
+      "asset_bytes": 65684,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/9fda024995541863123cff4ef3a26d01b1f00fd0.bin: 512x128 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/9fda024995541863123cff4ef3a26d01b1f00fd0.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flatwhiteplate_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_glow_140",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flatwhiteplate_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flatwhiteplate_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/303cefa24cac3477f439fbbee435eb6c1eb922a6.bin",
+      "recovered_payload_sha256": "dd12c780e262677d4439279b85c6ade85bc1eefa11f8a2f7b5e2b956f9911635",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS flat white plate owned procedural art",
+      "width": 64,
+      "height": 64,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "solid",
+        "palette": [
+          [
+            236,
+            240,
+            244,
+            254
+          ],
+          [
+            10,
+            22,
+            46,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ]
+        ],
+        "palette_name": "cbs_plate",
+        "seed": "312b5dfaad5e323c",
+        "block_grid": 4
+      },
+      "asset_sha256": "36d31719fcc18fb2a2b40ac898bedea586398d9a24ea849ba5f949752d644e74",
+      "asset_bytes": 4244,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/390d4977b698a349e3383095b6edd52065a19ca9.bin: 64x64 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/390d4977b698a349e3383095b6edd52065a19ca9.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_kickoffentryeyenegative_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_mn_short",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyenegative_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyenegative_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/f0c132b429cefa12045168cab825adac4fb325a5.bin",
+      "recovered_payload_sha256": "835b4bc56711765d092834e8510523f5e3ddc165cc02d35e1cb200e4e9fb510b",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS kickoff entry eye (negative) owned procedural art",
+      "width": 64,
+      "height": 64,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "pip",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            22,
+            46,
+            254
+          ]
+        ],
+        "palette_name": "cbs_eye_neg",
+        "seed": "5d7895c473e821c2",
+        "block_grid": 4
+      },
+      "asset_sha256": "a254ae8ed9f57993594f32069411404a2b7a2a408baad33f9ac41f113fa99305",
+      "asset_bytes": 4244,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/abb34de71ffeec7c0600d05664c3c43b6c863255.bin: 64x64 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/abb34de71ffeec7c0600d05664c3c43b6c863255.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_kickoffentryeyepositive_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/halftime/aroundtheleage/mnp_logo_secondary",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyepositive_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyepositive_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/00ec4742c8e57025cf4b79926030c6a3a026a263.bin",
+      "recovered_payload_sha256": "654f2775213c8a24e4eb4af24865aedab5f8d3b147cb9ad1e1255c65add905ed",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS kickoff entry eye (positive) owned procedural art",
+      "width": 64,
+      "height": 64,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "pip",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            246,
+            202,
+            80,
+            254
+          ]
+        ],
+        "palette_name": "cbs_eye_pos",
+        "seed": "bb347fa58ac8c1c7",
+        "block_grid": 4
+      },
+      "asset_sha256": "519ac8078ed8914aad8e7a7cc439a2919e829502320fe46c5d6a6fccd3cf4eec",
+      "asset_bytes": 4244,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/7ad0bea501784f370960c1d53cbdbe81dfcf3deb.bin: 64x64 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/7ad0bea501784f370960c1d53cbdbe81dfcf3deb.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_nodowndistancewordmark_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_mn_long",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancewordmark_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancewordmark_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/3eaeba51169c65bdf393e9f5fb93dfb5cafa39a6.bin",
+      "recovered_payload_sha256": "baf3461bfb210532062f41a0d66d2af2b05e6fe2519e3abceca224a65463108c",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS no-down-distance wordmark plate owned procedural art",
+      "width": 580,
+      "height": 116,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "wordmark",
+        "palette": [
+          [
+            10,
+            22,
+            46,
+            254
+          ],
+          [
+            246,
+            202,
+            80,
+            254
+          ],
+          [
+            236,
+            240,
+            244,
+            254
+          ]
+        ],
+        "palette_name": "cbs_wordmark",
+        "seed": "057e75e43c7d4731",
+        "block_grid": 4
+      },
+      "asset_sha256": "c6a2f4482b7aac27e8e6c06804ca5e572fe4dff5f5ff392624abe333fd5e459c",
+      "asset_bytes": 67428,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/a97529eb8a065ed360b71bbb33769893580fd205.bin: 580x116 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/a97529eb8a065ed360b71bbb33769893580fd205.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_playclockbox_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_mn_stacked",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playclockbox_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playclockbox_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/ab434e92777ba1e4965bb2f4664d4eaec640e4b7.bin",
+      "recovered_payload_sha256": "1778ac1cdc2b8542ce4cff0e097e5ca390253c521af77ae153c3247d5c445b8f",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS play clock box owned procedural art",
+      "width": 188,
+      "height": 200,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            10,
+            22,
+            46,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            6,
+            12,
+            26,
+            254
+          ]
+        ],
+        "palette_name": "cbs_dark",
+        "seed": "0459c701391be294",
+        "block_grid": 4
+      },
+      "asset_sha256": "2e52723b2596ca9a998dd49aa4e460b96e9cfa1819bf3f8d026a0be38d48b252",
+      "asset_bytes": 37748,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/4062307579a38ee36ef362de00bf33c630b8c4cd.bin: 188x200 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/4062307579a38ee36ef362de00bf33c630b8c4cd.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_playerstatspanel_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_mn_short_black",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatspanel_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatspanel_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/64ad52a69634fe0fc4f064a13ff20131c1a441ba.bin",
+      "recovered_payload_sha256": "3e8a7b24bbf41e2974e4b01fe190c13c0b78022d072e0bd22a49798fd2e061e7",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS player stats panel owned procedural art",
+      "width": 924,
+      "height": 340,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "bars",
+        "palette": [
+          [
+            10,
+            22,
+            46,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            236,
+            240,
+            244,
+            254
+          ]
+        ],
+        "palette_name": "cbs_panel",
+        "seed": "52d60705792bcf5e",
+        "block_grid": 4
+      },
+      "asset_sha256": "23a40474d34568b6617bfee8169cdadce8fb0f76da8494b58ad53ac3b60844b2",
+      "asset_bytes": 314308,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/f65449c89378d514d50ae4a9d597be3044a7d357.bin: 924x340 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/f65449c89378d514d50ae4a9d597be3044a7d357.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_scorebargloss_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/gamescoresmall/gss_mnp_logo",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scorebargloss_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scorebargloss_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/bd82b2ad9b86c497017feb9ea6475597c1e0f355.bin",
+      "recovered_payload_sha256": "69f8e7b02d26166b111bfee8108b5b6b845771d6aa75ae4ae6b701cfc13197a8",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS score bar gloss owned procedural art",
+      "width": 816,
+      "height": 116,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "gradient_v",
+        "palette": [
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            246,
+            202,
+            80,
+            254
+          ]
+        ],
+        "palette_name": "cbs_glow",
+        "seed": "8becaae90d210146",
+        "block_grid": 4
+      },
+      "asset_sha256": "b77229e02e7c994fc6a0db32a95b31ed523258cb5de03960ad8c30d8d508b156",
+      "asset_bytes": 94804,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/e9dd0ceb267a742ef1caeb5f3697d46f5121f36b.bin: 816x116 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/e9dd0ceb267a742ef1caeb5f3697d46f5121f36b.bin"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_teamtab_cbs": {
+      "group": "scorebug_texture_cbs",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/mondaynight/textures/playerbanner/mnp",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtab_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtab_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/966437215e1efe0600a067bf1a09672b3ca7d956.bin",
+      "recovered_payload_sha256": "2f019cda638b46b207f50ff33b9a3552a959b2fc8270ae8368597b97d6b473c6",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS team tab owned procedural art",
+      "width": 776,
+      "height": 104,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "horizontal_bands",
+        "palette": [
+          [
+            10,
+            22,
+            46,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ],
+          [
+            6,
+            12,
+            26,
+            254
+          ]
+        ],
+        "palette_name": "cbs_dark",
+        "seed": "d8b0c915104f0c23",
+        "block_grid": 4
+      },
+      "asset_sha256": "94b06823cb0de0722b2f68b9b4d8d9c14aa72478410b1ab7e218a3d5fec50657",
+      "asset_bytes": 80852,
+      "source_derivation": "recovered RES descriptor r5/cbs/decoded/518e518e36a9c95d9f11195ea5593ca248583a34.bin: 776x104 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/cbs/decoded/518e518e36a9c95d9f11195ea5593ca248583a34.bin"
+    },
+    "cbs.omission.bottomlineticker_supersimobserver_shared": {
+      "group": "ticker_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "ticker",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "content/ui/BottomlineTicker/BottomlineTickerController",
+      "template_type": "LogicPrefabBlueprint",
+      "rule": "closest compatible vanilla BottomlineTicker LogicPrefabBlueprint structural template (vanilla Logic has only StudioUpdateDelay/StudioUpdateLock, no SuperSimObserver)",
+      "dest_asset": "mu/presentation/cbs/ticker/bottomlineticker_supersimobserver_shared",
+      "source_recovered": "content/ui/bottomlineticker/logic/bottomlineticker_supersimobserver_shared",
+      "recovered_payload_rel": "r5/cbs/decoded/6cf8b40e39248e84d5bbbacb9ce64123b9deaae0.ebx",
+      "recovered_payload_sha256": "4658122aff53759ac74e0414372beab4a492e479124ba1943cd1b7aaa5c4ab5e",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback of the owned logic clone and authored SuperSimObserver behavior/live ticker acceptance; vanilla has no SuperSimObserver logic graph",
+      "notes": "owned structural clone of the vanilla BottomlineTickerController logic; custom SuperSimObserver behavior is not replicated and needs PC authoring/readback"
+    },
+    "cbs.omission.bottomlineticker_gamewidget_cbs": {
+      "group": "ticker_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "ticker",
+      "network": "cbs",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_NewsWidget",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "closest compatible vanilla BottomlineTicker widget structural template (vanilla widget set has Alert/Goal*/News/Team/Time/Week, no GameWidget)",
+      "dest_asset": "mu/presentation/cbs/ticker/bottomlineticker_gamewidget_cbs",
+      "source_recovered": "content/ui/bottomlineticker/widgets/bottomlineticker_gamewidget_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/ee1cfbe52bacdf57073776ae35da0043a5d7e98e.ebx",
+      "recovered_payload_sha256": "b4aa0a9cca0b64c7dbbe2f2b1fc03eb04938898de9c6b24f64d55e367d7fc9f7",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback + authored ticker GameWidget wiring/live ticker acceptance; vanilla has no GameWidget widget graph",
+      "notes": "owned structural clone of the vanilla BottomlineTicker NewsWidget; custom GameWidget layout/behavior needs PC graph authoring or readback"
+    },
+    "cbs.omission.scorehud_mh_tickerscorebox_cbs": {
+      "group": "ticker_texture",
+      "kind": "texture_clone",
+      "asset_class": "ticker",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_generic",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/cbs/ticker/scorehud_mh_tickerscorebox_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerscorebox_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/e5b9ab1002930d58afe1092d9fa8757ef4ca7590.ebx",
+      "recovered_payload_sha256": "b21a10f6e577c08151940611deacd2cb309dce8cd8c7a5ca8418b81a0a352ce8",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS TickerScoreBox owned procedural art (reclassified TextureAsset EBX)",
+      "width": 276,
+      "height": 224,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            18,
+            26,
+            42,
+            254
+          ],
+          [
+            236,
+            240,
+            244,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ]
+        ],
+        "palette_name": "ticker_box",
+        "seed": "9d99958b5599229f",
+        "block_grid": 4
+      },
+      "asset_sha256": "0fbf3e4195f84da9485efd0a826ad86d6d25256f9842c525f09d732c9c133507",
+      "asset_bytes": 61972,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 276x224, recovered 276x224 RES descriptor is BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "cbs.omission.championship_corner_cbs": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/thursdaynight/endofquarter/tnp_logo_short",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/cbs/corners/championship_corner_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/1681925e0b8eea2f7526af737a4dd91025a2f3b0.ebx",
+      "recovered_payload_sha256": "c0793fdae07849bb640dba4adc6adee74a6d9c35d6cfe2cb513e77744d5115d9",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS championship corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            236,
+            240,
+            244,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ]
+        ],
+        "palette_name": "corner_cbs",
+        "seed": "0924860dbf33568c",
+        "block_grid": 4
+      },
+      "asset_sha256": "1941e2192a293da8b1d81be0d295e694be3c982d94791be11a68c6e431f63a2b",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "cbs.omission.divisional_corner_cbs": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/thursdaynight/endofquarter/tnp_logo",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/cbs/corners/divisional_corner_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/866162c15b87ecaf57548527bfe185209f662d27.ebx",
+      "recovered_payload_sha256": "922e73916b0468b026364bf34bc26352ad463227ff1d6ec75d7f6bfaa160df8e",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS divisional corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            236,
+            240,
+            244,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ]
+        ],
+        "palette_name": "corner_cbs",
+        "seed": "3061ee24a4a542ee",
+        "block_grid": 4
+      },
+      "asset_sha256": "1941e2192a293da8b1d81be0d295e694be3c982d94791be11a68c6e431f63a2b",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "cbs.omission.wildcard_corner_cbs": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "cbs",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/thursdaynight/endofquarter/tnp_logo_shield",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/cbs/corners/wildcard_corner_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/833db4b719cd64c371ace8a5d6336ed6c79fe915.ebx",
+      "recovered_payload_sha256": "8b0bf9b1f6d440abf45bf7d96b002b085232b0ec59d972620563d67295b2560d",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "CBS wildcard corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            236,
+            240,
+            244,
+            254
+          ],
+          [
+            22,
+            86,
+            178,
+            254
+          ]
+        ],
+        "palette_name": "corner_cbs",
+        "seed": "284f27f21c11d744",
+        "block_grid": 4
+      },
+      "asset_sha256": "1941e2192a293da8b1d81be0d295e694be3c982d94791be11a68c6e431f63a2b",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "fox.scorebug.scorehud_mh_bottomfade_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_mn_short_white",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_bottomfade_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_bottomfade_fox",
+      "recovered_payload_rel": "r5/fox/decoded/6b0e4b117b0595108cf69d9a5aa0d718aace7310.bin",
+      "recovered_payload_sha256": "5ad4b0da0ea3db11e2582bcea452f51a9c8f26bcb536dc1db044f75476167aa7",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX bottom fade owned procedural art",
+      "width": 512,
+      "height": 128,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "fade_v",
+        "palette": [
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            72,
+            152,
+            224,
+            254
+          ]
+        ],
+        "palette_name": "fox_blue",
+        "seed": "84fc4ba4d482c72c",
+        "block_grid": 4
+      },
+      "asset_sha256": "b196dc7aecd3f00e2c9d39399b57ea8bf69443fa70c6935823d9e371281aa39d",
+      "asset_bytes": 65684,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/7d207a6615aea699d4f43d2fd23ca64ad368597f.bin: 512x128 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/7d207a6615aea699d4f43d2fd23ca64ad368597f.bin"
+    },
+    "fox.scorebug.scorehud_mh_downbackgroundunused_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_sundaynightlogo",
+      "template_type": "ImageLibraryTexture",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_downbackgroundunused_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_downbackgroundunused_fox",
+      "recovered_payload_rel": "r5/fox/decoded/716c4a27c05727dff5e12a08676f170b4721ffb6.bin",
+      "recovered_payload_sha256": "c866d2912da6e9a0ad4c38d1613eabd601ffa351f65798fddd9987e992248ab2",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX down background owned procedural art",
+      "width": 448,
+      "height": 80,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "horizontal_bands",
+        "palette": [
+          [
+            18,
+            26,
+            42,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            6,
+            10,
+            20,
+            254
+          ]
+        ],
+        "palette_name": "fox_dark",
+        "seed": "1dfd21d19ac5cb35",
+        "block_grid": 4
+      },
+      "asset_sha256": "2b905f653aa63fb85239918e7772a136a067351343cf58ce1a1f73d6ebe9370c",
+      "asset_bytes": 35988,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/2cf09dac5feb90ac158f00b69c2b84536a058879.bin: 448x80 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/2cf09dac5feb90ac158f00b69c2b84536a058879.bin"
+    },
+    "fox.scorebug.scorehud_mh_flagbox_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/widgets/scorehud/sundaynight/snplogo_sn",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_flagbox_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbox_fox",
+      "recovered_payload_rel": "r5/fox/decoded/77ac0a8d14711f49cf9f9b3ae9982e536e69b9cf.bin",
+      "recovered_payload_sha256": "de52cddf0f9eacdd922c963b80e5399232b9780a8f333dc722d4195feff6441e",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX flag box owned procedural art",
+      "width": 476,
+      "height": 92,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            18,
+            26,
+            42,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            6,
+            10,
+            20,
+            254
+          ]
+        ],
+        "palette_name": "fox_dark",
+        "seed": "c8c0117defafc2fb",
+        "block_grid": 4
+      },
+      "asset_sha256": "0a42e0baa0af5ab7a0ffa5fd0c2d40ba4ab32c8045eaa00fd83292120ecc54dc",
+      "asset_bytes": 43940,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/bfc3e4bbce8fe80cd8e2803b8f811e790fa28c6c.bin: 476x92 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/bfc3e4bbce8fe80cd8e2803b8f811e790fa28c6c.bin"
+    },
+    "fox.scorebug.scorehud_mh_flagchevronleft_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/maddenhero/textures/watermark/snp_logo_secondary1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_flagchevronleft_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagchevronleft_fox",
+      "recovered_payload_rel": "r5/fox/decoded/d14151bbe3e37a679c39655b40e6ca8e40435b22.bin",
+      "recovered_payload_sha256": "d007c1058646809cba03e3e8e1c87688e0a6987b978e484a89f470614f6b4d56",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX flag chevron left owned procedural art",
+      "width": 120,
+      "height": 92,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "chevron_left",
+        "palette": [
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            72,
+            152,
+            224,
+            254
+          ]
+        ],
+        "palette_name": "fox_blue",
+        "seed": "46c449821fb91d4f",
+        "block_grid": 4
+      },
+      "asset_sha256": "57d6e14a69bdf92ca69ec708e775227b0ae32ea28af72eeeafc5c1c7f0538820",
+      "asset_bytes": 11188,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/40ccf74e80db822ed2e96d82818385c1ece8b2fa.bin: 120x92 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/40ccf74e80db822ed2e96d82818385c1ece8b2fa.bin"
+    },
+    "fox.scorebug.scorehud_mh_flagchevronright_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_sn_short",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_flagchevronright_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagchevronright_fox",
+      "recovered_payload_rel": "r5/fox/decoded/2d9305244e4002022ab832c9892335779664c6ce.bin",
+      "recovered_payload_sha256": "5afb051aa5912289594d38b8aecd9883fbd90a2acb0734ef66d094856be4e4a9",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX flag chevron right owned procedural art",
+      "width": 120,
+      "height": 92,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "chevron_right",
+        "palette": [
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            72,
+            152,
+            224,
+            254
+          ]
+        ],
+        "palette_name": "fox_blue",
+        "seed": "1f6a25f1838ca367",
+        "block_grid": 4
+      },
+      "asset_sha256": "6a04ee80a1a872a018aab9a1a27bffc0742d4f804237825ad03a96122ef96d63",
+      "asset_bytes": 11188,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/15920779c50dcee2fb019042767378e6d2c986d5.bin: 120x92 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/15920779c50dcee2fb019042767378e6d2c986d5.bin"
+    },
+    "fox.scorebug.scorehud_mh_flaghexagon_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/halftime/aroundtheleage/snp_logo_secondary",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_flaghexagon_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaghexagon_fox",
+      "recovered_payload_rel": "r5/fox/decoded/0296c0b53a1b07f78fb63ffb8091b3135a09194c.bin",
+      "recovered_payload_sha256": "9aa3363539c003fe44482f64fcf9fa54fc4ebaccb037d33447d9276241805fa6",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX flag hexagon owned procedural art",
+      "width": 264,
+      "height": 92,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "hex",
+        "palette": [
+          [
+            18,
+            26,
+            42,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            6,
+            10,
+            20,
+            254
+          ]
+        ],
+        "palette_name": "fox_dark",
+        "seed": "389f1a7ffa793508",
+        "block_grid": 4
+      },
+      "asset_sha256": "4f4f9a12ac280b6a6a819a5eb105d23f032ac993016bd134835a3d87012864c2",
+      "asset_bytes": 24436,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/7be039c135716eb0cbd53513674f99c6956a3071.bin: 264x92 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/7be039c135716eb0cbd53513674f99c6956a3071.bin"
+    },
+    "fox.scorebug.scorehud_mh_scoredigitgradient_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_sn_short_outline",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_scoredigitgradient_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scoredigitgradient_fox",
+      "recovered_payload_rel": "r5/fox/decoded/58933517ef34ab741acc051d518b9d42a8d0e592.bin",
+      "recovered_payload_sha256": "2a941ac0144929f0327e21f0bd23822d37c41339c7bd6d8d187861d1f92e73f0",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX score digit gradient owned procedural art",
+      "width": 16,
+      "height": 256,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "gradient_v",
+        "palette": [
+          [
+            24,
+            68,
+            132,
+            254
+          ],
+          [
+            72,
+            152,
+            224,
+            254
+          ]
+        ],
+        "palette_name": "fox_blue",
+        "seed": "1ff3b3f80b447380",
+        "block_grid": 4
+      },
+      "asset_sha256": "0d3691c22dd8a4dd0f50e79ecf6f7ae38b03c01872c16ba45a0598aa15f22c06",
+      "asset_bytes": 4244,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/c5fdbdd0bd61f20a020c5c333da437b2f2242095.bin: 16x256 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/c5fdbdd0bd61f20a020c5c333da437b2f2242095.bin"
+    },
+    "fox.scorebug.scorehud_mh_timeoutpip_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_thursdaynightlogo",
+      "template_type": "ImageLibraryTexture",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_timeoutpip_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_timeoutpip_fox",
+      "recovered_payload_rel": "r5/fox/decoded/30897339ac2156503ac3effff4abbb02faab8816.bin",
+      "recovered_payload_sha256": "83aca327a4363a7f486a38ab96e47f6fed002eb7abf543b93ea3388c504175f4",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX timeout pip (available) owned procedural art",
+      "width": 120,
+      "height": 64,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "pip",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            150,
+            158,
+            170,
+            254
+          ]
+        ],
+        "palette_name": "fox_pip",
+        "seed": "548fea62c0df6d25",
+        "block_grid": 4
+      },
+      "asset_sha256": "295640a228aad33f77ec939957d24f45879d80f0b4b09e0e319dcf1cc7255420",
+      "asset_bytes": 7828,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/7155385a84104098c0e24f9c0d5a8e8ee7d48a06.bin: 120x64 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/7155385a84104098c0e24f9c0d5a8e8ee7d48a06.bin"
+    },
+    "fox.scorebug.scorehud_mh_timeoutpipused_fox": {
+      "group": "scorebug_texture_fox",
+      "kind": "texture_clone",
+      "asset_class": "scorebug",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_shield_tn",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/scorebug/scorehud_mh_timeoutpipused_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_timeoutpipused_fox",
+      "recovered_payload_rel": "r5/fox/decoded/faa2dfd448a526f1c0d8ff9fca8a324dd64a170c.bin",
+      "recovered_payload_sha256": "169e3946f212f46b06594d20f5cd9e4c2872495ec8d2c529adb390b0adb9f8fe",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX timeout pip (used) owned procedural art",
+      "width": 120,
+      "height": 64,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "pip",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            72,
+            152,
+            224,
+            254
+          ]
+        ],
+        "palette_name": "fox_pip_used",
+        "seed": "0b2ef3956e223ff8",
+        "block_grid": 4
+      },
+      "asset_sha256": "fb541c9b7a6558e66ffff93d1100ae5a8f392f9719729cb26965fef868232cee",
+      "asset_bytes": 7828,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/3f1f73e25a22f2b693a10243e7ce9837a9fadaf1.bin: 120x64 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/3f1f73e25a22f2b693a10243e7ce9837a9fadaf1.bin"
+    },
+    "fox.quarter_card.championship_corner_fox": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/maddenhero/textures/watermark/tnp_logo_secondaryb1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/quarter_card/championship_corner_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_fox",
+      "recovered_payload_rel": "r5/fox/decoded/22b6b61431fd0e3b42d3876e7bb843f091fef78f.bin",
+      "recovered_payload_sha256": "bc40d161d6980c33a8a4bd99e5fbdebd58b6338a4c79c2c869de88844025b4c8",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX championship corner owned procedural art",
+      "width": 960,
+      "height": 168,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ]
+        ],
+        "palette_name": "corner_fox",
+        "seed": "cc6bee36c00537e8",
+        "block_grid": 4
+      },
+      "asset_sha256": "9359c3030da336032c53bc0b134309c2d393452bd00fb8bb05b3b9365bf0bd40",
+      "asset_bytes": 161428,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/78d9ffd98643a5bd79f6fc86d5172b47c7b330c1.bin: 960x168 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/78d9ffd98643a5bd79f6fc86d5172b47c7b330c1.bin"
+    },
+    "fox.quarter_card.divisional_corner_fox": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/texture/presentation/banners/halftime/aroundtheleage/tnp_logo_secondary1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/quarter_card/divisional_corner_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_fox",
+      "recovered_payload_rel": "r5/fox/decoded/11fb2120fce04f3efbd05e9cdd930b43b50f5ab6.bin",
+      "recovered_payload_sha256": "935a0998f927175abe1e4eb0dc960e3363df5e2de63cd41558ff00bed3f793fa",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX divisional corner owned procedural art",
+      "width": 960,
+      "height": 168,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ]
+        ],
+        "palette_name": "corner_fox",
+        "seed": "bd0f918ea5e9cfa5",
+        "block_grid": 4
+      },
+      "asset_sha256": "9359c3030da336032c53bc0b134309c2d393452bd00fb8bb05b3b9365bf0bd40",
+      "asset_bytes": 161428,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/505cf71a394a1f7e772b2f1e20e2a1a853283535.bin: 960x168 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/505cf71a394a1f7e772b2f1e20e2a1a853283535.bin"
+    },
+    "fox.quarter_card.wildcard_corner_fox": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "fox",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/gametype/logo_tn_short",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/fox/quarter_card/wildcard_corner_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_fox",
+      "recovered_payload_rel": "r5/fox/decoded/8b379c8a7bc8ec8a7ac52b679ca38a4fe5df39eb.bin",
+      "recovered_payload_sha256": "5e4b38f77b2ee898767dbdbfe213a74867e499ff37fdd9ea54feb1deaccfb944",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "FOX wildcard corner owned procedural art",
+      "width": 960,
+      "height": 168,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ]
+        ],
+        "palette_name": "corner_fox",
+        "seed": "5447a612f78b258e",
+        "block_grid": 4
+      },
+      "asset_sha256": "9359c3030da336032c53bc0b134309c2d393452bd00fb8bb05b3b9365bf0bd40",
+      "asset_bytes": 161428,
+      "source_derivation": "recovered RES descriptor r5/fox/decoded/b2130c66f1bfda8bc35e47dce0041ea3340b0a7c.bin: 960x168 BC7_UNORM mip1",
+      "recovered_res_payload_rel": "r5/fox/decoded/b2130c66f1bfda8bc35e47dce0041ea3340b0a7c.bin"
+    },
+    "tnf.scorebug.scorehud_quarterandclock_tn_primevideo": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "tnf",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "owned TNF quarter-and-clock structural recipe from the closest vanilla QuarterAndClock template (vanilla 3495249 has only MH/MN, no ScoreHud_QuarterAndClock_TN)",
+      "dest_asset": "mu/presentation/tnf/scorebug/scorehud_quarterandclock_tn_primevideo",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_quarterandclock_tn_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/84c6aecd660c56c3623198b80d76fe79e555dd9e.ebx",
+      "recovered_payload_sha256": "bec35b5bcd6d8096393b104581094665450b1e524b5105c67792913df2897027",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback of ScoreHud_TN and the owned clone plus the vanilla ThursdayNight HUD graph to author/verify TN quarter-clock binding and theming; live TNF acceptance",
+      "notes": "owned structural clone of ScoreHud_QuarterAndClock_MH; exact TNF graph/theme binding is a PC-evidence item"
+    },
+    "tnf.quarter_card.wildcard_corner_primevideo": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "tnf",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/general/logo_eas",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/tnf/quarter_card/wildcard_corner_primevideo",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/f4df8839f807de3fa4b033b59d144094218be8d3.ebx",
+      "recovered_payload_sha256": "9c059bf59a6dabc36bb58c0c12a40df30d53b5448549c6ad6a017a6b38f1c883",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "TNF wildcard corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            72,
+            152,
+            224,
+            254
+          ]
+        ],
+        "palette_name": "corner_tnf",
+        "seed": "e59fb739eb23ddcf",
+        "block_grid": 4
+      },
+      "asset_sha256": "a4d333df5f442fdaf17b745a3713bfed10b87095d44010fa44716b7661398225",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "snf.scorebug.scorehud_quarterandclock_sn_nbc": {
+      "group": "scorebug_ebx",
+      "kind": "ebx_clone",
+      "asset_class": "scorebug",
+      "network": "snf",
+      "recipe": "owned_vanilla_template_clone_v1",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "rule": "owned SNF quarter-and-clock structural recipe from the closest vanilla QuarterAndClock template (vanilla 3495249 has only MH/MN, no ScoreHud_QuarterAndClock_SN)",
+      "dest_asset": "mu/presentation/snf/scorebug/scorehud_quarterandclock_sn_nbc",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_quarterandclock_sn_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/18bb8d89bc1cb8a2e2358a81d55f8396260ce089.ebx",
+      "recovered_payload_sha256": "60ab56215acbdd6ac82fa3db7c313221b7fa2f285a10e43230ea362b2c8100af",
+      "pc_readback_required": true,
+      "pc_evidence": "PC MmcHarness ebx-dump readback of ScoreHud_SN and the owned clone plus the vanilla SundayNight HUD graph to author/verify SN quarter-clock binding and theming; live SNF acceptance",
+      "notes": "owned structural clone of ScoreHud_QuarterAndClock_MH; exact SNF graph/theme binding is a PC-evidence item"
+    },
+    "snf.quarter_card.wildcard_corner_nbc": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "snf",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/general/logo_eas_madden_black",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/snf/quarter_card/wildcard_corner_nbc",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/b69ffe37b9e7f16b46c5d8723569e370398114f3.ebx",
+      "recovered_payload_sha256": "fbd18b9bfa22c4248b061310b2813971bf87607dfcf03a06991b81384aa093b8",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "SNF wildcard corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ]
+        ],
+        "palette_name": "corner_snf",
+        "seed": "ae01951c95d80265",
+        "block_grid": 4
+      },
+      "asset_sha256": "ae3fa643f9e8c4452a80defe789e7644ffe4c0b298f4bcdb7784381ce2560767",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "snf.quarter_card.divisional_corner_nbc": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "snf",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/broadcastgraphics/textures/logos/general/logo_eas_madden_white",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/snf/quarter_card/divisional_corner_nbc",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/e75eff6565bef094558c569e5908b1020ca569dc.ebx",
+      "recovered_payload_sha256": "440eb855abfe60909d17895962e9adbe2043cef108d051896d4dd24c5f24fac0",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "SNF divisional corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ]
+        ],
+        "palette_name": "corner_snf",
+        "seed": "47e4d08dcd6f95ac",
+        "block_grid": 4
+      },
+      "asset_sha256": "ae3fa643f9e8c4452a80defe789e7644ffe4c0b298f4bcdb7784381ce2560767",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "snf.quarter_card.championship_corner_nbc": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "snf",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/snf/quarter_card/championship_corner_nbc",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/13c7efde7310e06bbf83aad80b67589d102a134e.ebx",
+      "recovered_payload_sha256": "6e4e7091b1bc9d2bca782e0b5853720de191aeb0f52ced4a845b3dd5b7d54dca",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "SNF championship corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            24,
+            68,
+            132,
+            254
+          ]
+        ],
+        "palette_name": "corner_snf",
+        "seed": "c9703c5aeb3053e9",
+        "block_grid": 4
+      },
+      "asset_sha256": "ae3fa643f9e8c4452a80defe789e7644ffe4c0b298f4bcdb7784381ce2560767",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "mnf.quarter_card.wildcard_corner_espn": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "mnf",
+      "recipe": "procedural_bc7_v1",
+      "template": "content/ui/imageassetlibraries/global/icons/assets/logos/icon_logos_mondaynightlogo",
+      "template_type": "ImageLibraryTexture",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/mnf/quarter_card/wildcard_corner_espn",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_espn",
+      "recovered_payload_rel": "r5/fox/decoded/3364c5809f80b446d49b491bc81ff379bb3616e6.ebx",
+      "recovered_payload_sha256": "4dddeeaf2bfc9a85700bf76935af2b4317cf2764a7023c445affe088057ad595",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "MNF wildcard corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            220,
+            52,
+            44,
+            254
+          ]
+        ],
+        "palette_name": "corner_mnf",
+        "seed": "656254ad443e2770",
+        "block_grid": 4
+      },
+      "asset_sha256": "3736ddb4848edee51468aa7c61566b38c69150656146b9f37d87b878b90d820f",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "mnf.quarter_card.divisional_corner_espn": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "mnf",
+      "recipe": "procedural_bc7_v1",
+      "template": "presentation/banners/screens/maddenhero/textures/watermark/mnp_logo_secondary1",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/mnf/quarter_card/divisional_corner_espn",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_espn",
+      "recovered_payload_rel": "r5/fox/decoded/fa0705f504cfe99cf2bc58b68b40f4a06fa76a2a.ebx",
+      "recovered_payload_sha256": "33d3a94031d25543efa97cb6fb4a2ccb3559da8bda0dc359ec44bd95b749b558",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "MNF divisional corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            220,
+            52,
+            44,
+            254
+          ]
+        ],
+        "palette_name": "corner_mnf",
+        "seed": "ed4e6ecdadac54ed",
+        "block_grid": 4
+      },
+      "asset_sha256": "3736ddb4848edee51468aa7c61566b38c69150656146b9f37d87b878b90d820f",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    },
+    "mnf.quarter_card.championship_corner_espn": {
+      "group": "quarter_card_texture",
+      "kind": "texture_clone",
+      "asset_class": "quarter_card",
+      "network": "mnf",
+      "recipe": "procedural_bc7_v1",
+      "template": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140",
+      "template_type": "TextureAsset",
+      "rule": "Mu-owned deterministic procedural BC7_UNORM mip-1 art imported onto a structural clone of a real vanilla 3495249 BC7_UNORM TextureAsset template; no recovered pixels",
+      "dest_asset": "mu/presentation/mnf/quarter_card/championship_corner_espn",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_espn",
+      "recovered_payload_rel": "r5/fox/decoded/f661b2934135cbc6363ee36b50a24aabfd910e5e.ebx",
+      "recovered_payload_sha256": "26d76308a6dcf5b2c83bd884c8ff4f0ace871a0b28f05986e3f54df4a0b04d11",
+      "pc_readback_required": false,
+      "pc_evidence": "live P1 PC build + in-game P2 visual acceptance (procedural owned art; no structural blocker)",
+      "notes": "MNF championship corner owned procedural art (reclassified TextureAsset EBX)",
+      "width": 960,
+      "height": 220,
+      "pixel_format": 66,
+      "pixel_format_name": "BC7_UNORM",
+      "dxgi_format": 98,
+      "mip_count": 1,
+      "art": {
+        "style": "frame",
+        "palette": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            250,
+            252,
+            254,
+            254
+          ],
+          [
+            220,
+            52,
+            44,
+            254
+          ]
+        ],
+        "palette_name": "corner_mnf",
+        "seed": "2d39c1bb27c2181a",
+        "block_grid": 4
+      },
+      "asset_sha256": "3736ddb4848edee51468aa7c61566b38c69150656146b9f37d87b878b90d820f",
+      "asset_bytes": 211348,
+      "source_derivation": "recovered payload is a TextureAsset EBX (not a RimeWidgetBlueprint): EBXD width/height fields at 0x54/0x58 match recovered baseline BC7_UNORM mip-1 RES descriptors, so this D52 row is reclassified to an owned generated-texture recipe; EBXD fields 960x220, recovered 960x220 RES descriptors are BC7_UNORM mip1",
+      "reclassified_from_kind": "ebx_clone",
+      "recovered_asset_type": "TextureAsset"
+    }
+  }
+}

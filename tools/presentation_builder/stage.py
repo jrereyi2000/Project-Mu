@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from .manifest import AssetSpec, spec_deferred_reason, validate_manifest
+from .owned import generate_owned_texture_dds
 from .texture import (
     TextureCodecError,
     build_dds_data,
@@ -219,9 +220,18 @@ def should_convert_raw_chunk_texture(spec: AssetSpec) -> bool:
     return should_convert_texture_chunk(spec)
 
 
+def is_owned_generated_texture(spec: AssetSpec) -> bool:
+    """True for a D52 owned texture generated deterministically by ``owned.py``."""
+    return (
+        spec.source_origin == "owned"
+        and spec.kind == "texture_clone"
+        and isinstance(spec.metadata.get("owned_replacement"), dict)
+    )
+
+
 def staged_payload_suffix(spec: AssetSpec, fallback: str | None = None) -> str:
-    """Suffix the staged file will have (``.dds`` for converted texture chunks)."""
-    if should_convert_texture_chunk(spec):
+    """Suffix the staged file will have (``.dds`` for converted/owned textures)."""
+    if should_convert_texture_chunk(spec) or is_owned_generated_texture(spec):
         return ".dds"
     return fallback if fallback is not None else (Path(spec.payload_rel).suffix or ".bin")
 
@@ -399,7 +409,9 @@ def stage_assets(
     plan: list[tuple[AssetSpec, str, Path | None]] = []
     missing: list[str] = []
     for spec in specs:
-        if spec.swap_override:
+        if is_owned_generated_texture(spec):
+            plan.append((spec, "owned_generated", None))
+        elif spec.swap_override:
             src = Path(spec.swap_override)
             if not src.is_file():
                 missing.append(f"{spec.key} (override): {src}")
@@ -447,6 +459,45 @@ def stage_assets(
     mismatches: list[dict[str, str]] = []
     conversions: dict[str, dict[str, Any]] = {}
     for spec, source, src_path in plan:
+        if source == "owned_generated":
+            owned = spec.metadata.get("owned_replacement") or {}
+            try:
+                dds_bytes = generate_owned_texture_dds(spec.key)
+            except Exception as exc:  # pragma: no cover - generator errors are explicit
+                raise StagingError(f"owned texture generation failed for {spec.key!r}: {exc}") from exc
+            actual_owned_sha = _sha256_bytes(dds_bytes)
+            pin = str(owned.get("asset_sha256") or "").strip().lower()
+            if pin and actual_owned_sha != pin:
+                mismatches.append(
+                    {
+                        "key": spec.key,
+                        "path": "<owned-generated>",
+                        "expected_sha256": pin,
+                        "actual_sha256": actual_owned_sha,
+                    }
+                )
+                continue
+            conversion = {
+                "format": "dds",
+                "pixel_format": str(owned.get("pixel_format_name") or "BC7_UNORM"),
+                "dxgi_format": int(owned.get("dxgi_format") or 98),
+                "width": int(owned.get("width") or 0),
+                "height": int(owned.get("height") or 0),
+                "mips": int(owned.get("mip_count") or 1),
+                "source_bytes": 0,
+                "source_sha256": None,
+                "decoded_bytes": len(dds_bytes) - 148,
+                "decoded_sha256": None,
+                "staged_bytes": len(dds_bytes),
+                "staged_sha256": actual_owned_sha,
+                "decoder": "owned-procedural-bc7-v1",
+                "generator": str(owned.get("recipe") or "procedural_bc7_v1"),
+                "art_style": str((owned.get("art") or {}).get("style") or ""),
+                "template_vanilla": str(owned.get("template") or ""),
+            }
+            conversions[spec.key] = {"dds": dds_bytes, "conversion": conversion}
+            verified.append((spec, source, None, actual_owned_sha, len(dds_bytes), None))
+            continue
         if src_path is None:
             verified.append((spec, source, None, None, 0, None))
             continue
@@ -491,25 +542,36 @@ def stage_assets(
     structural_count = 0
 
     converted_count = 0
+    generated_count = 0
     deferred_count = 0
     for spec, source, src_path, actual_sha, size_bytes, embedded_family in verified:
         dst_path: Path | None = None
         staged_rel: str | None = None
         prepared = conversions.get(spec.key)
-        if src_path is not None:
-            rel_inside_staged = _safe_staged_rel(
-                spec, src_path, converted=prepared is not None
-            )
+        if src_path is not None or prepared is not None:
+            if src_path is not None:
+                rel_inside_staged = _safe_staged_rel(
+                    spec, src_path, converted=prepared is not None
+                )
+            else:
+                # Owned generated payloads have no source file; use the deterministic key path.
+                safe_key = _SAFE_KEY_RE.sub("_", spec.key).strip("_") or "asset"
+                rel_inside_staged = Path(spec.network) / spec.asset_class / f"{safe_key}.dds"
             dst_path = staged_root / rel_inside_staged
             dst_path.parent.mkdir(parents=True, exist_ok=True)
             if prepared is not None:
                 dst_path.write_bytes(prepared["dds"])
-                converted_count += 1
+                if source == "owned_generated":
+                    generated_count += 1
+                else:
+                    converted_count += 1
             else:
                 shutil.copy2(src_path, dst_path)
             staged_rel = str(Path("staged") / rel_inside_staged)
             if source == "override":
                 override_count += 1
+            elif source == "owned_generated":
+                pass
             else:
                 baseline_count += 1
         else:
@@ -539,7 +601,10 @@ def stage_assets(
             "bytes": size_bytes,
         }
         if prepared is not None:
-            entry["converted"] = True
+            if source == "owned_generated":
+                entry["owned_generated"] = True
+            else:
+                entry["converted"] = True
             entry["conversion"] = prepared["conversion"]
         if deferred_reason is not None:
             entry["deferred_reason"] = deferred_reason
@@ -557,11 +622,12 @@ def stage_assets(
         "staged_dir": str(staged_root),
         "receipt_path": str(receipt_path),
         "total_specs": len(specs),
-        "staged_files": baseline_count + override_count,
+        "staged_files": baseline_count + override_count + generated_count,
         "baseline_count": baseline_count,
         "override_count": override_count,
         "structural_count": structural_count,
         "converted_count": converted_count,
+        "owned_generated_count": generated_count,
         "deferred_count": deferred_count,
         "entries": entries,
     }

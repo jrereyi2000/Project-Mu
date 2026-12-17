@@ -38,6 +38,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
 
+from .owned import (
+    OWNED_EBX_RECIPES,
+    OWNED_GROUPS,
+    OWNED_TEXTURE_RECIPES,
+    OWNED_TEXTURE_SHA256,
+    RECLASSIFIED_TEXTURE_KEYS,
+)
+from .texture import TEXTURE_FORMATS
+
 MANIFEST_SCHEMA_VERSION = 1
 
 VALID_NETWORKS: tuple[str, ...] = ("cbs", "fox", "tnf", "snf", "mnf", "shared")
@@ -188,14 +197,17 @@ _RES_BEARING_KINDS = frozenset({"texture_import", "texture_clone", "res_clone", 
 _CLONE_KINDS = frozenset({"ebx_clone", "texture_clone", "res_clone"})
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
-# Source model (M-5581): an AssetSpec source is either a real vanilla game-Data asset
-# (`source_origin == "vanilla"`, named by `source_vanilla`) or a recovered mod-added asset from
-# the applied CBS/FOX/TNF/SNF/MNF baseline (`source_origin == "recovered_mod"`, named by
-# `source_recovered`; `source_vanilla` MUST stay empty so the manifest never claims an asset that
-# does not exist in vanilla game Data). The 50 font `res_clone` rows keep a real vanilla template
-# (`content/ui/Fonts/Nordt-Medium`) and pin their recovered TTF bytes in `payload_rel`; the
-# original baseline template name is recorded in `source_recovered` for provenance.
-SOURCE_ORIGINS: tuple[str, ...] = ("vanilla", "recovered_mod")
+# Source model (M-5581, extended by D52 M-5644): an AssetSpec source is one of
+# - `vanilla`: a real vanilla game-Data asset (`source_vanilla`);
+# - `recovered_mod`: an unmapped recovered baseline mod-added asset (`source_recovered`,
+#   `source_vanilla` empty, pinned recovered payload); or
+# - `owned`: a Mu-authored/generated D52 replacement (`source_vanilla` names the real vanilla
+#   3495249 structural template, `source_recovered` stays provenance only, no recovered payload
+#   is staged/imported, and `metadata["owned_replacement"]` records the recipe + pins).
+# The 50 font `res_clone` rows keep a real vanilla template (`content/ui/Fonts/Nordt-Medium`)
+# and pin their recovered TTF bytes in `payload_rel`; the original baseline template name is
+# recorded in `source_recovered` for provenance.
+SOURCE_ORIGINS: tuple[str, ...] = ("vanilla", "recovered_mod", "owned")
 RECOVERED_FONT_SOURCE = "content/ui/fonts/nordtmedium"
 VANILLA_FONT_TEMPLATE = "content/ui/Fonts/Nordt-Medium"
 
@@ -859,6 +871,98 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                         f"{where}: source_origin 'recovered_mod' requires a pinned 'payload_sha256' "
                         "or a swap_override"
                     )
+        elif spec.source_origin == "owned":
+            if not isinstance(spec.source_vanilla, str) or not spec.source_vanilla.strip():
+                errors.append(
+                    f"{where}: source_origin 'owned' requires a real vanilla structural 'source_vanilla'"
+                )
+            if not isinstance(spec.source_recovered, str) or not spec.source_recovered.strip():
+                errors.append(
+                    f"{where}: source_origin 'owned' requires a non-empty 'source_recovered' provenance"
+                )
+            elif (
+                isinstance(spec.source_vanilla, str)
+                and spec.source_vanilla.strip().lower() == spec.source_recovered.strip().lower()
+            ):
+                errors.append(
+                    f"{where}: source_vanilla must not repeat the recovered baseline name "
+                    f"{spec.source_recovered!r}; an owned spec names a real vanilla template"
+                )
+            if spec.payload_rel or spec.payload_sha256:
+                errors.append(
+                    f"{where}: source_origin 'owned' must not pin a recovered payload "
+                    f"(payload_rel/payload_sha256 must be empty)"
+                )
+            owned = spec.metadata.get("owned_replacement")
+            if not isinstance(owned, dict):
+                errors.append(
+                    f"{where}: source_origin 'owned' requires metadata['owned_replacement']"
+                )
+            else:
+                for field_name in (
+                    "group",
+                    "recipe",
+                    "template",
+                    "template_type",
+                    "rule",
+                    "recovered_payload_rel",
+                    "recovered_payload_sha256",
+                ):
+                    if not isinstance(owned.get(field_name), str) or not owned[field_name].strip():
+                        errors.append(
+                            f"{where}: 'owned_replacement' requires a non-empty {field_name!r}"
+                        )
+                if (
+                    isinstance(owned.get("template"), str)
+                    and isinstance(spec.source_vanilla, str)
+                    and owned["template"].strip().lower() != spec.source_vanilla.strip().lower()
+                ):
+                    errors.append(
+                        f"{where}: 'owned_replacement.template' must match source_vanilla"
+                    )
+                if owned.get("group") not in OWNED_GROUPS:
+                    errors.append(
+                        f"{where}: 'owned_replacement.group' {owned.get('group')!r} is not one of "
+                        f"{', '.join(OWNED_GROUPS)}"
+                    )
+                if spec.kind == "texture_clone":
+                    for num_field in ("width", "height", "mip_count", "pixel_format", "dxgi_format"):
+                        value = owned.get(num_field)
+                        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                            errors.append(
+                                f"{where}: owned texture 'owned_replacement' requires positive int "
+                                f"{num_field!r}"
+                            )
+                    pf = owned.get("pixel_format")
+                    if isinstance(pf, int) and pf not in TEXTURE_FORMATS:
+                        errors.append(
+                            f"{where}: owned texture pixel_format {pf!r} is not a known RenderFormat"
+                        )
+                    pin = owned.get("asset_sha256")
+                    if not isinstance(pin, str) or not _SHA256_RE.match(pin):
+                        errors.append(
+                            f"{where}: owned texture 'owned_replacement' requires a pinned "
+                            "64-hex 'asset_sha256'"
+                        )
+                    art = owned.get("art")
+                    if not isinstance(art, dict) or not isinstance(art.get("style"), str) or not art.get("style").strip():
+                        errors.append(
+                            f"{where}: owned texture 'owned_replacement' requires an art recipe style"
+                        )
+                    elif not isinstance(art.get("palette"), list) or not art.get("palette"):
+                        errors.append(
+                            f"{where}: owned texture 'owned_replacement' requires an art palette"
+                        )
+                if spec.kind == "ebx_clone":
+                    if owned.get("recipe") != "owned_vanilla_template_clone_v1":
+                        errors.append(
+                            f"{where}: owned EBX replacement requires recipe "
+                            "'owned_vanilla_template_clone_v1'"
+                        )
+                if spec.kind == "texture_clone" and owned.get("recipe") != "procedural_bc7_v1":
+                    errors.append(
+                        f"{where}: owned texture replacement requires recipe 'procedural_bc7_v1'"
+                    )
         else:
             if not isinstance(spec.source_vanilla, str) or not spec.source_vanilla.strip():
                 errors.append(f"{where}: missing required 'source_vanilla'")
@@ -915,7 +1019,20 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
         if spec.res_name is not None and not isinstance(spec.res_name, str):
             errors.append(f"{where}: 'res_name' must be None or a string")
 
-        if spec.kind in _BINARY_PAYLOAD_KINDS and not spec.payload_rel and not spec.swap_override:
+        owned_meta = spec.metadata.get("owned_replacement") if isinstance(spec.metadata, dict) else None
+        owned_generated_texture = (
+            spec.source_origin == "owned"
+            and spec.kind == "texture_clone"
+            and isinstance(owned_meta, dict)
+            and isinstance(owned_meta.get("asset_sha256"), str)
+            and bool(_SHA256_RE.match(owned_meta["asset_sha256"]))
+        )
+        if (
+            spec.kind in _BINARY_PAYLOAD_KINDS
+            and not spec.payload_rel
+            and not spec.swap_override
+            and not owned_generated_texture
+        ):
             errors.append(
                 f"{where}: kind {spec.kind!r} requires a non-empty 'payload_rel' or 'swap_override'"
             )
@@ -1513,10 +1630,25 @@ def source_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
         if spec_deferred_reason(spec) is not None:
             deferred_by_kind[spec.kind] += 1
     mapping = template_mapping_summary(specs)
+    owned_by_kind: Counter[str] = Counter()
+    owned_by_group: Counter[str] = Counter()
+    owned_by_asset_class: Counter[str] = Counter()
+    for spec in specs:
+        if spec.source_origin != "owned":
+            continue
+        owned_by_kind[spec.kind] += 1
+        owned_by_asset_class[spec.asset_class] += 1
+        owned = spec.metadata.get("owned_replacement")
+        if isinstance(owned, dict):
+            owned_by_group[str(owned.get("group") or "other")] += 1
     return {
         "vanilla": int(origins.get("vanilla", 0)),
         "recovered_mod": int(origins.get("recovered_mod", 0)),
         "recovered_mod_by_kind": dict(sorted(recovered_by_kind.items())),
+        "owned": int(origins.get("owned", 0)),
+        "owned_by_kind": dict(sorted(owned_by_kind.items())),
+        "owned_by_group": dict(sorted(owned_by_group.items())),
+        "owned_by_asset_class": dict(sorted(owned_by_asset_class.items())),
         "template_mapped": int(mapping["mapped"]),
         "template_mapped_by_kind": dict(mapping["mapped_by_kind"]),
         "template_mapped_by_group": dict(mapping["mapped_by_group"]),
@@ -1591,6 +1723,71 @@ def _apply_source_model(spec: AssetSpec) -> AssetSpec:
                 "template_type": mapping["template_type"],
                 "recovered_payload_rel": recovered_payload_rel,
                 "recovered_payload_sha256": recovered_payload_sha256,
+            }
+        elif spec.key in OWNED_TEXTURE_RECIPES:
+            # D52: Mu-owned generated texture replacement (no recovered pixels).
+            recipe = OWNED_TEXTURE_RECIPES[spec.key]
+            recovered_payload_rel = spec.payload_rel
+            recovered_payload_sha256 = spec.payload_sha256
+            recovered_kind = spec.kind
+            recovered_res_rel = spec.metadata.get("res_payload_rel")
+            recovered_res_sha = spec.metadata.get("res_payload_sha256")
+            spec.source_origin = "owned"
+            spec.source_vanilla = recipe["template"]
+            if recovered_kind == "ebx_clone":
+                spec.kind = "texture_clone"
+                spec.res_name = spec.dest_asset
+            spec.payload_rel = ""
+            spec.payload_sha256 = ""
+            owned: dict[str, Any] = {
+                "group": recipe["group"],
+                "recipe": recipe["recipe"],
+                "template": recipe["template"],
+                "template_type": recipe["template_type"],
+                "rule": recipe["rule"],
+                "recovered_payload_rel": recovered_payload_rel,
+                "recovered_payload_sha256": recovered_payload_sha256,
+                "width": recipe["width"],
+                "height": recipe["height"],
+                "pixel_format": recipe["pixel_format"],
+                "pixel_format_name": recipe["pixel_format_name"],
+                "dxgi_format": recipe["dxgi_format"],
+                "mip_count": recipe["mip_count"],
+                "art": dict(recipe["art"]),
+                "source_derivation": recipe["source_derivation"],
+                "asset_sha256": OWNED_TEXTURE_SHA256[spec.key],
+                "pc_readback_required": bool(recipe["pc_readback_required"]),
+                "pc_evidence": recipe["pc_evidence"],
+                "notes": recipe["notes"],
+            }
+            if recovered_kind != "texture_clone":
+                owned["reclassified_from_kind"] = recovered_kind
+                owned["recovered_asset_type"] = "TextureAsset"
+            if recovered_res_rel:
+                owned["recovered_res_payload_rel"] = recovered_res_rel
+            if recovered_res_sha:
+                owned["recovered_res_payload_sha256"] = recovered_res_sha
+            spec.metadata["owned_replacement"] = owned
+        elif spec.key in OWNED_EBX_RECIPES:
+            # D52: Mu-owned structural EBX recipe from a real vanilla template (no recovered payload).
+            recipe = OWNED_EBX_RECIPES[spec.key]
+            recovered_payload_rel = spec.payload_rel
+            recovered_payload_sha256 = spec.payload_sha256
+            spec.source_origin = "owned"
+            spec.source_vanilla = recipe["template"]
+            spec.payload_rel = ""
+            spec.payload_sha256 = ""
+            spec.metadata["owned_replacement"] = {
+                "group": recipe["group"],
+                "recipe": recipe["recipe"],
+                "template": recipe["template"],
+                "template_type": recipe["template_type"],
+                "rule": recipe["rule"],
+                "recovered_payload_rel": recovered_payload_rel,
+                "recovered_payload_sha256": recovered_payload_sha256,
+                "pc_readback_required": bool(recipe["pc_readback_required"]),
+                "pc_evidence": recipe["pc_evidence"],
+                "notes": recipe["notes"],
             }
     return spec
 

@@ -411,22 +411,17 @@ class TestPlanBuild:
         assert len(specs) == 226
         deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
         harness_steps = [s for s in plan if s["kind"] == "harness"]
-        assert len(plan) == 339
-        assert len(harness_steps) == 289
-        assert len(deferred) == 50
+        assert len(plan) == 374
+        assert len(harness_steps) == 374
+        assert len(deferred) == 0
         assert plan[-1]["verb"] == "export-mod"
         assert plan[-1]["kind"] == "harness"
 
-        # Honest partial plan: only the 50 D51-unmapped recovered specs (26 EBX + 24 texture)
-        # are explicit deferred gaps; 72 D51-mapped specs and the 32 vanilla CAS/isolated
-        # texture payloads are active. The 50 mapped font styles are not deferred.
-        deferred_kinds = Counter(s["spec_kind"] for s in deferred)
-        assert dict(deferred_kinds) == {"ebx_clone": 26, "texture_clone": 24}
-        assert all(s["phase"] == "deferred" and s["verb"] == "deferred" for s in deferred)
-        assert all(s["source_origin"] == "recovered_mod" for s in deferred)
-        assert all(s["reason"] for s in deferred)
-        assert all(s["asset_key"] and s["dest_asset"] for s in deferred)
-        assert source_summary(specs)["deferred"] == 50
+        # D52 complete plan: 176 vanilla specs + 50 owned replacements (15 EBX + 35 textures),
+        # zero deferred gaps; every owned spec has a real harness clone/import step.
+        assert source_summary(specs)["deferred"] == 0
+        assert source_summary(specs)["owned"] == 50
+        assert source_summary(specs)["recovered_mod"] == 0
         assert source_summary(specs)["template_mapped"] == 72
 
         # Audit-cp F4 conservative default: no in-place media imports are planned.
@@ -436,9 +431,9 @@ class TestPlanBuild:
         assert sum(1 for s in harness_steps if s["verb"] == "res-clone") == 50
         assert sum("--register-font" in s["command"] for s in harness_steps) == 50
         assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 1
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 90
-        assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 34
-        assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 34
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 105  # 90 vanilla + 15 owned
+        assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 69  # 68 specs + 1 texture_import template
+        assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 69
         # 72 D51-mapped ebx_clone specs: 60 font_style clones + 53 ebx-set font repoints
         # (7 vanilla-Nordt styles keep their template FontAssetPath), plus 8 scorebug / 4 ticker.
         assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 53
@@ -474,13 +469,48 @@ class TestPlanBuild:
         assert {s["dest_asset"] for s in original_fonts} == font_dest_expected
 
         # No active harness step references a recovered baseline source name as if it were
-        # vanilla game Data; recovered sources exist only on deferred steps/spec metadata.
+        # vanilla game Data; owned specs name real vanilla templates only.
         active_specs = [s for s in specs if spec_deferred_reason(s) is None]
-        assert all(s.source_origin == "vanilla" and s.source_vanilla for s in active_specs)
+        assert len(active_specs) == 226
+        assert all(
+            s.source_origin in ("vanilla", "owned") and s.source_vanilla for s in active_specs
+        )
         active_sources = {s.source_vanilla.lower() for s in active_specs}
         assert "content/ui/fonts/nordtmedium" not in active_sources
         active_commands = " ".join(" ".join(s["command"]) for s in harness_steps).lower()
         assert "content/ui/fonts/nordtmedium" not in active_commands
+        # No recovered baseline payload is staged or referenced by an active command.
+        for spec in active_specs:
+            assert spec.source_recovered is None or spec.source_vanilla.lower() != spec.source_recovered.lower()
+            if spec.source_origin == "owned":
+                assert spec.payload_rel == "" and spec.payload_sha256 == ""
+                assert spec.source_recovered.lower() not in active_sources
+                assert spec.metadata["owned_replacement"]["recovered_payload_rel"].lower() not in active_commands
+
+        # D52 owned placements: every owned EBX gets one ebx-clone step from its vanilla
+        # structural template; every owned texture gets texture-clone + import-texture of a
+        # generated .dds path; owned replacements are not auto-rewired into vanilla roots.
+        owned_specs = [s for s in specs if s.source_origin == "owned"]
+        assert len(owned_specs) == 50
+        ebx_clone_by_key = {s["asset_key"]: s for s in harness_steps if s["verb"] == "ebx-clone"}
+        texture_clone_by_key = {s["asset_key"]: s for s in harness_steps if s["verb"] == "texture-clone"}
+        import_by_key = {s["asset_key"]: s for s in harness_steps if s["verb"] == "import-texture"}
+        for spec in owned_specs:
+            if spec.kind == "ebx_clone":
+                step = ebx_clone_by_key[spec.key]
+                assert step["command"][2] == spec.source_vanilla
+                assert step["command"][3] == spec.dest_asset
+                assert spec.payload_rel == "" and spec.payload_sha256 == ""
+            else:
+                clone_step = texture_clone_by_key[spec.key]
+                import_step = import_by_key[spec.key]
+                assert clone_step["command"][2] == spec.source_vanilla
+                assert clone_step["command"][3] == spec.dest_asset
+                assert import_step["command"][2] == spec.dest_asset
+                assert import_step["command"][3].endswith(".dds")
+                assert import_step["command"][3].endswith(f"{spec.key}.dds")
+        rewire_keys = {s["asset_key"] for s in harness_steps if s["verb"] == "ebx-rewire"}
+        assert not (rewire_keys & {s.key for s in owned_specs})
 
         # D51 Option 2: every mapped spec clones a real vanilla template, never the recovered
         # baseline name or payload; all 72 mapped specs are active build steps.
@@ -588,7 +618,7 @@ class TestPlanBuild:
         assert spec.payload_rel.endswith(".bin")
         assert spec.metadata["res_payload_rel"].endswith(".bin")
 
-    def test_dry_run_default_manifest_is_honest_partial_with_deferred_gaps(self, tmp_path: Path):
+    def test_dry_run_default_manifest_is_complete_with_owned_replacements(self, tmp_path: Path):
         calls: list[list[str]] = []
 
         def _forbid_harness(cmd: list[str]) -> dict[str, Any]:
@@ -601,35 +631,39 @@ class TestPlanBuild:
             dry_run=True,
             harness_runner=_forbid_harness,
         )
-        assert res["ok"] is False
-        assert res["complete"] is False
-        assert res["status"] == "partial"
+        assert res["ok"] is True
+        assert res["complete"] is True
+        assert res["status"] == "complete"
         assert res["dry_run"] is True
         assert res["manifest_count"] == 226
-        assert res["step_count"] == 339
-        assert res["harness_step_count"] == 289
-        assert res["deferred_step_count"] == 50
-        assert res["deferred_spec_kinds"] == {"ebx_clone": 26, "texture_clone": 24}
+        assert res["step_count"] == 374
+        assert res["harness_step_count"] == 374
+        assert res["deferred_step_count"] == 0
+        assert res["deferred_spec_kinds"] == {}
         assert res["source_summary"] == {
             "vanilla": 176,
-            "recovered_mod": 50,
-            "recovered_mod_by_kind": {"ebx_clone": 26, "texture_clone": 24},
-            "template_mapped": 72,
-            "template_mapped_by_kind": {"ebx_clone": 72},
-            "template_mapped_by_group": {"font_style": 60, "scorebug_ebx": 8, "ticker_ebx": 4},
-            "unmapped_by_group": {
-                "quarter_card_ebx": 10,
-                "quarter_card_texture": 3,
+            "recovered_mod": 0,
+            "recovered_mod_by_kind": {},
+            "owned": 50,
+            "owned_by_kind": {"ebx_clone": 15, "texture_clone": 35},
+            "owned_by_group": {
+                "quarter_card_texture": 13,
                 "scorebug_ebx": 13,
                 "scorebug_texture_cbs": 12,
                 "scorebug_texture_fox": 9,
-                "ticker_ebx": 3,
+                "ticker_ebx": 2,
+                "ticker_texture": 1,
             },
-            "deferred": 50,
-            "deferred_by_kind": {"ebx_clone": 26, "texture_clone": 24},
+            "owned_by_asset_class": {"quarter_card": 13, "scorebug": 34, "ticker": 3},
+            "template_mapped": 72,
+            "template_mapped_by_kind": {"ebx_clone": 72},
+            "template_mapped_by_group": {"font_style": 60, "scorebug_ebx": 8, "ticker_ebx": 4},
+            "unmapped_by_group": {},
+            "deferred": 0,
+            "deferred_by_kind": {},
         }
         assert res["template_mapping"]["mapped"] == 72
-        assert res["template_mapping"]["unmapped"] == 50
+        assert res["template_mapping"]["unmapped"] == 0
         assert res["known_media_gap_count"] == 25
         assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
         assert calls == []
@@ -1189,15 +1223,14 @@ class TestRunBuildD35:
             "hud-conference-route",
             "import-texture",
         }
-        assert len(write_steps) == 209  # 50 fonts + 90 ebx clones + 34 texture templates + 34 imports + 1 route
+        assert len(write_steps) == 294  # 50 fonts + 105 ebx clones + 69 texture templates + 69 imports + 1 route
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
             assert cmd[cmd.index("--allow-original-file") + 1] == str(allow)
-        # Deferred gap steps carry no command and are not write steps.
+        # D52: zero deferred gap steps in the complete plan.
         deferred = [s for s in steps if s["kind"] == "manual_or_deferred_step"]
-        assert len(deferred) == 50
-        assert all(s["command"] == [] for s in deferred)
+        assert deferred == []
 
     def test_run_build_writes_the_allow_list_and_qa_csv(self, tmp_path: Path):
         specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
@@ -1469,6 +1502,34 @@ class TestRunBuildD35:
             pb_build.plan_build(specs, build_dir, staged_receipt=receipt)
 
 
+
+def test_validate_staged_receipt_checks_owned_generated_dds_tampering(tmp_path: Path):
+    from tools.presentation_builder.stage import stage_assets
+
+    spec = next(
+        s for s in generate_default_manifest()
+        if s.key == "cbs.omission.wildcard_corner_cbs" and s.source_origin == "owned"
+    )
+    receipt = stage_assets([spec], tmp_path / "work")
+    entry = receipt["entries"][0]
+    # The authentic staging receipt and DDS pass build planning validation.
+    pb_build._validate_staged_receipt([spec], {spec.key: entry})
+    staged_file = Path(entry["staged_path"])
+    original = staged_file.read_bytes()
+    tampered = bytearray(original)
+    tampered[-1] ^= 0xFF
+    staged_file.write_bytes(bytes(tampered))
+    with pytest.raises(pb_build.BuildError, match="does not match its staging receipt"):
+        pb_build._validate_staged_receipt([spec], {spec.key: entry})
+    # A receipt matching the disk still fails when the manifest's owned pin disagrees.
+    staged_file.write_bytes(original)
+    pb_build._validate_staged_receipt([spec], {spec.key: entry})
+    bad_meta = json.loads(json.dumps(spec.metadata))
+    bad_meta["owned_replacement"]["asset_sha256"] = "0" * 64
+    bad_spec = manifest_mod.AssetSpec(**{**spec.__dict__, "metadata": bad_meta})
+    with pytest.raises(pb_build.BuildError, match="owned generated texture SHA-256 mismatch"):
+        pb_build._validate_staged_receipt([bad_spec], {spec.key: entry})
+
 class TestCliMain:
     def test_cli_manifest_json_and_out(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         out_path = tmp_path / "manifest.json"
@@ -1503,18 +1564,19 @@ class TestCliMain:
     def test_cli_build_dry_run_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         build_dir = tmp_path / "cli_dry"
         rc = cli_main.main(["build", "--dry-run", "--build-dir", str(build_dir), "--json"])
-        assert rc == 2  # honest partial: 50 D51-unmapped deferred gaps remain (see deferred_steps)
+        assert rc == 0  # D52 complete offline plan: 0 deferred steps
         payload = json.loads(capsys.readouterr().out)
-        assert payload["ok"] is False
-        assert payload["complete"] is False
-        assert payload["status"] == "partial"
+        assert payload["ok"] is True
+        assert payload["complete"] is True
+        assert payload["status"] == "complete"
         assert payload["dry_run"] is True
         assert payload["manifest_count"] == 226
-        assert payload["step_count"] == 339
-        assert payload["harness_step_count"] == 289
-        assert payload["deferred_step_count"] == 50
-        assert payload["deferred_spec_kinds"] == {"ebx_clone": 26, "texture_clone": 24}
-        assert payload["source_summary"]["recovered_mod"] == 50
+        assert payload["step_count"] == 374
+        assert payload["harness_step_count"] == 374
+        assert payload["deferred_step_count"] == 0
+        assert payload["deferred_spec_kinds"] == {}
+        assert payload["source_summary"]["recovered_mod"] == 0
+        assert payload["source_summary"]["owned"] == 50
         assert payload["source_summary"]["template_mapped"] == 72
         assert payload["known_media_gap_count"] == 25
         assert not build_dir.exists()

@@ -406,7 +406,7 @@ def _validate_staged_receipt(
         if not staged_path:
             continue
         staged_file = Path(str(staged_path))
-        if source in ("baseline", "override"):
+        if source in ("baseline", "override", "owned_generated"):
             if not staged_file.is_file():
                 raise BuildError(
                     f"staged payload file missing for {spec.key!r}: {staged_file}"
@@ -434,6 +434,14 @@ def _validate_staged_receipt(
                     f"staged override payload mismatch for {spec.key!r}: expected "
                     f"{recorded_staged} != disk {actual}"
                 )
+            if source == "owned_generated":
+                owned = spec.metadata.get("owned_replacement") or {}
+                pin = str(owned.get("asset_sha256") or "").strip().lower()
+                if pin and actual != pin:
+                    raise BuildError(
+                        f"owned generated texture SHA-256 mismatch for {spec.key!r}: "
+                        f"manifest {pin} != disk {actual}"
+                    )
 
 
 def _staged_step_extra(
@@ -452,6 +460,9 @@ def _staged_step_extra(
     }
     if entry.get("converted"):
         out["converted_payload"] = True
+        out["conversion"] = dict(entry.get("conversion") or {})
+    if entry.get("owned_generated"):
+        out["owned_generated"] = True
         out["conversion"] = dict(entry.get("conversion") or {})
     out.update(extra_fields)
     return out
@@ -779,11 +790,15 @@ def plan_build(
             or _norm(spec.dest_asset) == _norm(resolved_afc_hud)
         ):
             routed_consumers.append(spec.dest_asset)
+            # D52: owned replacements are authored recipes, not source-name substitutions into
+            # the vanilla root graph; do not auto-rewire them into the root (PC evidence/authoring
+            # is recorded in metadata['owned_replacement']).
             child_widgets = [
                 w
                 for w in widget_clone_specs
                 if w.network == spec.network
                 and w.asset_class == "scorebug"
+                and w.source_origin != "owned"
                 and _norm(w.dest_asset) != _norm(spec.dest_asset)
                 and _norm(w.source_vanilla) != _norm(w.dest_asset)
             ]
@@ -802,6 +817,7 @@ def plan_build(
                 for t in (*texture_clone_specs, *texture_import_specs)
                 if t.network == spec.network
                 and t.asset_class == "scorebug"
+                and t.source_origin != "owned"
                 and _norm(t.source_vanilla) != _norm(t.dest_asset)
             ]
             for tex in hud_textures:
@@ -1448,6 +1464,8 @@ def run_build(
             "baseline_count": staged_receipt.get("baseline_count"),
             "override_count": staged_receipt.get("override_count"),
             "structural_count": staged_receipt.get("structural_count"),
+            "converted_count": staged_receipt.get("converted_count"),
+            "owned_generated_count": staged_receipt.get("owned_generated_count"),
         },
         "inspect": inspect_summary,
         "preflight": preflight_result,
