@@ -750,9 +750,10 @@ def _timed_out(raw):
     return raw is _MODEL_TIMEOUT
 
 
-def _fallback_event(reason, *, kind, role, placeholder_opening=False, retries=0, elapsed=None, budget=None):
+def _fallback_event(reason, *, kind, role, placeholder_opening=False, model_attempted=True, retries=0,
+                    elapsed=None, budget=None):
     fallback_telemetry.record("press_agents", reason=reason, kind=kind, role=role,
-                              placeholder_opening=placeholder_opening, model_attempted=True,
+                              placeholder_opening=placeholder_opening, model_attempted=model_attempted,
                               retries=retries, elapsed_s=elapsed, budget_s=budget)
 
 
@@ -1447,12 +1448,14 @@ def coach_pick(subject, hands, state, llm, coach_views=None):
     The coach sees the hands as names/outlets/roles with follow-ups marked and his own pick/skip history; he does
     not see the drafted questions and gets no relationship input except his own ``coach_views`` slot.
     """
+    started = time.monotonic()
     hands = [hand for hand in (hands or []) if isinstance(hand, dict) and hand.get("agent_id")]
     valid_ids = [hand["agent_id"] for hand in hands]
     if not hands:
         fallback = fallback_pick([], state)
+        _fallback_event("no hands raised", kind="PICK", role="coach_pick", model_attempted=False, retries=0,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
         return {**fallback, "source": "FALLBACK"}
-    started = time.monotonic()
     prompt = _pick_prompt(subject, hands, state, coach_views)
 
     def fallback_with_problem(problem, retries):

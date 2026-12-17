@@ -10,7 +10,10 @@ when it passes both `gm_rationale.validate_rationale` (facts still bind) and `ch
 filler, no repetition). A failure retries once with the reason appended and then falls back to the caller's
 template; `llm=None` returns the template at once. The writer never picks or changes a move, and it does not
 import `gm_voices` or `gm_talks` at import time: the caller renders the card (`gm_voices.render_card`) and the
-timeout budget is a lazy import of `gm_talks.call_with_timeout`.
+timeout budget is a lazy import of `gm_talks.call_with_timeout`. A budgeted `timeout` is one monotonic deadline
+for the whole line: each attempt receives only the time left, a validation retry is skipped below
+GM_RETRY_MIN_REMAINING_S, and a timeout/error is never retried (M-5473; `timeout=None` keeps the unbudgeted
+callers' two attempts).
 """
 import json
 import re
@@ -18,6 +21,8 @@ import time
 
 from engines import fallback_telemetry
 from engines.spoken import SPOKEN_RULE
+
+GM_RETRY_MIN_REMAINING_S = 0.5    # one validation retry only while at least this much of the line budget remains
 
 # JR 2026-11-13 / D24: "that is where I am at" / "that's where we're at" / "here's where I'm at" /
 # "that's where I stand" are filler endings, banned wherever they appear, with straight or curly apostrophes
@@ -210,12 +215,16 @@ def write_line(llm, *, card_text, sheet, history, move, scene, fallback, max_wor
     """(text, source). One model call writes a line from the card, scene, fixed move, fact sheet and the last
     three lines; it is kept only when `validate_rationale` and `check_style` both pass. A failure retries once
     with the reason appended, then returns `(fallback, "TEMPLATE")`. `source` is "LLM" or "TEMPLATE". With
-    `llm=None` the fallback comes back at once. `timeout` uses `gm_talks.call_with_timeout`. `league` is the name
-    check `validate_rationale` runs against; without it a reply may name a team or player outside the deal.
-    `memory` is the rendered counterpart-memory block, rendered between the card and SCENE; empty by default.
-    A template return records one `[fallback]` line via engines.fallback_telemetry, with `placeholder_opening`
-    set when the fallback is the opening line."""
+    `llm=None` the fallback comes back at once. `timeout` is the whole line's budget: one monotonic deadline
+    shared by both attempts, each call given only the remaining time through `gm_talks.call_with_timeout`; a
+    validation retry runs only while at least GM_RETRY_MIN_REMAINING_S remains, never passes a zero wait, and a
+    timeout or error is never retried. `timeout=None` keeps the unbudgeted path (no deadline, two attempts).
+    `league` is the name check `validate_rationale` runs against; without it a reply may name a team or player
+    outside the deal. `memory` is the rendered counterpart-memory block, rendered between the card and SCENE;
+    empty by default. A template return records one `[fallback]` line via engines.fallback_telemetry, with
+    `placeholder_opening` set when the fallback is the opening line and `retries` the actual retry count."""
     started = time.monotonic()
+    deadline = None if timeout is None else started + float(timeout)
     opening = _opening(history)
     if llm is None:
         fallback_telemetry.record("gm_writer", reason="no model", placeholder_opening=(
@@ -229,11 +238,20 @@ def write_line(llm, *, card_text, sheet, history, move, scene, fallback, max_wor
     why = None
     retries = 0
     for attempt in range(2):
+        if deadline is None:
+            remaining = None
+        else:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                why = why or "budget spent"
+                break
+            if attempt == 1 and remaining < GM_RETRY_MIN_REMAINING_S:
+                break              # too little of the one line budget left for a retry attempt
         retries = 1 if attempt else 0
         attempt_prompt = prompt if why is None else (
             f"{prompt}\nYour previous answer was rejected: {why}. Write a different line that fixes it. "
             'Answer with JSON only: {"message": "..."}')
-        raw = _call(llm, attempt_prompt, timeout)
+        raw = _call(llm, attempt_prompt, remaining)
         if raw is None:
             # a timed-out call has already spent the budget and is still running: retrying doubles the wall time
             # (one inbox reply could take ~20 s against a 10 s budget) and bills a second call.

@@ -248,7 +248,7 @@ def test_timeout_reaches_call_with_timeout(monkeypatch):
     text, src = gw.write_line(object(), card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE,
                               scene=SCENE, fallback="TEMPLATE LINE", timeout=8)
     assert (text, src) == (CLEAN, "LLM")
-    assert seen["seconds"] == 8 and "FACT SHEET" in seen["prompt"]
+    assert 7.5 < seen["seconds"] <= 8 and "FACT SHEET" in seen["prompt"]
 
 
 def test_an_unreadable_answer_falls_back():
@@ -397,3 +397,100 @@ def test_two_style_rejections_record_one_retry(capsys):
     assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
     event = _fallback_events(capsys.readouterr().out)[0]
     assert event["retries"] == 1 and "style" in event["reason"]
+
+
+# ------------------------------------------------------------------------------------- M-5473 (T-17 fix) ---
+
+class _FakeClock:
+    def __init__(self, start=100.0):
+        self.t = start
+
+    def monotonic(self):
+        return self.t
+
+    def advance(self, seconds):
+        self.t += seconds
+
+
+def _fake_clock(monkeypatch):
+    import types
+    clock = _FakeClock()
+    monkeypatch.setattr(gw, "time", types.SimpleNamespace(monotonic=clock.monotonic))
+    return clock
+
+
+def test_budgeted_gm_line_shares_one_deadline_on_the_probe(monkeypatch, capsys):
+    """M-5473 MED: the 100 ms probe (a 75 ms empty JSON reply) makes one attempt, not a second full timeout."""
+    from engines import fallback_telemetry, gm_talks as gt
+    fallback_telemetry.reset()
+    clock = _fake_clock(monkeypatch)
+    calls = []
+
+    def fake_timeout(llm, prompt, seconds):
+        calls.append(seconds)
+        clock.advance(0.075)
+        return "{}"
+
+    monkeypatch.setattr(gt, "call_with_timeout", fake_timeout)
+    text, src = gw.write_line(object(), card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE,
+                              scene=SCENE, fallback="TEMPLATE LINE", timeout=0.1)
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE") and text
+    assert len(calls) == 1 and abs(calls[0] - 0.1) < 1e-9
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "gm_writer" and event["retries"] == 0
+    assert event["reason"] == "empty or unreadable answer"
+    assert event["elapsed_s"] == 0.075 and event["budget_s"] == 0.1
+
+
+def test_budgeted_gm_line_retry_uses_only_the_remaining_time(monkeypatch, capsys):
+    from engines import fallback_telemetry, gm_talks as gt
+    fallback_telemetry.reset()
+    clock = _fake_clock(monkeypatch)
+    calls = []
+    bad = answer("Our efficiency is why this works for us.")
+
+    def fake_timeout(llm, prompt, seconds):
+        calls.append((seconds, prompt))
+        clock.advance(2.0)
+        return bad if len(calls) == 1 else answer(CLEAN)
+
+    monkeypatch.setattr(gt, "call_with_timeout", fake_timeout)
+    text, src = gw.write_line(object(), card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE,
+                              scene=SCENE, fallback="TEMPLATE LINE", timeout=10.0)
+    assert (text, src) == (CLEAN, "LLM")
+    assert [call[0] for call in calls] == [10.0, 8.0]       # the second call gets the remainder only
+    assert "rejected" in calls[1][1] and "style" in calls[1][1]
+    assert _fallback_events(capsys.readouterr().out) == []
+
+
+def test_budgeted_gm_line_records_actual_retry_count_and_never_passes_zero(monkeypatch, capsys):
+    from engines import fallback_telemetry, gm_talks as gt
+    fallback_telemetry.reset()
+    clock = _fake_clock(monkeypatch)
+    calls = []
+    bad = answer("Our efficiency is why this works for us.")
+
+    def fake_timeout(llm, prompt, seconds):
+        calls.append(seconds)
+        clock.advance(2.0)
+        return bad
+
+    monkeypatch.setattr(gt, "call_with_timeout", fake_timeout)
+    text, src = gw.write_line(object(), card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE,
+                              scene=SCENE, fallback="TEMPLATE LINE", timeout=10.0)
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
+    assert calls == [10.0, 8.0]                              # never zero or negative
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["retries"] == 1 and "style" in event["reason"]
+    assert event["elapsed_s"] == 4.0
+    assert len(fallback_telemetry.snapshot()) == 1
+
+    # a spent budget makes no call at all and never falls through to the unbounded path
+    fallback_telemetry.reset()
+    calls.clear()
+    clock.t = 100.0
+    text, src = gw.write_line(object(), card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE,
+                              scene=SCENE, fallback="TEMPLATE LINE", timeout=0)
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE") and calls == []
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["reason"] == "budget spent" and event["retries"] == 0

@@ -708,6 +708,22 @@ def test_call_with_timeout_returns_none_on_a_slow_fake():
     assert gt.call_with_timeout(None, "p", 1) is None
 
 
+def test_call_with_timeout_zero_wait_returns_none_instead_of_unbounded():
+    """M-5473 MED: a zero/negative wait must never fall through to the unbounded gm_llm.call."""
+    calls = []
+
+    def slow(prompt):
+        calls.append(prompt)
+        time.sleep(0.2)
+        return "late"
+
+    started = time.monotonic()
+    assert gt.call_with_timeout(slow, "p", 0) is None
+    assert gt.call_with_timeout(slow, "p", -1) is None
+    assert time.monotonic() - started < 0.05 and calls == []
+    assert gt.call_with_timeout(slow, "p", None) == "late"      # None keeps the unbudgeted call
+
+
 def test_the_agree_rationale_is_one_bounded_call_that_falls_back_to_the_template(monkeypatch):
     """D22 (JR 2026-11-13, "b"; audit-cp M-1550 N1): the agreed deal's rationale is one model call with a budget.
 

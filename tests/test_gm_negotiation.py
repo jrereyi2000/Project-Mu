@@ -412,7 +412,7 @@ def test_timeout_reaches_the_reply_call(monkeypatch):
     from engines import gm_talks as gt
     monkeypatch.setattr(gt, "call_with_timeout", fake_timeout)
     text, src = gn.gm_message(b, "ACCEPT", JR, GM, offer, llm=object(), timeout=7)
-    assert seen["seconds"] == 7 and "FACT SHEET" in seen["prompt"] and src == "LLM"
+    assert 6.5 < seen["seconds"] <= 7 and "FACT SHEET" in seen["prompt"] and src == "LLM"
 
 
 def test_agree_queues_one_trade_pending_move(monkeypatch):

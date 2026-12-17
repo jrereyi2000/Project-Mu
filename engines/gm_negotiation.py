@@ -441,7 +441,9 @@ def gm_message(b, kind, user, gm, offer, counter_assets=None, mood=None, reasons
     the assets, and the writer never changes them. `recent` is the {player_id: [line, ...]} last-three-game map
     from gm_trade_engine.recent_form. JR's `note`, when present, rides in the writer's `history` as the line he
     just said, so the GM answers it; `league` stays for old callers (the writer has no name check). timeout: the
-    reply-time budget (gm_talks.call_with_timeout), unchanged. `pair_history` is what this GM remembers of his
+    whole line's reply-time budget — one monotonic deadline shared across the writer's attempts
+    (gm_writer.write_line / gm_talks.call_with_timeout), scoped to this line's model calls and not a turn-wide
+    deadline for optional player loops; unchanged. `pair_history` is what this GM remembers of his
     earlier dealings with JR (counterpart_memory.gm_history): it rides on the sheet so the earlier players are
     gate-legal, and its spoken `lines` become the writer's memory block (COUNTERPART_MEMORY_PLAN §2.2)."""
     fallback = template_message(b, kind, user, gm, offer, counter_assets, mood, reasons)

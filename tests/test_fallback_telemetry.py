@@ -76,3 +76,36 @@ def test_record_never_raises_into_the_reply_path(capsys, monkeypatch):
     event = ft.record("press_agents", reason="x", placeholder_opening=True)
     assert event["event"] == "template_fallback"
     assert ft.snapshot()["press_agents"]["placeholder_opening"] == 1
+
+
+def test_malformed_optional_fields_degrade_safely_and_keep_valid_counters(capsys):
+    """M-5473 LOW: malformed retries/budget/elapsed never raise or lose a valid event/counter."""
+    event = ft.record("press_agents", reason="x", retries=None, elapsed_s="not-a-number",
+                      budget_s=float("nan"), placeholder_opening=True, model_attempted=True)
+    assert event["retries"] == 0
+    assert "elapsed_s" not in event and "budget_s" not in event
+    assert event["placeholder_opening"] is True and event["model_attempted"] is True
+    assert ft.snapshot()["press_agents"]["template"] == 1
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[fallback] ")]
+    assert len(lines) == 1
+    parsed = json.loads(lines[0][len("[fallback] "):])
+    assert parsed["retries"] == 0 and "elapsed_s" not in parsed and "budget_s" not in parsed
+    assert parsed["placeholder_opening"] is True and parsed["model_attempted"] is True
+
+    ft.reset()
+    event = ft.record("inbox_voice", reason="y", retries="2", elapsed_s="0.5", budget_s=10,
+                      placeholder_opening=False, model_attempted=False)
+    assert event["retries"] == 2 and event["elapsed_s"] == 0.5 and event["budget_s"] == 10.0
+    assert ft.snapshot()["inbox_voice"] == {"template": 1, "placeholder_opening": 0, "model_attempted": 0,
+                                            "reasons": {"y": 1}}
+    capsys.readouterr()
+
+
+def test_malformed_fields_with_closed_stdout_still_return_event_and_counters(capsys, monkeypatch):
+    def broken_print(*a, **k):
+        raise OSError("closed stdout")
+    monkeypatch.setattr("builtins.print", broken_print)
+    event = ft.record("gm_writer", reason="x", retries=object(), elapsed_s=object(), budget_s="inf")
+    assert event["site"] == "gm_writer" and event["retries"] == 0
+    assert "elapsed_s" not in event and "budget_s" not in event
+    assert ft.snapshot()["gm_writer"]["template"] == 1

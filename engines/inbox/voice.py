@@ -9,7 +9,10 @@ decision). Otherwise, and on a timeout (INBOX_LLM_BUDGET_S, or `MU_INBOX_LLM_BUD
 or no API key, the kind's template is used, and a template reply carries no appraisal (no model, no appraisal).
 A reply rejected by the checks gets one retry with the reason appended while at least RETRY_MIN_REMAINING_S of
 the reply's budget remains (a timeout or error is never retried); every template reply records a structured
-`[fallback]` line through `engines.fallback_telemetry`, with `placeholder_opening` marking an opening line.
+`[fallback]` line through `engines.fallback_telemetry`, with `placeholder_opening` marking an opening line. The
+reply budget/deadline covers this voice path's model calls; a kind's optional `loop_reply` hook runs first,
+synchronously on the caller thread before the deadline starts, so its own model I/O and DB work are outside the
+budget (M-5473).
 
 Every prompt carries the spoken register (`engines.spoken.SPOKEN_RULE`, VOICE_REGISTER_AND_FACT_GATE_PLAN
 §2.1/§2.2): the fact sheet is the database's own register, but a counterpart names people by first name and says a
@@ -447,7 +450,10 @@ def compose(cur, kind, thread, intent, facts, history=(), note=None, llm=None, b
 
     `budget_s` defaults to inbox_budget_seconds() (INBOX_LLM_BUDGET_S or MU_INBOX_LLM_BUDGET_S). A reply the
     checks reject gets one retry with the rejection reason appended while at least RETRY_MIN_REMAINING_S of the
-    same budget remains; a timeout or error is never retried, and a template is always returned on failure."""
+    same budget remains; a timeout or error is never retried, and a template is always returned on failure. The
+    deadline covers this voice path's model calls only: an optional kind `loop_reply` hook runs first,
+    synchronously on the caller thread before `started`/`deadline`, so its own model I/O and DB work are outside
+    the budget (M-5473)."""
     started = time.monotonic()
     budget = inbox_budget_seconds() if budget_s is None else float(budget_s)
     opening = _opening(history)

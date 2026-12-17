@@ -413,12 +413,16 @@ def _writer_line(b, actor, option, sheet, scene, history, llm):
 
 
 def call_with_timeout(llm, prompt, seconds):
-    """gm_llm.call in a worker thread; None after `seconds` (the caller uses its template)."""
+    """gm_llm.call in a worker thread; None after `seconds` (the caller uses its template). `seconds=None` is the
+    unbudgeted path (a plain gm_llm.call); a zero or negative wait returns None at once instead of falling
+    through to an unbounded call."""
     if llm is None:
         return None
     from engines.gm_llm import call
-    if not seconds:
+    if seconds is None:
         return call(llm, prompt)
+    if seconds <= 0:
+        return None
     result = {}
 
     def run():

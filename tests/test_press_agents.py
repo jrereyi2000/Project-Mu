@@ -1463,6 +1463,29 @@ def test_reporter_timeout_drops_the_hand_as_fallback(monkeypatch, capsys):
     assert event["reason"] == "model timed out" and event["placeholder_opening"] is False
 
 
+def test_coach_pick_empty_hands_records_one_event_without_a_model(capsys):
+    """M-5473 LOW: the empty-hands FALLBACK is recorded as one PICK telemetry event, model_attempted false."""
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+    calls = []
+
+    def llm(prompt):
+        calls.append(prompt)
+        raise AssertionError("no model call when no hands are raised")
+
+    result = press_agents.coach_pick(SUBJECT, [], make_state(), llm)
+    assert result == {"agent_id": None, "reason": "No hands were raised.", "source": "FALLBACK"}
+    assert calls == []
+    events = _fallback_events(capsys.readouterr().out)
+    assert len(events) == 1
+    event = events[0]
+    assert event["site"] == "press_agents" and event["kind"] == "PICK" and event["role"] == "coach_pick"
+    assert event["model_attempted"] is False and event["retries"] == 0
+    assert event["reason"] == "no hands raised"
+    snap = fallback_telemetry.snapshot()
+    assert snap["press_agents"]["template"] == 1 and snap["press_agents"]["model_attempted"] == 0
+
+
 def test_coach_pick_timeout_uses_fallback_pick(monkeypatch, capsys):
     monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "0.05")
     hands = [beat(), national()]

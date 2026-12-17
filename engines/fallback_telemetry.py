@@ -28,6 +28,35 @@ _lock = threading.Lock()
 _counts = {}                       # site -> {"template": n, "placeholder_opening": n, "model_attempted": n}
 
 
+def _safe_str(value, default=""):
+    try:
+        return str(value)
+    except Exception:       # noqa: BLE001 - a broken __str__ never breaks the reply path
+        return default
+
+
+def _safe_int(value, default=0):
+    try:
+        if isinstance(value, bool):
+            return int(value)
+        if value is None:
+            return default
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _safe_seconds(value):
+    """A finite rounded number of seconds, or None when the optional value is malformed/non-finite."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return round(number, 3)
+
+
 def _body(text):
     body = _SPEAKER_PREFIX.sub("", str(text or "").strip(), count=1)
     return _WS.sub(" ", body).strip().lower()
@@ -53,20 +82,32 @@ def record(site, *, reason=None, kind=None, intent=None, placeholder_opening=Fal
     `placeholder_opening` is the visible-opening failure flag; `model_attempted` is False for a deliberate
     template-only call (no llm configured, `MU_INBOX_LLM=0`, `no model`), so a share can separate the two.
     """
-    event = {"event": "template_fallback", "source": "TEMPLATE", "site": str(site), "reason": str(reason or ""),
-             "placeholder_opening": bool(placeholder_opening), "model_attempted": bool(model_attempted),
-             "retries": int(retries)}
-    if kind is not None:
-        event["kind"] = str(kind)
-    if intent is not None:
-        event["intent"] = str(intent)
-    if elapsed_s is not None:
-        event["elapsed_s"] = round(float(elapsed_s), 3)
-    if budget_s is not None:
-        event["budget_s"] = round(float(budget_s), 3)
-    for key, value in (extra or {}).items():
-        if value is not None:
-            event[key] = value
+    try:
+        try:
+            reason_text = str(reason or "")
+        except Exception:       # noqa: BLE001
+            reason_text = ""
+        event = {"event": "template_fallback", "source": "TEMPLATE", "site": _safe_str(site, "unknown"),
+                 "reason": reason_text, "placeholder_opening": bool(placeholder_opening),
+                 "model_attempted": bool(model_attempted), "retries": _safe_int(retries)}
+        if kind is not None:
+            event["kind"] = _safe_str(kind)
+        if intent is not None:
+            event["intent"] = _safe_str(intent)
+        if elapsed_s is not None:
+            seconds = _safe_seconds(elapsed_s)
+            if seconds is not None:
+                event["elapsed_s"] = seconds
+        if budget_s is not None:
+            seconds = _safe_seconds(budget_s)
+            if seconds is not None:
+                event["budget_s"] = seconds
+        for key, value in (extra or {}).items():
+            if value is not None:
+                event[_safe_str(key)] = value
+    except Exception:           # noqa: BLE001 - construction can never break the reply path
+        event = {"event": "template_fallback", "source": "TEMPLATE", "site": "unknown", "reason": "",
+                 "placeholder_opening": False, "model_attempted": False, "retries": 0}
     try:
         with _lock:
             slot = _counts.setdefault(event["site"], {"template": 0, "placeholder_opening": 0,
