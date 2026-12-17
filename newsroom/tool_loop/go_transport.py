@@ -6,6 +6,10 @@ model's native API. That lets the newsroom's existing `google-genai` AFC writer 
 Go model — `muse-spark-1.3-contributor`, `glm-5.3-flash`, … — by changing the client and the
 model id, with no rewrite of the tool loop.
 
+This is the only `google-genai` transport in the newsroom: it points the SDK at OpenCode Go
+with `OPENCODE_GO_API_KEY` and never constructs a Google-endpoint client. Gemini-family model
+ids are rejected rather than routed.
+
 Facts this module encodes (spike 2026-11-12, docs/reference/MODEL_ROUTING_EVALUATION.md §7.3):
 
 - The base URL is `https://opencode.ai/inference/go/google`.
@@ -14,10 +18,10 @@ Facts this module encodes (spike 2026-11-12, docs/reference/MODEL_ROUTING_EVALUA
   with intact arguments.
 - Responses carry `usageMetadata.opencode.{allowance, billing_source, list_cost, tokens}`.
 
-`opencode` is not a Gemini field, so google-genai 2.34.0 drops it while parsing the response
-(its models forbid extra fields). Accounting therefore reads the **raw** JSON body at
-`client._api_client.request`, before the SDK parses it, and takes the model id from the request
-path (`models/<id>:generateContent`).
+`opencode` is not a field in the SDK's response schema, so google-genai 2.34.0 drops it while
+parsing the response (its models forbid extra fields). Accounting therefore reads the **raw**
+JSON body at `client._api_client.request`, before the SDK parses it, and takes the model id
+from the request path (`models/<id>:generateContent`).
 
 Only the client construction and its per-call accounting live here. Nothing in this module calls
 a model, imports the SDK at module load, or knows about articles.
@@ -35,8 +39,9 @@ GO_GOOGLE_BASE_URL = "https://opencode.ai/inference/go/google"
 GO_KEY_ENV = "OPENCODE_GO_API_KEY"
 SESSION_ENV = "MU_GO_SESSION"
 
-# Model ids that OpenCode Go serves. A Go id is anything the catalogue lists that is not a
-# Gemini-family id billed directly by Google; the comparison and any later switch share this rule.
+# Rejection guard: Gemini-family ids are never Go ids and must never reach Go's endpoint or a
+# Google endpoint (the Gemini Developer API is retired, 2026-12-16). Every other non-empty id
+# is served by OpenCode Go; the comparison and any later switch share this rule.
 _NON_GO_PREFIXES = ("gemini-", "gemini/", "gemini:")
 
 
@@ -63,7 +68,11 @@ def go_session_id(prefix: str = "mu-compare") -> str:
 
 
 def is_go_model(model: str) -> bool:
-    """True when `model` is served by OpenCode Go rather than by Google directly."""
+    """True when `model` is an OpenCode Go model id.
+
+    Empty ids and the retired Gemini-family prefixes (`gemini-`, `gemini/`, `gemini:`) are
+    rejected, so no Gemini id can be sent to Go or to Google's endpoint.
+    """
     m = (model or "").strip().lower()
     if not m:
         return False
@@ -80,8 +89,8 @@ def go_client(api_key: str | None = None, session: str | None = None, label: str
     parsing. `label` is the ledger line's label (a caller passes its own, e.g. `"social_writer"`),
     so a run's spend is attributable without reading llm_usage.
 
-    Raises ValueError when no key is configured, so a caller fails loudly instead of
-    silently falling back to a Gemini key and billing the wrong account.
+    Raises ValueError when no Go key is configured, so a caller fails loudly instead of
+    sending an unauthenticated request.
     """
     key = api_key or go_api_key()
     if not key:
@@ -99,7 +108,7 @@ def go_client(api_key: str | None = None, session: str | None = None, label: str
             headers={"x-opencode-session": session or _env(SESSION_ENV) or go_session_id()},
             # A per-request timeout (P8-17): with none, google-genai hands httpx `timeout=None`, so a stalled
             # response holds the calling writer thread for ever with no log line and no usage row. The value is
-            # newsroom.media_guard's, so one env var (MU_MEDIA_CALL_TIMEOUT_S) covers Gemini and Go alike.
+            # newsroom.media_guard's, so one env var (MU_MEDIA_CALL_TIMEOUT_S) covers every media call.
             timeout=media_guard.call_timeout_ms(),
             # The same HTTP retry policy as every other media-step client (U2): retry_options() carries
             # MU_MEDIA_RETRY_ATTEMPTS (default 4) on 429/5xx with exponential-jitter backoff. The timeout above
@@ -253,8 +262,9 @@ def _account_calls(client, label: str = ""):
     Hooks the client's `_api_client.request` — the single point every sync `generate_content`
     (the automatic-function-calling loop and `chats` included) passes through, exactly one HTTP
     request per call — and meters the **raw JSON body** there. `usageMetadata.opencode` is not a
-    Gemini field, so google-genai 2.34.0 drops it while parsing the response: hooking the parsed
-    response (the previous `models._generate_content` hook) saw no allowance and wrote nothing.
+    field of the base SDK response schema, so google-genai 2.34.0 drops it while parsing the
+    response: hooking the parsed response (the previous `models._generate_content` hook) saw no
+    allowance and wrote nothing.
 
     So a Go call is accounted wherever it is made (the newsroom writer, the AFC tool loop,
     `engines.llm_provider.call_go`/`GoText`, the comparisons) without changing any caller.
@@ -288,23 +298,23 @@ def _account_calls(client, label: str = ""):
 
 def client_for_model(model: str, api_key: str | None = None, go_key: str | None = None,
                      session: str | None = None, label: str = ""):
-    """The one client a model id runs on: OpenCode Go's for a Go id, Google's for a Gemini id.
+    """The OpenCode Go client for a Go model id; refuses every other model.
 
-    The shared factory for every `google-genai` site (AUDIT_QUEUE_INVENTORY.md R11): a Go model id
-    (`glm-5.3-flash`, `muse-spark-1.3-contributor`, …) can no longer be sent to Google's endpoint, and a
-    Gemini-only site no longer has to require `GEMINI_API_KEY` to run a Go model.
+    The shared factory for `google-genai` callers: a Go model id (`glm-5.3-flash`,
+    `muse-spark-1.3-contributor`, …) returns `go_client()` pointed at Go's Google-compatible
+    endpoint. A `gemini-*` id or any other unsupported/empty id raises `ValueError`; this
+    factory never constructs a Google-endpoint `genai.Client` and never reads a Gemini or
+    Google API key.
 
-    `api_key` is a **Gemini** key and `go_key` an **OpenCode Go** key. They are never interchangeable: a Gemini
-    key forwarded by mistake can neither authenticate a Go call nor become the Go client's credential
-    (AUDIT R6 F1). Without a Go key this raises `ValueError("OPENCODE_GO_API_KEY is not set")`; without a Gemini
-    key, `RuntimeError("GEMINI_API_KEY is not set")`. Either way it fails loudly, never to the other provider.
-    `label` names the Go allowance ledger line a Go call writes.
+    `go_key` is an OpenCode Go key; without one, `go_client()` raises
+    `ValueError("OPENCODE_GO_API_KEY is not set")`. `api_key` is accepted only for backward
+    compatibility with callers that still pass a Gemini key argument and is ignored: a Go
+    call is authenticated by the Go key alone. `label` names the Go allowance ledger line.
     """
-    if is_go_model(model):
-        return go_client(api_key=go_key, session=session, label=label)
-    key = api_key or _env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY")
-    if not key:
-        raise RuntimeError("GEMINI_API_KEY is not set")
-    from google import genai
-    return genai.Client(api_key=key)
+    if not is_go_model(model):
+        raise ValueError(
+            f"Unsupported model for the OpenCode Go transport: {model!r}. "
+            "Only OpenCode Go model ids are served (Gemini-family ids are retired)."
+        )
+    return go_client(api_key=go_key, session=session, label=label)
 

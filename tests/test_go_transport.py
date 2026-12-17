@@ -37,7 +37,7 @@ def test_client_points_at_the_go_google_path_with_a_session_header(monkeypatch):
 
 
 def test_the_go_client_carries_the_media_retry_options(monkeypatch):
-    """U2: a Go client retries 429/5xx with the same backoff as the Gemini media clients."""
+    """U2: a Go client retries 429/5xx with the same backoff as the media clients."""
     transport = _reload(monkeypatch, key="oc_sk_test")
     client = transport.go_client()
     retry = client._api_client._http_options.retry_options
@@ -58,11 +58,12 @@ def test_session_id_is_unique_per_process_and_time(monkeypatch):
     assert transport.go_session_id("mu") == "mu-1234-1001"
 
 
-def test_is_go_model_splits_gemini_from_go_ids(monkeypatch):
+def test_is_go_model_rejects_gemini_ids(monkeypatch):
     transport = _reload(monkeypatch, key="oc_sk_test")
     for model in ("muse-spark-1.3-contributor", "glm-5.3-flash", "deepseek-v4.1-flash", "kimi-k3"):
         assert transport.is_go_model(model) is True, model
-    for model in ("gemini-3.8-flash", "gemini:3.8", "gemini/4-argon", ""):
+    for model in ("gemini-3.8-flash", "gemini-2.5-pro", "gemini-embedding-001",
+                  "gemini:3.8", "gemini/4-argon", ""):
         assert transport.is_go_model(model) is False, model
 
 
@@ -324,6 +325,37 @@ def test_client_for_model_passes_the_label_through_to_the_ledger(monkeypatch, tm
     rows = _rows(ledger)
     assert len(rows) == 1
     assert rows[0]["label"] == "x"
+
+
+def test_client_for_model_is_go_only_and_never_builds_a_google_client(monkeypatch):
+    """D5/D1: client_for_model refuses Gemini/unknown ids; no Google-endpoint genai.Client."""
+    transport = _reload(monkeypatch, key="oc_sk_test")
+    from google import genai
+
+    def fail(*args, **kwargs):
+        raise AssertionError("a Google-endpoint genai.Client was constructed")
+
+    monkeypatch.setattr(genai, "Client", fail)
+    for model in ("gemini-3.8-flash", "gemini:3.8", ""):
+        with pytest.raises(ValueError, match="Unsupported model"):
+            transport.client_for_model(model, api_key="gem-key", go_key="oc_sk_x")
+
+
+def test_client_for_model_go_id_uses_the_go_key_and_never_falls_back_to_gemini_keys(monkeypatch):
+    transport = _reload(monkeypatch, key=None)
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("GOOGLE_API_KEY", "google-key")
+    monkeypatch.setattr(transport, "_env", lambda name: os.environ.get(name))
+
+    # Gemini/Google keys present, Go key absent: the Go route refuses, never switches key.
+    with pytest.raises(ValueError, match="OPENCODE_GO_API_KEY"):
+        transport.client_for_model("glm-5.3-flash", api_key="gem-key")
+
+    client = transport.client_for_model("glm-5.3-flash", api_key="gem-key",
+                                         go_key="oc_sk_x", session="sess-1", label="x")
+    options = client._api_client._http_options
+    assert options.base_url == transport.GO_GOOGLE_BASE_URL == "https://opencode.ai/inference/go/google"
+    assert options.headers["x-opencode-session"] == "sess-1"
 
 
 def test_the_model_id_comes_from_the_request_path(monkeypatch, tmp_path):
