@@ -10,7 +10,7 @@
 2. **A true runtime portrait hot-swap** (replace the installed `.fbmod`/applied `ModData` texture or a slot's DDS while Madden runs and have the player card/roster reload it) is **not proven and has no supported mechanism** in MMC/Frosty or Madden. A save edit to `PLYR_PORTRAIT` is likewise ignored while a franchise is loaded; the proven boundary is exit to Franchise List + reload the tile (about 30 s, process stays up). A minimal safe `CAREER-TUNE-*` clone PC experiment is specified in §4.
 3. **Preloading all seasonal variants into unused portrait slots cannot fit.** The library has 5,365 BRT entries (5,364 positive IDs; 4,955 distinct asset paths in the committed map), of which 1,111 are generic/shared (never allocatable, Q7), 76 are blocked (75 coach-used + 1 coach-block collision), leaving **4,177 usable named IDs**. On the 2026 save only **≈1.3–1.45k usable IDs are free** (1,454 free usable / 1,341 allocator-eligible unambiguous on the local `CAREER-MU2026` capture). With Q-Pop regenerating **every player every season**, one season for everyone already needs ≈3,038 unique slots (~3,325 live players), 2 seasons needs ≈6.1–6.7k IDs (> the entire library), and 4 seasons ≈11.4k. New IDs are unsupported today (R4: duplicate texture + blueprint/bundle + AssetMetaList). Retired-player slots can be reused once the save points elsewhere, but turnover frees only hundreds per year, not thousands.
 4. **Alternating slots + `PLYR_PORTRAIT` save write + reload** could avoid a *full* restart only for a **small capped subset** whose alternate seasonal textures were already preloaded in the installed pack (≈670 players × 2 seasons at best). It still requires a save write, exiting to the Franchise List and reloading the tile, and it does **not** remove the per-season pack install/restart for everyone-every-season.
-5. **Recommendation:** keep the per-season pack + full Madden restart (same-slot Route B) for Q-Pop; do not promise a hot swap; optionally run one bounded PC proof (§4) if JR wants hot-swap or capped preloading settled. Q-Restart is recorded in `SEASONAL_PORTRAIT_PLAN.md` §2.8/§3/§8 as **pending JR's choice**.
+5. **Recommendation:** keep the per-season pack + full Madden restart (same-slot Route B) for Q-Pop; do not promise a hot swap; optionally run one bounded PC proof (§4) if JR wants hot-swap or capped preloading settled. Q-Restart is recorded in `SEASONAL_PORTRAIT_PLAN.md` §2.8/§3/§8 as **answered by JR 2026-12-16 (board M-5274): accepted per-season pack + full Madden restart (same-slot Route B); no hot-swap/preload PC experiment needed**.
 
 ---
 
@@ -177,7 +177,7 @@ Limits:
 
 ## 5. Files and references
 
-- `docs/not_started/SEASONAL_PORTRAIT_PLAN.md` — seasonal design, Q-Base/Q-Comfy, Q-Pop, Q-Jewelry, Q-Age, Q5, Q2, Q-Restart (§2.8, §3 R13, §8).
+- `docs/in_progress/SEASONAL_PORTRAIT_PLAN.md` — seasonal design, Q-Base/Q-Comfy, Q-Pop, Q-Jewelry, Q-Age, Q5, Q2, Q-Restart (§2.8, §3 R13, §8).
 - `docs/reference/OPEN_DECISIONS.md` — D8 P8-15 portrait decision record (to carry this research's Q-Restart summary).
 - `docs/reference/player_portrait_library.json` — 5,364 positive IDs + `blocked_ids` (Wave-0, build 3491796).
 - `docs/reference/PORTRAIT_WAVE0_MEASUREMENTS.md` — library map and vanilla framing measurements.
