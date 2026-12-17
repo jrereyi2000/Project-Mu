@@ -3,7 +3,7 @@
 **Recorded:** 2026-12-17 (EST) by `orchestrator-19` at JR's request so the priority grouping survives chat/UI loss.
 **Maintained by:** `orchestrator-19` (update the status cells/owners as sessions land; link evidence in run reports/board).
 **Companion sources:** `docs/CLOSE_OUT_CHECKLIST.md` (P7/P8/P9 rows), `docs/reference/TRADEOFF_REGISTER.md` (T-01…T-52), `docs/reference/OPEN_DECISIONS.md`, and the plan docs under `docs/not_started/`, `docs/in_progress/`, `docs/done/`.
-**Status snapshot:** 2026-12-17 ~06:30 EST — PostgreSQL is **up** (`madden-db` container, port 5432 listening); `audit-c5` is the live auditor; several builders are running (listed in the tables below). The canonical 2026 start is **not** yet approved (`P7` rows are open).
+**Status snapshot:** 2026-12-17 ~07:25 EST — PostgreSQL is **up** (`madden-db` container, port 5432 listening); `audit-c5` is the live auditor; several builders are running (listed in the tables below). The canonical 2026 start is **not** yet approved (`P7` rows are open).
 
 **How to read:** every outstanding item from the pre-canonical discussions appears once, grouped as **Start Blockers**, **Alongside canonical franchise**, **Closed / not blockers (audit debt)**, or **Post-start**. `T-xx` IDs are tradeoff-register entries; `P7/P8/P9` IDs are close-out checklist rows.
 
@@ -30,8 +30,8 @@ Already ticked: **P7-01** roster mod, **P7-02** save checks (Run 3, 2026-12-16),
 
 | Item | Outstanding | Status / owner | Notes |
 |---|---|---|---|
-| **T-32** | Live first-offseason **prior pick curve** (fresh DB has no `actual_pick` rows; flat parent risks 40–44 vs 45–84 trade-volume collapse). Enable stored prior curve for live until actuals exist, then fit actual; tests; confirm F4 staged reservation/negative-value check. | **Running:** `t32-prior-pick-curve` (M-5329). | Recommended stored prior curve live-gated; flag to JR if seed curve preferred. |
-| **T-36** | Close all **P5 feature/shadow gaps**: `staff_moves` tree-edge/mentor column + persist `tree_shadow` (new migration/ledger sync); shadow observability for `scout_directors`/`media_voters`; readers/comparators for unread/file-only evidence; safe `MU_NO_LLM` halves handling; tests. | **Running:** `p5-gaps-closure` (M-5330); plan at `docs/in_progress/P5_GAPS_CLOSURE_PLAN.md`. | Coordinate with T-35 (external data vs repo schema/engines). |
+| **T-32** | Live first-offseason **prior pick curve** (fresh DB has no `actual_pick` rows; flat parent risks 40–44 vs 45–84 trade-volume collapse). Enable stored prior curve for live until actuals exist, then fit actual; tests; confirm F4 staged reservation/negative-value check. | **Done (`26fa26e1`)**: live/fresh stored prior pick curve when no `actual_pick` rows exist; guard; tests + A4/spec/T-32 docs; F4 confirmed landed/CLOSED (`c7f89d5e`+`ad3a4c9e`). Awaiting `audit-c5` recheck. | Token late pick for negative-value veteran dumps still not constructed and remains out of scope per M-4679 (JR-facing residual). |
+| **T-36** | Close all **P5 feature/shadow gaps**: `staff_moves` tree-edge/mentor column + persist `tree_shadow` (new migration/ledger sync); shadow observability for `scout_directors`/`media_voters`; readers/comparators for unread/file-only evidence; safe `MU_NO_LLM` halves handling; tests. | **Done (`67014342`, `10cb094a`, `b2a2a2b`)**: new migration `2027_03_10_staff_moves_tree_provenance.sql` + init_db ledger; tree columns/tree_shadow persisted; safe `MU_NO_LLM` refusal + model-half readers (`NOT_MEASURED` explicit); shadow observability for media_voters/scout_directors verified + readers/tests; `docs/in_progress/P5_GAPS_CLOSURE_PLAN.md`. Awaiting `audit-c5` recheck. | No code/schema residual. Remaining D1–D4 are data (FA band, holdout/trade-request band, hire-quality dataset, cash-to-cap) marked not scorable in P5; `t35-data-gaps` sourcing proxies. |
 | **T-40** | `server/franchise_api.py:_score` user-offer scorer **omits facility inputs** present in engine/transactions context; add parity + equal-score test. | **Running:** `t40-offer-score-parity` (M-5345). | Small offline fix; pre-start so live offers match engine. |
 | **T-23** | `pshd_0024` **year-mismatch stop loosened**: restore independent week+year signal (or VLM/OCR reread) without reintroducing the 103-frame false-stop class; tests; or formally narrow/accept with audit. | **Queued behind T-22** (`pilot-save-first-advance` owns same `tools/madden_pilot` files); start when it signs off. | Safety / save-integrity review; builder unit offline. |
 | **P8-14** | Full-year + offseason + 2026→2027 **rollover crash-free check** on current `Mu Base` (incl. `fatrot-1`) on a `CAREER-TUNE-*` clone; record pack fingerprint/read-back. | **Not started** — PC session needed. | Regular-season crash-free was measured on older pack; not the full year/rollover. |
@@ -57,7 +57,7 @@ Already ticked: **P7-01** roster mod, **P7-02** save checks (Run 3, 2026-12-16),
 | ID | Tradeoff / next action | Status |
 |---|---|---|
 | **T-01** | Short-call writing sites on GLM; blind read + per-archetype prompt pass on current Go models. | Open |
-| **T-05** | Local 7B VLM rejected → small advisory VLM state reader; Phase 0 artifacts ready. | Phase 0 built; remaining audit-cp M-5190 items being fixed by `trained-model-audit-fix` (M-5331); JR gold review + Colab handoff pending |
+| **T-05** | Local 7B VLM rejected → small advisory VLM state reader; Phase 0 artifacts ready. | **Audit fix landed `41d63182`** (audit-cp M-5190 non-JR findings NEW-1..3/NITs closed; artifacts re-staged); awaiting `audit-c5` recheck; JR gold review (`gold_review.html`), taxonomy choices, headline metric + Colab handoff still pending |
 | **T-07** | Muse Ember step 2 / Gemini decision models parked (low-cost revisit). | Open |
 | **T-11** | Keep backup of git-ignored board archive. | Open (cheap) |
 | **T-14** | Fact-gate subject-resolution heuristic (`will`) — low cost. | Open |
@@ -75,7 +75,7 @@ Already ticked: **P7-01** roster mod, **P7-02** save checks (Run 3, 2026-12-16),
 
 ### 2b. Plans / workstreams
 
-- **Trained-model learning pilot** — `trained-model-audit-fix` (M-5331) closing remaining audit-cp M-5190 non-JR items and refreshing artifacts; then **JR review** of gold sheet `C:\Users\jrere\Documents\MuPilotStateReader\gold_review.html` + 3 taxonomy choices + headline metric (full-400 vs novel-252) + **Colab handoff** (303 MB bundle + notebook, L4/A100 or signed-in browser). Other trained-model projects parked: fact-gate triage, local embeddings, short-form voice LoRA, Kokoro accent.
+- **Trained-model learning pilot** — `trained-model-audit-fix` landed `41d63182` closing remaining audit-cp M-5190 non-JR items and re-staging artifacts (audit-c5 recheck queued); then **JR review** of gold sheet `C:\Users\jrere\Documents\MuPilotStateReader\gold_review.html` + 3 taxonomy choices + headline metric (full-400 vs novel-252) + **Colab handoff** (303 MB bundle + notebook, L4/A100 or signed-in browser). Other trained-model projects parked: fact-gate triage, local embeddings, short-form voice LoRA, Kokoro accent.
 - **Agentic pilot** — `PILOT_AGENTIC_RESEARCH.md` + `PILOT_AGENTIC_PLAN.md` delivered; build starts after T-22.
 - **Tweets** — `TWITTER_REALISM_RESEARCH.md` + `TWEET_GENERATION_PLAN.md` delivered; plan awaiting approval/implementation. P8-02 live baseline measure needs a live media week (post-start).
 - **RAM hooks / live commentator** — research delivered (`MADDEN_MEMORY_HOOKS_RESEARCH.md`); recommended route: file-feed `INGAME-RESUMEDATA` + external TTS/mixer after SLOW-sim latency gate; keep file save writer; optional read-only RAM spike on throwaway offline profile; write proof/hooking separate JR decision. Nothing started.
@@ -117,8 +117,8 @@ Already ticked: **P7-01** roster mod, **P7-02** save checks (Run 3, 2026-12-16),
 
 ---
 
-## 5. Active sessions at snapshot (2026-12-17 ~06:30 EST)
+## 5. Active sessions at snapshot (2026-12-17 ~07:25 EST)
 
-- `t28-legacy-payloads` (M-5326), `t35-data-gaps` (M-5327), `pilot-save-first-advance` (M-5328), `t32-prior-pick-curve` (M-5329), `p5-gaps-closure` (M-5330), `trained-model-audit-fix` (M-5331), `t40-offer-score-parity` (M-5345), `t09-board-render-cleanup` (M-5346); `audit-c5` live for rechecks.
-- Completed since the first list: `seasonal-portrait-tune` (`e94f1152`); `mmc-harness-outpath` (`77f41377`); `gemini-retirement-fix` (`0614026e`, audit CLOSED); `u14-parity-fix` (`1f7d5e54`).
-- **T-23** waits on `pilot-save-first-advance`; **T-20** waits on T-22. **T-13/T-17** not started (startable offline on JR's word). **P8-14/P8-13/P7** need a PC session; P7 waits JR's start go.
+- **Running:** `t28-legacy-payloads` (M-5326), `t35-data-gaps` (M-5327), `pilot-save-first-advance` (M-5328), `t40-offer-score-parity` (M-5345), `t09-board-render-cleanup` (M-5346); `audit-c5` live with background audits queued (rechecks of `41d63182`, `26fa26e1`, U14 real-PG parity, p5 T-36 handoff).
+- **Completed since the first list:** `trained-model-audit-fix` (`41d63182`), `t32-prior-pick-curve` (`26fa26e1`), `p5-gaps-closure` (`67014342`/`10cb094a`/`b2a2a2b`), `seasonal-portrait-tune` (`e94f1152`), `mmc-harness-outpath` (`77f41377`), `gemini-retirement-fix` (`0614026e`, audit CLOSED), `u14-parity-fix` (`1f7d5e54`).
+- **Queued:** **T-23** waits on `pilot-save-first-advance`; **T-20** waits on T-22. **T-13/T-17** not started (startable offline on JR's word). **P8-14/P8-13/P7** need a PC session; P7 waits JR's start go. Postgres is up, so real-PG checks/unblocked DB steps can run.
