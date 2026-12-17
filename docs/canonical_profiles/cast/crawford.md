@@ -542,6 +542,24 @@ girlfriends and at least one on/off relationship.
 - Each girlfriend gets her own one-sided entry; no high-school
   relationship is written as practice for the wife.
 
+## Arc — Opening saga, 2027 (freshman, 14)
+
+One saga of short, self-contained arcs (One Piece structure). Arcs 2–5
+are pending JR's review.
+
+**Arc 1 · The job (August – week 3)** *(JR-approved 2026-12-16/17)*
+- **August camp:** Delgado names **Jace Vargas** — a senior finally
+  getting his turn after three years as the backup — the week 1 starter.
+  Crawford is the backup and quietly certain he is better.
+- **Week 1:** Vargas wins a narrow non-league game.
+- **Week 2:** down at halftime, Delgado puts the freshman in, and he wins
+  it (his first of the canon 12 games played).
+- **Week 3:** Delgado names Crawford the starter. Nobody makes a speech.
+- **Vargas** stays on as holder and scout-team quarterback — gracious in
+  public, hurt in private. A named character with a short bible, not a
+  storyline. (Name from the California pool; logged in
+  `series/NAME_INDEX.md`.)
+
 ## Arc — Book One
 
 - **Start:** the sophomore starter with the senior star; the offense is

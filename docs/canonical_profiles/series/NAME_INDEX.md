@@ -28,7 +28,7 @@ collide with a name already used for someone else. This file is the
 
 | Name | First used | Where / context | Status |
 |---|---|---|---|
-| — | — | — | — |
+| Jace Vargas | 2027 opening saga, Arc 1 (planned) | Santa Margarita senior QB, week 1 starter who loses the job to freshman Crawford | Tier 0 (planned named character; bible to come) |
 
 Append-only. When a name is promoted, change its status to `Tier 0` and
 link the census row. A Tier -1 that never recurs stays here as a record
