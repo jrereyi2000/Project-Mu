@@ -1,6 +1,13 @@
 # Project Mu: Gemini API Retirement Plan
 
-**Status:** approved by JR (2026-12-16); building, wave 1 of 3 done (U1, U2, U4 merged).
+**Status:** approved by JR (2026-12-16); building, wave 2 of 3 done (U1, U2, U4, U3, U5, U6 merged; Q6 applied by orchestrator).
+
+**As built (wave 0–1):**
+- Q6 implemented by the orchestrator alongside wave 1: bare `gemini` CLI spawn route removed from `tools/spawn_agent.sh` and `tests/test_spawn_agent.py` (now refused as an unknown agent, exit 2), `GEMINI.md` symlink deleted, `AGENTS.md` -> `CLAUDE.md` kept, Antigravity `agy`/`agy2` `gemini-4-*` routes untouched (`79cd4541`, `88b6d408`).
+- U4: local Ollama embedder defaults to `qwen3-embedding:0.6b` (1024-dim), keyless, fails closed with `LocalEmbeddingError` "local embedding unavailable"; no model download, no live re-index (runbook in PROJECT_SPEC §3.3o).
+- U5: local headshot generator is the only image path (ComfyUI primary via `LOCAL_HEADSHOT_BACKEND`, clear `LocalHeadshotError` when unavailable); `team_colors` is a static 32-team lookup; `build_batch_request`/`get_client`/`ensure_api_key`/`get_thread_client` removed; canonical `nano-banana-3` status/hashes untouched; appearance packets/README point to local ComfyUI or Antigravity/Codex subscription workflows; test skip guard added for absent git-ignored donor assets.
+- U6: `tools/social_model_compare.py` Go-only defaults; `PRICES` projection $0 with ceiling guard; defensive secret-scrub names kept in `tools/offseason_check/scratch.py`.
+- U3: `social_writer.PRICES = {}`; `SwarmDispatcher(api_key=...)` accepted-ignored for compatibility; `gemini-*` ids/provider refused; memory extraction uses `agent_memory.memory_text`.
 **Builds on:** [`docs/reference/GEMINI_API_RETIREMENT_AUDIT.md`](../reference/GEMINI_API_RETIREMENT_AUDIT.md)
 (the complete file:line inventory), [`TEST_SUITE_PRUNE_PLAN.md`](TEST_SUITE_PRUNE_PLAN.md) D5
 (`newsroom/tool_loop/router.py` + `gemini_loop.py` ownership), `PROJECT_SPEC.md` §7.3/§7.8/§7.12/§7.16,
@@ -673,3 +680,6 @@ explicit ops step with backup/JR approval; U5 local image generation can be dry/
 | U1 | 0 | `gemini-u1` | `~/.local/share/opencode/worktree/404d9f/gemini-u1` | merged | a00fd841 |
 | U2 | 0 | `gemini-u2` | `~/.local/share/opencode/worktree/404d9f/gemini-u2` | merged | 3f767bea |
 | U4 | 0 | `gemini-u4` | `~/.local/share/opencode/worktree/404d9f/gemini-u4` | merged | 5a840819 |
+| U3 | 1 | `gemini-u3` | `~/.local/share/opencode/worktree/404d9f/gemini-u3` | merged | b3e94ffb |
+| U5 | 1 | `gemini-u5` | `~/.local/share/opencode/worktree/404d9f/gemini-u5` | merged | 403a9267 |
+| U6 | 1 | `gemini-u6` | `~/.local/share/opencode/worktree/404d9f/gemini-u6` | merged | fdd433f0 |
