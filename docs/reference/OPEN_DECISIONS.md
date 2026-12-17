@@ -1116,6 +1116,13 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D52 · P8-13 remaining 50 assets — Mu-owned replacements
+**DECIDED 2026-12-17 — "Yes we should generate Mu owned replacements for all 50" (JR, chat).**
+
+**P8-13 remaining 50 unmapped assets — generate Mu-owned replacements for all 50** (26 EBX: 13 scorebug widgets, 3 ticker, 10 quarter-card EBX; 24 textures: 12 CBS HUD + 9 FOX HUD + 3 FOX quarter-card). No recovered-baseline payload import; authored/generated Mu-owned recipes/assets under owned `mu/presentation/...` destinations, preserving D51 Option 2 provenance and D35/owned-prefix/readback gates. Follow-up to D51.
+
+---
+
 **Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
