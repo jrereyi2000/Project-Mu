@@ -5,7 +5,7 @@
 **Kind:** deep research only. No implementation, no source/config/schema edits, no PC/Madden/save/critical-DB writes, no paid API or live model calls, no account signups. The only files changed are this document and one layout line in `PROJECT_SPEC.md`, committed through `tools.commit_paths`.
 **Question (JR, 2026-12-17):** what are the frontier ways Project Mu's work is done, and are there tools for improving quality, accuracy, speed and cost?
 **Scope split (M-5623):** `model-routing-dec2026` (M-5617) owns Dec 2026 provider/model rate cards, subscription quotas and ToS/privacy terms, local model speed/quality evidence and season-scale cost arithmetic (`docs/in_progress/MODEL_OPTIONS_DEC2026.md`). This document owns **techniques, tools, frameworks, eval harnesses and prompt/context optimization**; where a recommendation touches a model choice or a price, it points to that companion report rather than restating its rate card.
-**Method:** read the current repository docs and code on `main` (spec, `MODEL_ROUTING_EVALUATION.md`, `T13_GROUNDEDNESS_AUDIT.md`, `CPU_TEAM_CONTENT_REVIEW.md`, `TRAINED_MODEL_OPPORTUNITIES.md`, `TWITTER_REALISM_RESEARCH.md`, `GLM_UNIFICATION_MEASUREMENTS.md`, `MODEL_ROUTING_EVALUATION` measured runs, newsroom/press/social/memory/fact-gate/agent-loop source), then fresh web research on **2026-12-17**. Every web source is a URL with an access date of **2026-12-17**. Vendor/repo claims and independent paper results are labelled; no number here was measured on Project Mu's PC in this session.
+**Method:** read the current repository docs and code on `main` (spec, `MODEL_ROUTING_EVALUATION.md`, `T13_GROUNDEDNESS_AUDIT.md`, `CPU_TEAM_CONTENT_REVIEW.md`, `TRAINED_MODEL_OPPORTUNITIES.md`, `TWITTER_REALISM_RESEARCH.md`, `GLM_UNIFICATION_MEASUREMENTS.md`, `MODEL_ROUTING_EVALUATION` measured runs, newsroom/press/social/memory/fact-gate/agent-loop source), then fresh web research on **2026-12-17**. Primary docs/blogs/repos and benchmark pages are cited as URLs with an access date of **2026-12-17** (§12.1); arXiv papers are cited by arXiv ID (`https://arxiv.org/abs/<id>`, accessed 2026-12-17, §12.2); the bulk GitHub API repo-metadata and PyPI JSON API lookups are listed by repo/package ID with the URL templates `https://api.github.com/repos/<owner>/<repo>` and `https://pypi.org/pypi/<package>/json` (accessed 2026-12-17, §12.1). Vendor/repo claims and independent paper results are labelled; no number here was measured on Project Mu's PC in this session.
 
 ---
 
@@ -45,7 +45,7 @@ Everything below is from repository docs/code; the few web facts are cited in th
 | Agent memory | `glm-5.3-flash`; article takes extracted by one small call (≤3 stances); tweets stored as takes as-is; predictions/graded picks/season calls/season summaries; per-person reads across accounts; only memories before the publication week. | Archive 2,467 tweets and 413 articles; season summaries for agents with ≥3 new takes; 2026 W1–3 measured 40 summaries. |
 | Press/GM/inbox/scouting/agent loops | `glm-5.3-flash` short calls; policy decides, model speaks, `grounded()` / validators gate output; agent loops capped at `MARQUEE_PER_WEEK = 4` model cases/week; inbox 10 s budget; press 10 s; templates/fallback telemetry. | Short sites ≈ a few $/season at list; T-01 quality re-read/prompt pass still owed; 4 of 53 press events fell back, GM talks 12/12 LLM, rationales 6/6 template by design (T-17). |
 | Embeddings / league memory | local keyless Ollama `qwen3-embedding:0.6b` (1024-dim); PostgreSQL `REAL[]` brute-force cosine in Python; dimension filter ignores legacy 3072-dim rows until re-indexed. | Search index only; no live re-index yet (`TRAINED_MODEL_OPPORTUNITIES.md` §0). |
-| Routing / allowance | OpenCode Go allowance; no paid API (D49/D50/D51); no automatic fallback; local Ollama explicit; `data/usage/go_allowance.jsonl` and `llm_usage` record tokens/cached tokens/allowance. | Go 5-hour/weekly/monthly per-model limits; `tools/go_usage.py` watchdog. |
+| Routing / allowance | OpenCode Go shared weighted allowance (`sum(list spend / model limit) <= 1`; 20% five-hour, 50% weekly ceilings; limits are not additive); no paid API (D49; D50 closes the trained pilot path only; D51 is presentation mapping); no automatic fallback; local Ollama explicit; `data/usage/go_allowance.jsonl` and `llm_usage` record tokens/cached tokens/allowance. | Go per-model monthly limits are fractions of one shared allowance; `tools/go_usage.py` watchdog. |
 
 ### 2.2 What the code already does well (do not rebuild)
 
@@ -273,7 +273,7 @@ Risks: optimizer allowance cost (each metric call is a Go call); overfitting to 
 
 - **Routeability first.** RAP/RouteabilityBench (arXiv:2611.34825) argues routing comparisons are meaningless when most models tie on coarse benchmarks; audit whether Mu's tasks actually have prompt/case-level variation where a cheaper model is acceptable before building a router. CodeRouteBench (arXiv:2612.10245) finds a lower-cost candidate acceptable for 89.2% of 2,000 coding requests under a judged-substitutability reference; the same framing (cheap response judged substitutable for a strong reference, per task/slot) is the right way to size a Mu cascade.
 - **Cascade mechanics.** Smart Model Routing (arXiv:2611.15911) derives threshold policies, calibration-vs-discrimination and a cascade breakeven condition; CoSTA (arXiv:2612.15189) improves multi-turn routing by using conversation state (summary, tool activity, turn count) rather than the last message alone; CoordRoute (arXiv:2611.34161) allocates a shared compute budget across requests; Routers Route Routers (arXiv:2612.18311) explores MoE internal routing patterns as an external router signal (research, not production).
-- **What Mu already has:** policy routing (deterministic by site), per-site model env overrides, a model-by-slot concept in `MODEL_ROUTING_EVALUATION` §8.1 (Hero, Slot 1, Slot 4, Slot 7, Standings, Fantasy), and retry/fallback infrastructure. A learned per-call router is **not** worth building at Mu's volume; a **per-site/per-slot cascade** is testable: cheap model first on low-stakes slots or drafts → validator/fact gate/heuristic → escalate to a stronger model only on failure or on Hero/feature slots. Note Go allowance is per-model monthly/5h/weekly; routing across Go models can fit multiple allowance buckets (model-routing report owns the math).
+- **What Mu already has:** policy routing (deterministic by site), per-site model env overrides, a model-by-slot concept in `MODEL_ROUTING_EVALUATION` §8.1 (Hero, Slot 1, Slot 4, Slot 7, Standings, Fantasy), and retry/fallback infrastructure. A learned per-call router is **not** worth building at Mu's volume; a **per-site/per-slot cascade** is testable: cheap model first on low-stakes slots or drafts → validator/fact gate/heuristic → escalate to a stronger model only on failure or on Hero/feature slots. Note Go is one shared weighted allowance: each model's list spend counts as spend/model limit and the fractions add (`sum <= 1`, 20% five-hour, 50% weekly ceilings), so routing across Go models changes the price/limit ratio rather than creating another allowance (model-routing report owns the math).
 
 ### 7.2 Local/small-model inference techniques (Dec 2026)
 
@@ -303,7 +303,7 @@ Risks: optimizer allowance cost (each metric call is a Go call); overfitting to 
 
 ## 8. December 2026 frontier tool/framework/model map (accessed 2026-12-17)
 
-Access dates: all rows verified on **2026-12-17** via repo/API/docs/PyPI pages (URLs below). Stars/pushed dates are GitHub API snapshots on that date; versions are PyPI/docs snapshots. Prices, quota mechanics, ToS and local speed/quality ranking intentionally live in `MODEL_OPTIONS_DEC2026.md` (M-5617).
+Access dates: all rows verified on **2026-12-17** via repo/API/docs/PyPI pages (URLs/templates below). Stars/pushed dates are GitHub API snapshots on that date; versions are PyPI/docs snapshots. Prices, quota mechanics, ToS and local speed/quality ranking intentionally live in `MODEL_OPTIONS_DEC2026.md` (M-5617).
 
 ### 8.1 Agent frameworks / orchestration
 
@@ -365,7 +365,7 @@ Access dates: all rows verified on **2026-12-17** via repo/API/docs/PyPI pages (
 | PEFT / TRL / Axolotl | PEFT 22.0k, TRL 20.0k, Axolotl 12.8k stars; pushed 2026-12-16/17 | Standard fine-tuning stack; optional, gated. |
 | LiteLLM | GitHub 65.2k stars; pushed 2026-12-17; PyPI 1.114.0; docs `/v1/decisions` and `/v1/systemone` (accessed 2026-12-17) | Gateway/fallback/decisions; could unify local/Go decision calls, but Mu already has a provider seam (`engines/llm_provider.py`); not required. |
 | Decision models | Ollama library (Nimble 9B, Tev1 4B/0.8B, Clef 27B, D3, PPLX Decider, Nemotron 3.5 decision, d3.1-nano 2.2B); OpenAI Decisions API; Ollama 0.35 `/v1/systemone`; LiteLLM `/v1/decisions` (accessed 2026-12-17) | New typed-choice/probability API class; candidates for closed Mu calls; need abstain/decision sink; see §7.3. |
-| OpenAI Decisions | docs accessed 2026-12-17: evaluates text/images/JSON, returns probability/choice/levels/score ~10× faster than Responses API | Commercial option; Mu does not use paid OpenAI API (D49–D51); observe the category, use local/Go equivalents if approved. |
+| OpenAI Decisions | docs accessed 2026-12-17: evaluates text/images/JSON, returns probability/choice/levels/score ~10× faster than Responses API | Commercial option; Mu does not use paid OpenAI API (D49); observe the category, use local/Go equivalents if approved. |
 | Ollama decision models | blog 2026-09-29 accessed 2026-12-17: `/v1/systemone`, no extra cost, local low latency; Nimble 9B 91 ms/decision on M5 Max demo | Relevant local route; measure on PC. |
 
 ### 8.5 Open-weight model landscape (context only; model/price/speed choice in companion report)
@@ -422,7 +422,7 @@ Note: EQ-Bench columns extracted from `https://eqbench.com/creative_writing_long
 12. **Do not reopen T-05 or fine-tune on X/scraped data**; do not commit synthetic-output training without a held-out eval; Twitter Realism and Trained Model Opportunities remain the governing research.
 13. **Do not adopt a heavy agent framework or hosted observability service without need**; Mu's Go transport, metering, fact gate and SQL memory are working and privacy/cost-sensitive. Borrow patterns (Inspect/promptfoo/prompt-cache/context-editing/structured-outputs), not migrations.
 14. **Do not optimize without a held-out blind read.** Prompt optimizers overfit, bloat prompts or copy traces (PS-Harness); GEPA/DSPy gains must survive held-out weeks/accounts and JR's read.
-15. **Do not add paid APIs, sign up for accounts, or route around D49/D50/D51.** Everything recommended here is offline, local, subscription-allowance, or a pattern to borrow.
+15. **Do not add paid APIs, sign up for accounts, or route around the paid-API policy (D49; D50 closes the trained pilot path only and D51 is presentation mapping).** Everything recommended here is offline, local, subscription-allowance, or a pattern to borrow.
 
 ---
 
@@ -438,7 +438,7 @@ Note: EQ-Bench columns extracted from `https://eqbench.com/creative_writing_long
 
 ---
 
-## 12. Sources (all URLs accessed 2026-12-17)
+## 12. Sources (accessed 2026-12-17; URL and template formats noted in §12.1–§12.2)
 
 ### 12.1 Primary docs, blogs and repositories
 
@@ -488,10 +488,10 @@ Note: EQ-Bench columns extracted from `https://eqbench.com/creative_writing_long
 - LongWriter repo: https://github.com/THUDM/LongWriter (accessed 2026-12-17)
 - Chroma — Context Rot: How Increasing Input Tokens Impacts LLM Performance (2025): https://research.trychroma.com/context-rot (accessed 2026-12-17)
 - EQ-Bench Longform data: https://eqbench.com/creative_writing_longform.js and Creative Writing chart data: https://eqbench.com/creative_writing_chartdata.js (accessed 2026-12-17)
-- GitHub API repo metadata (stars/pushed/licence, accessed 2026-12-17) for: stanfordnlp/dspy, gepa-ai/gepa, langfuse/langfuse, promptfoo/promptfoo, UKGovernmentBEIS/inspect_ai, confident-ai/deepeval, arize-ai/phoenix, mlflow/mlflow, mem0ai/mem0, letta-ai/letta, getzep/graphiti, openai/openai-agents-python, langchain-ai/langgraph, pydantic/pydantic-ai, mastra-ai/mastra, ag2ai/ag2, crewAIInc/crewAI, microsoft/agent-framework, BerriAI/litellm, vllm-project/vllm, sgl-project/sglang, ggml-org/llama.cpp, ollama/ollama, mlc-ai/xgrammar, dottxt-ai/outlines, guidance-ai/llguidance, NVIDIA/TensorRT-LLM, InternLM/lmdeploy, unslothai/unsloth, huggingface/peft, huggingface/trl, axolotl-ai-cloud/axolotl
-- PyPI JSON API version lookups (2026-12-17): dspy 3.5.0, gepa 0.1.4, langfuse 5.3.0, promptfoo 0.2.0, ragas 0.4.4, deepeval 4.3.7, pydantic-ai 2.82.0, openai-agents 0.27.0, langgraph 1.3.4, mem0ai 2.2.1, letta 0.34.12, zep-cloud 4.2.0, graphiti-core 1.0.1, litellm 1.114.0, vllm 0.35.0, sglang 1.0.0, ollama 0.6.5, outlines 1.3.3, xgrammar 0.2.9, llguidance 1.10.1, minicheck 0.4.0
+- GitHub API repo metadata (stars/pushed/licence, accessed 2026-12-17; URL template `https://api.github.com/repos/<owner>/<repo>`) for: stanfordnlp/dspy, gepa-ai/gepa, langfuse/langfuse, promptfoo/promptfoo, UKGovernmentBEIS/inspect_ai, confident-ai/deepeval, arize-ai/phoenix, mlflow/mlflow, mem0ai/mem0, letta-ai/letta, getzep/graphiti, openai/openai-agents-python, langchain-ai/langgraph, pydantic/pydantic-ai, mastra-ai/mastra, ag2ai/ag2, crewAIInc/crewAI, microsoft/agent-framework, BerriAI/litellm, vllm-project/vllm, sgl-project/sglang, ggml-org/llama.cpp, ollama/ollama, mlc-ai/xgrammar, dottxt-ai/outlines, guidance-ai/llguidance, NVIDIA/TensorRT-LLM, InternLM/lmdeploy, unslothai/unsloth, huggingface/peft, huggingface/trl, axolotl-ai-cloud/axolotl
+- PyPI JSON API version lookups (2026-12-17; URL template `https://pypi.org/pypi/<package>/json`): dspy 3.5.0, gepa 0.1.4, langfuse 5.3.0, promptfoo 0.2.0, ragas 0.4.4, deepeval 4.3.7, pydantic-ai 2.82.0, openai-agents 0.27.0, langgraph 1.3.4, mem0ai 2.2.1, letta 0.34.12, zep-cloud 4.2.0, graphiti-core 1.0.1, litellm 1.114.0, vllm 0.35.0, sglang 1.0.0, ollama 0.6.5, outlines 1.3.3, xgrammar 0.2.9, llguidance 1.10.1, minicheck 0.4.0
 
-### 12.2 Papers (arXiv; abstracts/pages accessed 2026-12-17)
+### 12.2 Papers (arXiv; abstracts/pages accessed 2026-12-17; each cited as `https://arxiv.org/abs/<id>`)
 
 **Agentic writing, review and long-form:**
 - STORM: Assisting in Writing Wikipedia-like Articles From Scratch with Large Language Models — arXiv:2402.14207
