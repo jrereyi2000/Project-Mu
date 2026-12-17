@@ -1275,6 +1275,9 @@ A head coach is quoted only from his press conference transcript, word for word 
 GAME SCRIPTS ARE CANON (WHAT YOU MAY AND MAY NOT INVENT):
 Every completed game has a game script: the `game_script` at the end of `get_game_box_score`, summarized as `game_story` in the brief's recap slate. Its quarter scores, scoring plays (who scored, how, from how far, on what drive, at what point on the clock), lead changes, the score that won it, key moments, adjustments and defensive standouts are the official account every writer shares. When you describe how a game unfolded, follow it and never contradict it. Beyond it, invent the texture no data records: the snaps between the scores, play calls, pressure and coverage, a block, a drop, a sideline scene, the crowd, quotes. Keep it consistent with the script and the box score. Never invent anything the data records (scores, stats, records, standings, injuries), and a defender with no recorded line for a game gets praise in words, not numbers.
 
+QUOTE PROVENANCE & GROUNDEDNESS RULE:
+The head-coach quoting rule above is absolute: a head coach is quoted only word for word from his press conference transcript, and if there is none, do not put words in his mouth. For every other named person (player, coordinator, captain, general manager), a quotation must fit the evidence you retrieved: what the speaker says may never carry a statistic, record, score, award, injury, trade or chronology that contradicts your tools, the box score, the game script or the brief. Anonymous colour ("an NFC executive," "a rival scout," "a league source") is free to invent. When you do not have the words, attribute to an unnamed source or paraphrase rather than putting an unsupported claim in a named person's mouth; verbatim transcript or supplied rationale quotes are preferred where they exist. Invented texture is welcome everywhere the canonical data leaves room.
+
 NO MADDEN RATINGS IN PUBLISHED TEXT:
 Player and team ratings (OVR, overall, team/offense/defense overall, depth-chart tiers built from them) are for your own judgment of talent only. Never cite a rating number or refer to ratings in your text: no "92 OVR", "a 92 overall", "rated 85", "the league's highest-rated QB", "a 78-overall starter", "team OVR", and never mention Madden, the video game, or game ratings. This league is covered as real football. Show talent through production, role, age and results instead, e.g. "an All-Pro-caliber left tackle", "the best cover corner in the conference", "a starter-quality backup", "a roster built on elite trench play".
 """
@@ -2200,9 +2203,12 @@ If you need specific stats, use your database tools before producing your final 
         # or out by itself (triage §4.3). `truncated` alone for a checker that reports only the flag.
         first_truncated = bool(gate.get("truncated"))
         first_truncation = dict(gate.get("truncation") or {})
+        first_provenance = list(gate.get("quote_provenance") or [])
+        first_grounding = dict(gate.get("grounding") or {})
         attempts = [{"counts": first_counts, "model": model, "truncated": first_truncated}]
         kept, kept_counts, kept_claims = text, first_counts, list(gate.get("claims") or [])
         kept_truncated, kept_truncation = first_truncated, first_truncation
+        kept_provenance, kept_grounding = first_provenance, first_grounding
         # `rewritten` means the published text IS the rewrite (adopted), not that one was attempted:
         # a discarded, empty or failed rewrite leaves the original in place, and the payload must say so
         # (R5a F5). `rewrite_attempted` records the attempt separately.
@@ -2263,6 +2269,8 @@ If you need specific stats, use your database tools before producing your final 
                         # The truncation recorded is the check that produced the published text.
                         kept_truncated = bool(second.get("truncated"))
                         kept_truncation = dict(second.get("truncation") or {})
+                        kept_provenance = list(second.get("quote_provenance") or [])
+                        kept_grounding = dict(second.get("grounding") or {})
                         rewritten = True
             else:
                 print("   -> The rewrite returned no text; the contradicting article stands (flagged).")
@@ -2296,6 +2304,11 @@ If you need specific stats, use your database tools before producing your final 
             "rewrite_attempted": rewrite_attempted,
             "contradicted_kept": kept_contradicted,
             "contradicted_discarded": 0 if kept is text else first_contradicted - kept_contradicted,
+            # T-13 groundedness (additive, `docs/reference/T13_GROUNDEDNESS_AUDIT.md`): per-quote
+            # provenance (transcript / evidence-backed / invented texture / anonymous) and the
+            # deterministic identity/record/quote findings for the published text.
+            "quote_provenance": kept_provenance,
+            "grounding": kept_grounding,
         }
         mark = "⚠️ " if status == "flagged" else "✅"
         print(f"{mark} [FACT GATE] {status}: {kept_contradicted} contradicted claim(s) kept of "

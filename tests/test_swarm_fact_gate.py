@@ -765,3 +765,65 @@ def test_a_correction_replys_preamble_is_never_published():
     assert result["fact_gate"]["rewritten"] is True
     assert "Corrected article below" not in result["text"]
     assert check.call_args_list[1][0][0] == corrected   # the re-check judged the article, not the note
+
+
+# ------------------------------------------------- T-13 grounded quote provenance in the payload
+
+def test_the_payload_stores_quote_provenance_and_grounding():
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["a true article"])
+    gate = _gate(0)
+    gate["quote_provenance"] = [{
+        "quote": "We own it.", "speaker": "Dave Canales", "speaker_kind": "head_coach",
+        "provenance": "transcript", "verified": True, "voiced_safe": True,
+    }]
+    gate["grounding"] = {"issues": [], "summary": {"quotes_total": 1, "issues": 0}}
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check", return_value=gate):
+        result = _save(dispatcher, conn, client)
+
+    payload = result["fact_gate"]
+    assert payload["quote_provenance"][0]["provenance"] == "transcript"
+    assert payload["quote_provenance"][0]["voiced_safe"] is True
+    assert payload["grounding"]["summary"]["quotes_total"] == 1
+    (sql, params), = conn.cur.inserts()
+    stored = json.loads(params[-1])
+    assert stored["quote_provenance"] == payload["quote_provenance"]
+    assert stored["grounding"] == payload["grounding"]
+
+
+def test_a_deterministic_quote_finding_triggers_a_rewrite_and_the_new_provenance_is_kept():
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["first draft", "second draft"])
+    draft = _gate_with([{
+        "claim": 'Head-coach quotation attributed to Dave Canales is not verbatim in any press '
+                 'conference transcript: "Totally invented words."',
+        "verdict": "CONTRADICTED",
+        "evidence": "not in press conference transcript (head-coach quotes are transcript-only)",
+        "derived": False, "category": "quote_provenance", "check": "head_coach_quote",
+    }])
+    draft["quote_provenance"] = [{
+        "quote": "Totally invented words.", "speaker": "Dave Canales",
+        "speaker_kind": "head_coach", "provenance": "invented_head_coach",
+        "verified": False, "voiced_safe": False,
+    }]
+    draft["grounding"] = {"issues": [{
+        "claim": draft["claims"][0]["claim"], "verdict": "CONTRADICTED",
+        "evidence": draft["claims"][0]["evidence"], "category": "quote_provenance",
+        "check": "head_coach_quote",
+    }], "summary": {"quotes_total": 1, "issues": 1}}
+    fixed = _gate_with([SUPPORTED_CLAIM])
+    fixed["quote_provenance"] = []
+    fixed["grounding"] = {"issues": [], "summary": {"quotes_total": 0, "issues": 0}}
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check", side_effect=[draft, fixed]) as check, \
+         mock.patch("newsroom.swarm_dispatcher.fact_gate.rewrite_prompt", return_value="fix the quote") as prompt:
+        result = _save(dispatcher, conn, client)
+
+    assert result["fact_gate_status"] == "rewritten"
+    assert result["text"] == "second draft"
+    assert prompt.called
+    payload = result["fact_gate"]
+    assert payload["rewritten"] is True
+    assert payload["quote_provenance"] == []
+    assert payload["grounding"]["issues"] == []
+    assert payload["claims_first"][0]["claim"].startswith("Head-coach quotation")
+    assert len(check.call_args_list) == 2

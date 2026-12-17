@@ -41,7 +41,9 @@ from newsroom.fact_gate import (  # noqa: E402
     apply_per_game_guard,
     client_for_model,
     count_claims,
+    grounding_findings,
     judge,
+    merge_grounding_findings,
     normalize_claims,
     per_game_keys,
     render_prompt,
@@ -110,10 +112,14 @@ def verify(dirpath: str, model: str, slots: list | None, max_claims: int) -> int
             print(f"[factcheck] {key}: no parsable answer")
             continue
         claims = apply_per_game_guard(normalize_claims(answer, max_claims), evidence)
+        analysis = grounding_findings(result.get("text") or "", evidence)
+        claims, _added = merge_grounding_findings(claims, analysis.get("issues") or [])
         counts = count_claims(claims)
         row = {"slot": result["slot"], "model": result["model"], "claims": claims,
                "counts": counts, "claim_total": len(claims), "note": answer.get("note", ""),
-               "evidence_truncated": truncated}
+               "evidence_truncated": truncated,
+               "quote_provenance": analysis.get("quotes") or [],
+               "grounding": analysis.get("summary") or {}}
         with open(out_path, "a") as f:
             f.write(json.dumps(row) + "\n")
         print(f"[factcheck] {result['slot']:12s} {result['model']:30s} "

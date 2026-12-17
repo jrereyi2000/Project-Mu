@@ -71,6 +71,7 @@ import os
 import re
 
 from engines.rookie_rule import ROOKIE_RULE
+from newsroom import groundedness
 
 FACT_GATE_MODEL = os.environ.get("FACT_GATE_MODEL") or "deepseek-v4.1-flash"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
@@ -127,8 +128,26 @@ draft round or pick; with no draft round in the evidence it is UNSUPPORTED, neve
 3. Every game result: the winner, the loser and the exact score, as a (winner, loser, score) triple. \
 A swapped winner and a swapped score are each a contradiction.
 
+Then check these three claim classes (they are the remaining grounding defects the deterministic \
+quote-provenance and identity checks cannot always decide alone):
+4. Quotations: a head coach may be quoted ONLY word for word from a press conference transcript in \
+the evidence (`press_conference` or `get_press_conference`). A quotation attributed to a head coach \
+that is not verbatim in a transcript is CONTRADICTED with evidence "not in press conference \
+transcript". A quotation attributed to a player, coordinator, captain or GM that does not appear \
+verbatim in the evidence is allowed creative texture; do not mark it CONTRADICTED merely because it \
+is invented, but DO mark it CONTRADICTED when what it says contradicts the evidence. Unnamed or \
+anonymous quotations ("an NFC executive") are allowed texture and are never an error unless they \
+contradict a recorded fact.
+5. Records: every "record", "all-time record" or "most ever" claim must match the record book in \
+the evidence (the reconciled value, never a stale book_value). A different record holder, value or \
+season is CONTRADICTED; quote the record row in the evidence.
+6. Identity and chronology: a named player's team, position or role, award or season, and every \
+season/week/year claim must match the evidence. A misidentified player, coach, team or season is \
+CONTRADICTED; quote the evidence line. Never infer a contradiction from absence.
+
 Claim types: numbers (yards, records, scores, ranks, percentages, ages, money), names and roles \
-(player on team, coach on team), events (a trade, a firing, a result), and stated standings.
+(player on team, coach on team), quotations (a named or anonymous speaker and what was said), \
+records (holder, value, season), events (a trade, a firing, a result), and stated standings.
 
 For each claim output one of:
 - "SUPPORTED": the evidence states this value/fact.
@@ -768,11 +787,58 @@ def _skipped(model: str) -> dict:
             "counts": {"SUPPORTED": 0, "CONTRADICTED": 0, "UNSUPPORTED": 0}, "model": model}
 
 
-def check(text: str, evidence: str, model: str | None = None, client=None) -> dict:
+def _claim_norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def grounding_findings(text: str, evidence: str, strict_named=None) -> dict:
+    """The deterministic groundedness analysis, never raising (fail-open like the checker)."""
+    try:
+        return groundedness.analyze(text, evidence, strict_named=strict_named)
+    except Exception:
+        return {"quotes": [], "issues": [], "summary": {}}
+
+
+def merge_grounding_findings(claims: list, issues: list) -> tuple:
+    """(merged claims, deterministic findings with a duplicate tagged ``already_claimed``).
+
+    A deterministic finding is not appended twice when the checker already returned a CONTRADICTED
+    claim carrying the same claim text or quote.
+    """
+    merged = list(claims or [])
+    contradicted = [_claim_norm(c.get("claim")) for c in merged
+                    if str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"]
+    added = []
+    for issue in issues or []:
+        if not isinstance(issue, dict):
+            continue
+        item = dict(issue)
+        item["verdict"] = str(item.get("verdict") or "CONTRADICTED").strip().upper()
+        cnorm = _claim_norm(item.get("claim"))
+        quote = _claim_norm(item.get("quote"))
+        dup = cnorm in contradicted
+        if not dup and quote and any(quote in existing or existing in quote for existing in contradicted
+                                     if existing):
+            dup = True
+        if dup:
+            added.append({**item, "already_claimed": True})
+            continue
+        merged.append(item)
+        added.append(item)
+        if item["verdict"] == "CONTRADICTED":
+            contradicted.append(cnorm)
+    return merged, added
+
+
+def check(text: str, evidence: str, model: str | None = None, client=None,
+          grounding: bool = True, strict_named=None) -> dict:
     """Judge `text` against `evidence`. Never raises: a checker outage is a skip, not a failure.
 
     `evidence` is the assignment text plus the tool results the writer received. `client=None`
     builds one for the resolved model; a caller may inject a client (tests, or a shared session).
+    Deterministic groundedness checks (quote provenance, identity, records) run locally and
+    merge into `claims`; their full provenance rides on the additive result fields
+    `quote_provenance` and `grounding`.
     """
     resolved = resolve_model(model)
     try:
@@ -786,10 +852,19 @@ def check(text: str, evidence: str, model: str | None = None, client=None) -> di
         if not answer:
             return _skipped(resolved)
         claims = apply_per_game_guard(normalize_claims(answer, MAX_CLAIMS), evidence)
+        analysis = (grounding_findings(text, evidence, strict_named=strict_named)
+                    if grounding else {"quotes": [], "issues": [], "summary": {}})
+        claims, added_findings = merge_grounding_findings(claims, analysis.get("issues") or [])
         counts = count_claims(claims)
+        grounding_payload = {
+            "issues": added_findings,
+            "summary": analysis.get("summary") or {},
+        }
         return {"claims": claims, "counts": counts,
                 "ok": counts["CONTRADICTED"] == 0, "model": resolved,
-                "truncated": detail["truncated"], "truncation": detail}
+                "truncated": detail["truncated"], "truncation": detail,
+                "quote_provenance": analysis.get("quotes") or [],
+                "grounding": grounding_payload}
     except Exception:
         return _skipped(resolved)
 
@@ -804,9 +879,17 @@ def rewrite_prompt(contradicted: list) -> str:
     lines = ["The article contradicts the evidence its writer had. Correct or delete each claim "
              "below, using only the evidence quoted. Do not add any new claims and do not "
              "introduce a fact the evidence does not state.", ""]
+    if any(str(c.get("category") or "") == "quote_provenance" for c in chosen):
+        lines.append("For a head-coach quotation, replace it with words from his press conference "
+                     "transcript or remove the quotation; never invent a head-coach quote.")
+        lines.append("")
     for claim in chosen:
         quote = str(claim.get("evidence") or "").strip() or "not in evidence"
-        lines.append(f"- CLAIM: {str(claim.get('claim') or '').strip()} — EVIDENCE: {quote}")
+        line = f"- CLAIM: {str(claim.get('claim') or '').strip()} — EVIDENCE: {quote}"
+        category = str(claim.get("category") or "").strip()
+        if category:
+            line += f" [{category}]"
+        lines.append(line)
     lines += ["", "Rewrite the article now. Change only what these lines require; add no new claims."]
     return "\n".join(lines)
 
