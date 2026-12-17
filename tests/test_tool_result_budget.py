@@ -1,0 +1,180 @@
+"""Offline tests for A2 tool-result compaction budget + expand path (Spike 5, M-5736)."""
+import json
+import unittest
+from unittest import mock
+
+from newsroom.tool_loop import tool_result_budget as tb
+
+
+class CompactBudgetTests(unittest.TestCase):
+    def test_result_within_budget_is_unchanged(self):
+        text, meta = tb.compact_tool_result("t", "hello", budget_chars=100, args={"a": 1})
+        self.assertEqual(text, "hello")
+        self.assertFalse(meta["truncated"])
+        self.assertEqual(meta["original_chars"], 5)
+        self.assertEqual(meta["sent_chars"], 5)
+        self.assertEqual(meta["omitted_chars"], 0)
+        self.assertEqual(meta["kept_chars"], 5)
+        self.assertIsNone(meta["marker"])
+        self.assertIsNone(meta["expand"])
+        self.assertEqual(meta["call_id"], tb.make_call_id("t", {"a": 1}, "hello"))
+
+    def test_over_budget_has_explicit_marker_and_never_silently_cuts(self):
+        original = "HEAD-" + ("x" * 2000) + "-TAIL"
+        text, meta = tb.compact_tool_result("verbose_tool", original, budget_chars=500,
+                                            args={"season": 2026})
+        self.assertTrue(meta["truncated"])
+        self.assertEqual(meta["original_chars"], len(original))
+        self.assertEqual(meta["sent_chars"], len(text))
+        self.assertGreater(meta["omitted_chars"], 0)
+        self.assertEqual(meta["kept_chars"] + meta["omitted_chars"], len(original))
+        self.assertIn(tb.TRUNCATION_MARKER_PREFIX, text)
+        self.assertIn(tb.TRUNCATION_MARKER_PREFIX, meta["marker"])
+        self.assertIn("PARTIAL RESULT", text)
+        self.assertIn("verbose_tool", meta["marker"])
+        self.assertIn(str(meta["omitted_chars"]), meta["marker"])
+        self.assertTrue(text.startswith("HEAD-"))
+        self.assertTrue(text.endswith("-TAIL"))
+        self.assertLessEqual(len(text), 500)
+        self.assertEqual(meta["expand"]["kind"], "recall")
+        self.assertIn("Re-call verbose_tool", meta["marker"])
+        self.assertIn('"season":2026', meta["marker"])
+
+    def test_tiny_budget_still_includes_marker(self):
+        text, meta = tb.compact_tool_result("t", "z" * 1000, budget_chars=1)
+        self.assertTrue(meta["truncated"])
+        self.assertEqual(meta["budget_chars"], tb.MIN_BUDGET_CHARS)
+        self.assertIn(tb.TRUNCATION_MARKER_PREFIX, text)
+        self.assertGreater(meta["omitted_chars"], 0)
+        self.assertEqual(meta["sent_chars"], len(text))
+
+    def test_deterministic_call_id_and_per_tool_budget(self):
+        payload = "y" * 900
+        _t1, m1 = tb.compact_tool_result("a", payload, args={"k": 1}, budget_chars=300)
+        _t2, m2 = tb.compact_tool_result("a", payload, args={"k": 1}, budget_chars=300)
+        _t3, m3 = tb.compact_tool_result("a", payload, args={"k": 2}, budget_chars=300)
+        self.assertEqual(m1["call_id"], m2["call_id"])
+        self.assertNotEqual(m1["call_id"], m3["call_id"])
+        small, meta = tb.compact_tool_result("verbose", payload, per_tool_budgets={"verbose": 250})
+        self.assertTrue(meta["truncated"])
+        self.assertEqual(meta["budget_chars"], 250)
+        self.assertLessEqual(len(small), 250)
+
+    def test_budget_report_sums_metas(self):
+        metas = []
+        for size in (10, 900, 1000):
+            _text, meta = tb.compact_tool_result("t", "q" * size, budget_chars=300)
+            metas.append(meta)
+        report = tb.budget_report(metas)
+        self.assertEqual(report["calls"], 3)
+        self.assertEqual(report["truncated_calls"], 2)
+        self.assertEqual(report["original_chars"], 1910)
+        self.assertEqual(report["omitted_chars"], sum(m["omitted_chars"] for m in metas))
+        self.assertEqual(report["chars_saved"], report["original_chars"] - report["sent_chars"])
+
+
+class ExpandStoreTests(unittest.TestCase):
+    def test_store_expand_path_reassembles_full_text(self):
+        original = "START-" + "".join(chr(65 + (i % 26)) for i in range(2500)) + "-END"
+        store = tb.ToolResultStore()
+        text, meta = tb.compact_tool_result("big", original, budget_chars=400, args={"x": 1}, store=store)
+        self.assertTrue(meta["truncated"])
+        self.assertEqual(meta["expand"]["kind"], "store")
+        self.assertIn("expand_tool_result(call_id=", meta["marker"])
+        self.assertIn(meta["call_id"], meta["marker"])
+        self.assertEqual(store.count(), 1)
+        info = store.info(meta["call_id"])
+        self.assertEqual(info["tool"], "big")
+        self.assertEqual(info["original_chars"], len(original))
+
+        chunks = []
+        offset = 0
+        for _ in range(20):
+            page = tb.expand_from_store(store, meta["call_id"], offset=offset, limit=600)
+            self.assertNotIn("error", page)
+            chunks.append(page["text"])
+            if not page["has_more"]:
+                self.assertIsNone(page["next_offset"])
+                break
+            offset = page["next_offset"]
+        self.assertEqual("".join(chunks), original)
+        self.assertNotIn(original, text)  # model only saw the budgeted head+tail+marker
+
+    def test_expand_errors_and_clamping(self):
+        store = tb.ToolResultStore()
+        self.assertEqual(tb.expand_from_store(store, "missing")["error"], "unknown_call_id")
+        store.put("id1", "tool", "abcdefghij", args={})
+        page = tb.expand_from_store(store, "id1", offset=-5, limit=4)
+        self.assertEqual(page["text"], "abcd")
+        self.assertEqual(page["offset"], 0)
+        self.assertTrue(page["has_more"])
+        self.assertEqual(page["next_offset"], 4)
+        page2 = tb.expand_from_store(store, "id1", offset=8, limit=100000)
+        self.assertEqual(page2["limit"], tb.MAX_EXPAND_LIMIT)
+        self.assertEqual(page2["text"], "ij")
+        self.assertFalse(page2["has_more"])
+        self.assertEqual(tb.expand_from_store(store, "id1", offset="x", limit=4)["error"], "invalid_offset_or_limit")
+
+    def test_expand_tool_json_wrapper_uses_default_store(self):
+        tb.reset_default_store()
+        try:
+            fn = getattr(tb.expand_tool_result, "func", tb.expand_tool_result)
+            text, meta = tb.compact_tool_result("big", "A" * 1200, budget_chars=300,
+                                                store=tb.default_store())
+            raw = fn(meta["call_id"], offset=0, limit=100)
+            payload = json.loads(raw)
+            self.assertEqual(payload["call_id"], meta["call_id"])
+            self.assertEqual(payload["returned_chars"], 100)
+            self.assertTrue(payload["has_more"])
+            self.assertEqual(payload["text"], "A" * 100)
+            missing = json.loads(fn("nope"))
+            self.assertEqual(missing["error"], "unknown_call_id")
+        finally:
+            tb.reset_default_store()
+
+
+class WrapperTests(unittest.TestCase):
+    def test_wrap_tool_with_budget_returns_same_text_and_meta(self):
+        calls = []
+
+        def my_tool(team: str, limit: int = 5) -> str:
+            """My tool doc."""
+            calls.append((team, limit))
+            return "R" * 1400
+
+        metas = []
+        store = tb.ToolResultStore()
+        wrapped = tb.wrap_tool_with_budget(
+            my_tool, budget_chars=400, store=store, on_meta=metas.append)
+        self.assertEqual(wrapped.__name__, "my_tool")
+        self.assertEqual(wrapped.__doc__, "My tool doc.")
+        self.assertEqual(wrapped.description, "My tool doc.")
+        out = wrapped("Patriots", limit=3)
+        self.assertEqual(calls, [("Patriots", 3)])
+        self.assertEqual(len(metas), 1)
+        self.assertTrue(metas[0]["truncated"])
+        self.assertIn(tb.TRUNCATION_MARKER_PREFIX, out)
+        self.assertEqual(store.count(), 1)
+        # same call as compact_tool_result with the bound args (writer and evidence see one text)
+        direct, direct_meta = tb.compact_tool_result(
+            "my_tool", "R" * 1400, args={"team": "Patriots", "limit": 3},
+            budget_chars=400, store=tb.ToolResultStore())
+        self.assertEqual(out, direct)
+        self.assertEqual(metas[0]["call_id"], direct_meta["call_id"])
+
+    def test_wrap_preserves_langchain_tool_attributes(self):
+        from langchain_core.tools import tool
+
+        @tool
+        def sample_tool(x: int) -> str:
+            """Sample doc."""
+            return "S" * 700
+
+        wrapped = tb.wrap_tool_with_budget(sample_tool, budget_chars=300)
+        self.assertEqual(wrapped.name, "sample_tool")
+        self.assertEqual(wrapped.description, "Sample doc.")
+        self.assertIn(tb.TRUNCATION_MARKER_PREFIX, wrapped(1))
+
+
+if __name__ == "__main__":
+    unittest.main()

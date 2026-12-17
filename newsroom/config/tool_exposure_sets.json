@@ -1,0 +1,85 @@
+{
+  "version": "v1",
+  "default_mode": "full",
+  "max_tools_default": 12,
+  "fallback_policy": "full_on_over_budget",
+  "core_tools": [
+    "search_league_memory",
+    "get_team_articles",
+    "get_player_articles"
+  ],
+  "search_mechanism": {
+    "enabled": true,
+    "tool": "search_research_tools",
+    "max_results": 8
+  },
+  "type_fallbacks": {
+    "MACRO_SLATE_RECAP": [
+      "get_weekly_slate",
+      "get_season_standings",
+      "get_advanced_game_analytics",
+      "get_game_box_score",
+      "get_team_efficiency_profile",
+      "get_opponent_adjusted_credit"
+    ],
+    "PLAYOFF_PREDICTOR": [
+      "get_season_standings",
+      "get_opponent_adjusted_credit",
+      "get_team_efficiency_profile",
+      "get_team_context",
+      "get_advanced_team_analytics"
+    ],
+    "PRE_SEASON_ROSTER_TIERS": [
+      "get_team_context",
+      "get_advanced_team_analytics",
+      "get_team_roster_depth_chart",
+      "get_top_rated_players",
+      "get_team_cap_sheet"
+    ],
+    "POSITIONAL_PLAYER_TIERS": [
+      "get_top_rated_players",
+      "get_player_season_stats",
+      "get_advanced_team_analytics",
+      "get_player_context",
+      "get_defense_special_teams_leaders"
+    ],
+    "POSITIONAL_TOP_10_HIERARCHY": [
+      "get_top_rated_players",
+      "get_player_context",
+      "get_player_season_stats",
+      "get_award_race",
+      "get_player_scheme_splits"
+    ],
+    "NATIONAL_OPINION_COLUMN": [
+      "get_all_team_popularities",
+      "get_team_context",
+      "get_season_standings",
+      "get_top_popular_players",
+      "get_weekly_slate"
+    ],
+    "MARKET_GRAVITY_LEGACY_AUDIT": [
+      "get_team_history",
+      "get_advanced_team_analytics",
+      "get_all_team_popularities",
+      "get_team_context",
+      "get_record_book"
+    ],
+    "SUPER_BOWL_ROUNDTABLE_CONSENSUS": [
+      "get_weekly_slate",
+      "get_advanced_game_analytics",
+      "get_top_popular_players",
+      "get_season_standings",
+      "get_team_context"
+    ]
+  },
+  "type_overrides": {
+    "MACRO_SLATE_RECAP": {"add": ["get_game_recap_bundle"]},
+    "SINGLE_GAME_SCHEMATIC_AUTOPSY": {"add": ["get_game_recap_bundle"]},
+    "PLAYOFF_AUTOPSY": {"add": ["get_game_recap_bundle"]},
+    "LOCAL_POSTGAME_REPORT_CARD": {"add": ["get_team_week_bundle"]},
+    "LOCAL_MATCHUP_PRIMER": {"add": ["get_team_week_bundle"]},
+    "LOCAL_SEASON_PROGRESS_REPORT": {"add": ["get_team_week_bundle"]},
+    "LOCAL_PLAYER_SPOTLIGHT": {"add": ["get_team_week_bundle"]}
+  },
+  "type_budgets": {}
+}

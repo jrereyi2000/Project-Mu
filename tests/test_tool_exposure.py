@@ -1,0 +1,307 @@
+"""Offline tests for C3 selective tool exposure / per-article-type budgets (Spike 5, M-5736)."""
+import dataclasses
+import json
+import os
+import unittest
+
+from newsroom.tool_loop import research_bundles as rb
+from newsroom.tool_loop import tool_exposure as te
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _article_types():
+    with open(os.path.join(ROOT, "newsroom", "config", "article_types.json"), "r", encoding="utf-8") as fh:
+        return json.load(fh)["article_types"]
+
+
+def _catalog():
+    from newsroom import db_tools, fantasy_tools
+
+    base = [obj for _name, obj in sorted(vars(db_tools).items())
+            if hasattr(obj, "name") and hasattr(obj, "description") and hasattr(obj, "func")]
+    fantasy = list(fantasy_tools.FANTASY_TOOLS)
+    bundles = rb.bundle_tools()
+    return base, fantasy, bundles
+
+
+class FakeTool:
+    def __init__(self, name, description=""):
+        self.name = name
+        self.description = description or f"Fake tool {name}."
+
+    def __call__(self, *args, **kwargs):
+        return "{}"
+
+
+def _minimal_config(**overrides):
+    cfg = {
+        "version": "v1",
+        "default_mode": "full",
+        "max_tools_default": 10,
+        "fallback_policy": "full_on_over_budget",
+        "core_tools": ["core_tool"],
+        "search_mechanism": {"enabled": False, "tool": te.TOOL_SEARCH_TOOL_NAME, "max_results": 8},
+        "type_fallbacks": {},
+        "type_overrides": {},
+        "type_budgets": {},
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+class ConfigAndFullModeTests(unittest.TestCase):
+    def test_shipped_config_is_valid_and_full_is_default(self):
+        cfg = te.load_exposure_config()
+        self.assertEqual(cfg["default_mode"], "full")
+        base, fantasy, bundles = _catalog()
+        all_tools = base + fantasy + bundles
+        known = [te.tool_name(t) for t in all_tools]
+        errors = te.validate_exposure_config(cfg, known, article_type_ids=_article_types().keys())
+        self.assertEqual(errors, [])
+
+    def test_full_mode_returns_every_tool_in_original_order(self):
+        base, fantasy, _bundles = _catalog()
+        pool = base + fantasy
+        info = {"id": "TRADE_GRADES", **_article_types()["TRADE_GRADES"]}
+        plan = te.select_tools(pool, info, mode="full")
+        self.assertEqual(plan.mode, "full")
+        self.assertEqual(plan.tool_names, [te.tool_name(t) for t in pool])
+        self.assertEqual(plan.omitted_count, 0)
+        self.assertIsNone(plan.fallback_reason)
+        # default mode from config is full as well
+        plan_default = te.select_tools(pool, info)
+        self.assertEqual(plan_default.mode, "full")
+        self.assertEqual(plan_default.tool_names, plan.tool_names)
+        with self.assertRaises(ValueError):
+            te.select_tools(pool, info, mode="bogus")
+
+
+class SelectiveExposureTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = te.load_exposure_config()
+        self.article_types = _article_types()
+        self.base, self.fantasy, self.bundles = _catalog()
+        self.pool = self.base + self.bundles
+
+    def test_trade_grades_selective_is_deterministic_covered_and_budgeted(self):
+        info = {"id": "TRADE_GRADES", **self.article_types["TRADE_GRADES"]}
+        plan = te.select_tools(self.pool, info, config=self.cfg, mode="selective")
+        self.assertEqual(plan.mode, "selective")
+        self.assertIsNone(plan.fallback_reason)
+        self.assertLessEqual(len(plan.tool_names), plan.budget)
+        self.assertGreater(plan.omitted_count, 0)
+        for name in ("get_league_transactions", "get_player_contract", "get_team_cap_sheet",
+                     "get_player_season_stats", "get_team_context", "get_season_standings"):
+            self.assertIn(name, plan.required_names)
+            self.assertIn(name, plan.tool_names)
+        core = [n for n in self.cfg["core_tools"] if n in plan.tool_names]
+        self.assertEqual(plan.tool_names[:len(core)], core)
+        self.assertEqual(plan.tool_names[-1], te.TOOL_SEARCH_TOOL_NAME)
+        required_segment = plan.tool_names[len(core):-1]
+        self.assertEqual(required_segment, sorted(required_segment))
+        again = te.select_tools(self.pool, info, config=self.cfg, mode="selective")
+        self.assertEqual(plan.tool_names, again.tool_names)
+        self.assertEqual(plan.to_dict(), again.to_dict())
+
+    def test_every_article_type_exposes_all_required_tools_or_falls_back_full(self):
+        fallback_types = []
+        selective_plans = 0
+        all_names = [te.tool_name(t) for t in self.pool]
+        for tid, info in self.article_types.items():
+            pool = list(self.pool)
+            if tid.upper().startswith("FANTASY_"):
+                pool += self.fantasy
+            plan = te.select_tools(pool, {"id": tid, **info}, config=self.cfg, mode="selective")
+            if plan.fallback_reason:
+                fallback_types.append(tid)
+                self.assertEqual(plan.mode, "full")
+                self.assertEqual(plan.tool_names, [te.tool_name(t) for t in pool])
+            else:
+                selective_plans += 1
+                self.assertEqual(plan.mode, "selective")
+                for name in plan.required_names:
+                    self.assertIn(name, plan.tool_names, tid)
+                self.assertLessEqual(len(plan.tool_names), plan.budget, tid)
+                self.assertIsNone(plan.fallback_reason, tid)
+                # required tools are not duplicated in tool_names
+                self.assertEqual(len(plan.tool_names), len(set(plan.tool_names)), tid)
+        self.assertIn("FRANCHISE_STATE_OF_THE_UNION", fallback_types)
+        self.assertGreaterEqual(selective_plans, len(self.article_types) - len(fallback_types))
+
+    def test_fallback_metric_types_get_curated_tools(self):
+        info = {"id": "MACRO_SLATE_RECAP", **self.article_types["MACRO_SLATE_RECAP"]}
+        plan = te.select_tools(self.pool, info, config=self.cfg, mode="selective")
+        self.assertEqual(plan.mode, "selective")
+        for name in ("get_weekly_slate", "get_season_standings", "get_game_recap_bundle"):
+            self.assertIn(name, plan.required_names)
+            self.assertIn(name, plan.tool_names)
+        self.assertIn(te.TOOL_SEARCH_TOOL_NAME, plan.tool_names)
+
+    def test_fantasy_type_pool_gets_fantasy_tools_only_when_available(self):
+        info = {"id": "FANTASY_START_SIT", **self.article_types["FANTASY_START_SIT"]}
+        plan_with = te.select_tools(self.pool + self.fantasy, info, config=self.cfg, mode="selective")
+        self.assertEqual(plan_with.mode, "selective")
+        self.assertIn("get_fantasy_rankings", plan_with.tool_names)
+        self.assertNotIn("get_team_context", plan_with.tool_names)
+        # Without fantasy tools in the pool the required fantasy tools are unsupported -> explicit full fallback
+        plan_without = te.select_tools(self.pool, info, config=self.cfg, mode="selective")
+        self.assertEqual(plan_without.mode, "full")
+        self.assertIn("required_tool_unavailable", plan_without.fallback_reason)
+        self.assertTrue(plan_without.unsupported_required)
+
+    def test_no_article_type_info_falls_back_full(self):
+        plan = te.select_tools(self.pool, None, config=self.cfg, mode="selective")
+        self.assertEqual(plan.mode, "full")
+        self.assertEqual(plan.fallback_reason, "no_article_type_info")
+        bare = te.select_tools(self.pool, "UNKNOWN_TYPE", config=self.cfg, mode="selective")
+        self.assertEqual(bare.mode, "full")
+        self.assertEqual(bare.fallback_reason, "article_type_definition_missing")
+
+
+class CustomConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.tools = [FakeTool("core_tool"), FakeTool("get_req_tool"),
+                      FakeTool("get_extra_tool"), FakeTool("hidden_tool")]
+        self.info = {"id": "CUSTOM", "directive": "Always call get_req_tool for this article."}
+
+    def test_overrides_add_and_remove(self):
+        cfg = _minimal_config(type_overrides={"CUSTOM": {"add": ["get_extra_tool"], "remove": []}})
+        plan = te.select_tools(self.tools, self.info, config=cfg, mode="selective")
+        self.assertEqual(plan.mode, "selective")
+        self.assertEqual(plan.tool_names, ["core_tool", "get_extra_tool", "get_req_tool"])
+        self.assertIsNone(plan.fallback_reason)
+        removed = _minimal_config(type_overrides={"CUSTOM": {"add": [], "remove": ["get_req_tool"]}})
+        plan2 = te.select_tools(self.tools, self.info, config=removed, mode="selective")
+        self.assertEqual(plan2.tool_names, ["core_tool"])
+
+    def test_missing_required_tool_falls_back_full_explicitly(self):
+        cfg = _minimal_config()
+        plan = te.select_tools([FakeTool("core_tool")], self.info, config=cfg, mode="selective")
+        self.assertEqual(plan.mode, "full")
+        self.assertEqual(plan.tool_names, ["core_tool"])
+        self.assertEqual(plan.unsupported_required, ["get_req_tool"])
+        self.assertIn("required_tool_unavailable", plan.fallback_reason)
+
+    def test_budget_exceeded_falls_back_full_never_drops_required(self):
+        cfg = _minimal_config(max_tools_default=1)
+        plan = te.select_tools(self.tools, self.info, config=cfg, mode="selective")
+        self.assertEqual(plan.mode, "full")
+        self.assertEqual(plan.tool_names, [t.name for t in self.tools])
+        self.assertEqual(plan.fallback_reason, "required_2_exceeds_budget_1")
+        self.assertEqual(plan.omitted_count, 0)
+        # type_budgets overrides max_tools_default
+        cfg2 = _minimal_config(max_tools_default=10, type_budgets={"CUSTOM": 1})
+        plan2 = te.select_tools(self.tools, self.info, config=cfg2, mode="selective")
+        self.assertEqual(plan2.mode, "full")
+        self.assertEqual(plan2.fallback_reason, "required_2_exceeds_budget_1")
+        cfg3 = _minimal_config(max_tools_default=1, type_budgets={"CUSTOM": 3})
+        plan3 = te.select_tools(self.tools, self.info, config=cfg3, mode="selective")
+        self.assertEqual(plan3.mode, "selective")
+        self.assertEqual(plan3.tool_names, ["core_tool", "get_req_tool"])
+
+    def test_search_mechanism_enabled_added_last_and_extra_tools(self):
+        cfg = _minimal_config(search_mechanism={"enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME, "max_results": 8})
+        plan = te.select_tools(self.tools, self.info, config=cfg, mode="selective",
+                               extra_tools=["hidden_tool"])
+        self.assertEqual(plan.tool_names[-1], te.TOOL_SEARCH_TOOL_NAME)
+        self.assertIn("hidden_tool", plan.tool_names)
+        self.assertEqual(plan.search_tool_name, te.TOOL_SEARCH_TOOL_NAME)
+
+    def test_unavailable_configured_search_tool_falls_back_full(self):
+        cfg = _minimal_config(search_mechanism={"enabled": True, "tool": "missing_search_tool", "max_results": 8})
+        plan = te.select_tools(self.tools, self.info, config=cfg, mode="selective")
+        self.assertEqual(plan.mode, "full")
+        self.assertIn("search_tool_unavailable", plan.fallback_reason)
+
+    def test_validate_config_catches_bad_names_and_budgets(self):
+        base, fantasy, bundles = _catalog()
+        known = [te.tool_name(t) for t in base + fantasy + bundles]
+        bad = _minimal_config(core_tools=["no_such_tool"], max_tools_default=0,
+                              type_fallbacks={"TRADE_GRADES": ["nope"]},
+                              type_overrides={"TRADE_GRADES": {"add": ["nope2"]}},
+                              type_budgets={"TRADE_GRADES": -1})
+        errors = te.validate_exposure_config(bad, known, article_type_ids=_article_types().keys())
+        joined = " | ".join(errors)
+        self.assertIn("no_such_tool", joined)
+        self.assertIn("max_tools_default", joined)
+        self.assertIn("nope", joined)
+        self.assertIn("type_budgets", joined)
+
+
+class DiscoveryAndSearchTests(unittest.TestCase):
+    def setUp(self):
+        self.base, self.fantasy, self.bundles = _catalog()
+        self.pool = self.base + self.bundles
+        self.cfg = te.load_exposure_config()
+        self.info = {"id": "TRADE_GRADES", **_article_types()["TRADE_GRADES"]}
+        te.reset_tool_catalog()
+
+    def tearDown(self):
+        te.reset_tool_catalog()
+
+    def test_grant_discovered_tools_within_and_over_budget(self):
+        plan = te.select_tools(self.pool, self.info, config=self.cfg, mode="selective")
+        hidden = [te.tool_name(t) for t in self.pool if te.tool_name(t) not in plan.tool_names]
+        self.assertGreaterEqual(len(hidden), 2)
+        room = (plan.budget or len(plan.tool_names)) - len(plan.tool_names)
+        self.assertGreaterEqual(room, 1)
+        granted = te.grant_discovered_tools(plan, [hidden[0], "unknown_tool"], self.pool)
+        self.assertEqual(granted.mode, "selective")
+        self.assertIn(hidden[0], granted.tool_names)
+        self.assertEqual(len(granted.tool_names), len(plan.tool_names) + 1)
+        self.assertNotIn("unknown_tool", granted.tool_names)
+        # no-op when already present / full plan
+        self.assertEqual(te.grant_discovered_tools(granted, [hidden[0]], self.pool).tool_names,
+                         granted.tool_names)
+        full = te.select_tools(self.pool, self.info, config=self.cfg, mode="full")
+        self.assertIs(te.grant_discovered_tools(full, [hidden[0]], self.pool), full)
+        # over budget -> full fallback explicit
+        if room >= 2:
+            over = te.grant_discovered_tools(plan, hidden[:2], self.pool)
+        else:
+            over = granted and te.grant_discovered_tools(granted, hidden[1:2], self.pool)
+        self.assertEqual(over.mode, "full")
+        self.assertIn("discovery_exceeds_budget", over.fallback_reason)
+        self.assertEqual(over.tool_names, [te.tool_name(t) for t in self.pool])
+
+    def test_resolve_selected_tools_injects_search_mechanism(self):
+        plan = te.select_tools(self.pool, self.info, config=self.cfg, mode="selective")
+        resolved = te.resolve_selected_tools(plan, self.pool)
+        names = [te.tool_name(t) for t in resolved]
+        self.assertEqual(names, plan.tool_names)
+        self.assertEqual(names[-1], te.TOOL_SEARCH_TOOL_NAME)
+        with self.assertRaises(KeyError):
+            te.resolve_selected_tools(dataclasses.replace(plan, tool_names=["not_real"]), self.pool)
+
+    def test_search_catalog_finds_tools_and_is_bounded(self):
+        all_tools = self.base + self.fantasy + self.bundles
+        te.register_tool_catalog(all_tools)
+        payload = json.loads(te.search_tool_result("game box score", limit=3))
+        self.assertEqual(payload["tool"], te.TOOL_SEARCH_TOOL_NAME)
+        self.assertEqual(payload["matches"][0]["name"], "get_game_box_score")
+        self.assertLessEqual(len(payload["matches"]), 3)
+        self.assertEqual(payload["total_available"], len(all_tools))
+        self.assertIn("hint", payload)
+        empty = json.loads(te.search_tool_result("", limit=5))
+        self.assertEqual(len(empty["matches"]), 5)
+        names = [m["name"] for m in empty["matches"]]
+        self.assertEqual(names, sorted(names))
+        none = json.loads(te.search_tool_result("zzzz_not_a_tool_qqqq", limit=5))
+        self.assertEqual(none["matches"], [])
+        # limit clamped to configured max_results (8)
+        capped = json.loads(te.search_tool_result("get", limit=50))
+        self.assertLessEqual(len(capped["matches"]), 8)
+        # @tool wrapper uses the registered catalog
+        wrapped = json.loads(te.search_research_tools.func("team injury report", 2))
+        self.assertTrue(wrapped["matches"])
+        self.assertTrue(any("injury" in m["name"] or "injury" in m["description"].lower()
+                            for m in wrapped["matches"]))
+
+    def test_search_without_registered_catalog_is_explicit_error(self):
+        payload = json.loads(te.search_tool_result("anything"))
+        self.assertEqual(payload["error"], "no_tool_catalog_registered")
+
+
+if __name__ == "__main__":
+    unittest.main()
