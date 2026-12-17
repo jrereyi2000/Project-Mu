@@ -3,6 +3,7 @@
 **Date:** 2026-12-17
 **Session:** `t13-cpu-content-scope` (`deepseek-v4.1-flash`), HANDOFF M-5604 from `orchestrator-19` for JR's question: with the new capabilities since the last analysis, how much content makes sense to generate for CPU teams, including the 2026–2033 all-CPU run?
 **Status:** research and recommendation only. **No content-generation code, config, schema, save or database state was changed.** Read-only analysis of docs, code, the git-ignored coordination plane and read-only PostgreSQL (`madden_mu2026`, `madden_2036`, `madden_test`). No PC/Madden/save/canonical-DB writes, no paid API, no live LLM calls.
+**Addendum (2026-12-17, M-5636):** opinion-first follow-up — measured persona/account take coverage, separate cheap opinion/take generation vs article-derived takes, article-quality risks and blind-read test plan, cost/volume options and JR decisions — is in [`CPU_OPINION_FIRST_ADDENDUM.md`](CPU_OPINION_FIRST_ADDENDUM.md).
 **Coordinate with:** `audit-cost-tradeoffs` (Codex, M-5603) — its report path `data/audit_reports/audit-cost-tradeoffs/REPORT.md` did not exist at the time of this review. This document covers the CPU-team content volume/editorial tradeoff only and links the wider cost-saving inventory there and in `docs/reference/TRADEOFF_REGISTER.md` (T-01, T-02, T-13, T-17, T-19, T-43, T-44).
 
 ---
