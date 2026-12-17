@@ -64,3 +64,19 @@ December follow-ups `bc89f89f`, `70f0d505`, `935c9377`, `2eb73524`) are already 
 No code/schema gap remains for the buildable T-36 items. D1–D4 remain data-source questions (JR option A records
 them `not scorable in P5`; T-35 is separately sourcing proxies). Any real-NFL comparator band remains a JR/data
 decision, not a silent pass.
+
+## 4. Verification (2026-12-17)
+
+- Targeted P5/agent-loop/migration suite: 308 passed, 9 deselected (13 warnings), including
+  `tests/test_p5_gaps_closure.py`, `tests/test_owner_tree_shadow_persistence.py`,
+  `tests/test_feature_readers_{core,office,owners}.py`, `tests/test_feature_compare.py`,
+  `tests/test_p5_11_shadow_observability.py`, `tests/test_p5_shadow_migration.py`,
+  `tests/test_watch_save_shadow_summaries.py`, `tests/test_season_loop_features.py`,
+  `tests/test_agent_loops_{base,coach,player}.py`, `tests/test_migrate.py`, `tests/test_init_db_schema.py`.
+- Broader offline suite over P5/feature/owner/coach/agent-loop/watch-save/season-loop/migrate/franchise/training
+  modules: **1,255 passed, 10 skipped, 35 deselected** (16.63 s).
+- Scratch PostgreSQL `mu_scratch_p5_gaps_closure_test`: `db/init_db.sql` loaded cleanly and showed all six
+  `staff_moves` columns; `2027_03_10_staff_moves_tree_provenance.sql` re-applied idempotently (`EXIT:0`); database
+  dropped. No live/canonical DB was written.
+- Commits (main): `10cb094a` (docs/register/spec), `67014342` (migration/schema/code/tests/plan); trailer
+  `Model: deepseek-v4.1-flash` on both.
