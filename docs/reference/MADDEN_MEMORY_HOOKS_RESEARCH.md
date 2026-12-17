@@ -167,6 +167,52 @@ The repository's own feasibility study (2026-11-13) already compared sources and
 4. **Playback** through an external mixer with Madden's commentary turned down; drop stale lines if a newer play arrives; never talk over the next snap.
 5. **Gate first:** the existing `SPEED: SLOW` CPU-vs-CPU latency test [R2][R3]. If it passes, commentary needs no memory reading at all. If it fails, a read-only RAM spike (§8) is the next option, not a commitment.
 
+### 5.4 What an `INGAME-RESUMEDATA` play record actually contains — measured from code (desk, 2026-12-17)
+
+**Measured from code, not executed on the PC.** This desk session (`resume-record-fields`, D1 item 2, M-5708) read `pipeline/ingame_resume.py` and decoded the 13 local snapshots in `verify_output/save_snapshots/*_INGAME-RESUMEDATA` (2026-10-30 01:31–01:41, build `Madden-27-RL4-9244223`, 12 `Ultimate Career` + 1 `Exhibition`; `verify_output/` is git-ignored, so there are **no committed sample records** — the only committed sample is the synthetic fixture in `tests/test_ingame_resume.py:58-73`). Counts below are across the 159 `PLRS` record instances in those snapshots (up to 24 plays in the last snapshot; 2 early snapshots have no `PLRS`/`EVTS`/`DRIV` at all).
+
+**Record shape.** A `PLRS` record is a flat struct keyed by 4-char Blaze tags (`pipeline/ingame_resume.py:103-120`); every value in the 159 instances is an integer except `TIME` (float) — no strings and no nested structs. The decoder maps only 12 tags (`PLRS` loop `pipeline/ingame_resume.py:217-227`, `PLAY_FIELDS` `pipeline/ingame_resume.py:169-174`; `PLNM` is read as `play` at `pipeline/ingame_resume.py:219`), drops `255`/`NO_ID` as "not involved" (`pipeline/ingame_resume.py:170,222`), and resolves player IDs to names via `HOME`/`AWAY` `ROST.PINF` (`pipeline/ingame_resume.py:189-196,224`).
+
+**Decoded today (12 tags):**
+
+| tag | decoder key | present in 159 records | code |
+|---|---|---|---|
+| `PLNM` | `play` (sequence number, not a call) | 148 | `pipeline/ingame_resume.py:219` |
+| `QRTR` | `quarter` | 159 | `pipeline/ingame_resume.py:171` |
+| `CSEC` | `clock` (seconds → `m:ss`) | 159 | `pipeline/ingame_resume.py:171,225-226` |
+| `DOWN` | `down` | 138 | `pipeline/ingame_resume.py:171` |
+| `YDFS` | `to_go` | 159 | `pipeline/ingame_resume.py:171` |
+| `LOSY` | `line` | 159 | `pipeline/ingame_resume.py:171` |
+| `YARD` | `yards` | 111 | `pipeline/ingame_resume.py:171` |
+| `PSKI` | `passer_or_kicker` | 159 | `pipeline/ingame_resume.py:172,224` |
+| `RNID` | `runner` | 159 | `pipeline/ingame_resume.py:172,224` |
+| `RCID` | `receiver` | 159 | `pipeline/ingame_resume.py:172,224` |
+| `PTSC` | `points` | 15 | `pipeline/ingame_resume.py:173` |
+| `DRNM` | `drive` | 104 | `pipeline/ingame_resume.py:173` |
+
+Game state is decoded separately from `PROG` (`pipeline/ingame_resume.py:198-215`): quarter `QRTR`, clock `GMCL`, down `DOWN`, and `to_go` computed as `abs(FDLN - BLSY)` (`pipeline/ingame_resume.py:201-204`); score/timeouts/challenges from `TGPI`/`TJFH` `PTSC`/`TIME`/`CHAL` (`pipeline/ingame_resume.py:207-215`); plus `DRIV`, `EVTS` and `HSTT`/`ASTT` `PLST` player lines (`pipeline/ingame_resume.py:229-244`).
+
+**Present in `PLRS` but ignored by `summarize()` (29 tags, all numeric, not in `PLAY_FIELDS`):** `CMTP` (64), `CPSX` (68), `CPSY` (82), `DFID` (144), `DFTM` (96), `DPID` (156), `DRPT` (21), `DSID` (138), `EPSX` (119), `EPSY` (159), `FFPL` (159; always `NO_ID` 1048575), `GSCD` (35), `GSCO` (34), `KIEV` (21), `KKTP` (35), `NEDP` (55), `OFID` (140), `OFTM` (63), `OPID` (159), `OSID` (159), `PLTP` (108), `RZST` (12), `SCRM` (27), `SCTM` (153), `SCTP` (159; always 255), `TIME` (159; float, equals `CSEC` in all 159 instances), `TKID` (159; always `NO_ID`), `WSSK` (9), `WSTO` (18). The repo does not label these tags; semantics are unverified. `--tree` exposes them raw (`pipeline/ingame_resume.py:279-280`).
+
+**Confirm/deny for the fields asked about:**
+
+| asked field | verdict | evidence |
+|---|---|---|
+| play name / call | **Absent** | `PLNM` is a play sequence number (`pipeline/ingame_resume.py:219`), all `PLRS` values are numeric, no string or call tag exists. `PLTP` exists (108/159) but is numeric and ignored. |
+| formation | **No readable formation; unlabelled numeric ID tags only** | `OFID`/`DFID`/`OSID`/`DSID` are present numeric IDs (140/144/159/138; value 255 common) and ignored, `pipeline/ingame_resume.py:170-174,220-224`; not labelled in the repo. |
+| personnel package | **Absent** | no personnel/package tag in the 41 `PLRS` tags; roster `PINF` has players only (`pipeline/ingame_resume.py:191-193`). |
+| defensive call / coverage | **Absent as a call or coverage; unlabelled numeric IDs only** | no coverage/call tag; `DFID`/`DSID`/`DPID` are ignored numeric IDs (`pipeline/ingame_resume.py:170-174,220-224`). |
+| down | **Present, decoded** | `PLRS.DOWN` (138/159) `pipeline/ingame_resume.py:171`; state `PROG.DOWN` `pipeline/ingame_resume.py:203`. |
+| distance | **Present, decoded** | `PLRS.YDFS` (159/159) `pipeline/ingame_resume.py:171`; state `to_go` from `BLSY`/`FDLN` `pipeline/ingame_resume.py:204`. |
+| score | **Present at game level, decoded; not a per-play team score** | `PROG.TGPI`/`TJFH.PTSC` `pipeline/ingame_resume.py:207-215`; per-play `PTSC` is `points` `pipeline/ingame_resume.py:173`; `GSCD`/`GSCO` ignored. |
+| clock | **Present, decoded** | `PLRS.CSEC` `pipeline/ingame_resume.py:171,225-226`; state `PROG.GMCL` `pipeline/ingame_resume.py:202`; `TIME` is an ignored duplicate (`159/159` equal to `CSEC`). |
+| quarter | **Present, decoded** | `PLRS.QRTR` `pipeline/ingame_resume.py:171`; state `PROG.QRTR` `pipeline/ingame_resume.py:201`. |
+| yards gained | **Present, decoded** | `PLRS.YARD` `pipeline/ingame_resume.py:171` (111/159; negative values occur). |
+| turnover flags | **Absent in `PLRS`; event code only** | `EVTS.EVTP` maps only 1 interception and 2 sack (`pipeline/ingame_resume.py:175,231`); other values in the snapshots (7, 8, 9, 11, 15, 21) pass through raw. |
+| phase / segment / broadcast / network ID | **Absent** (see flag below) | no such tag among 369 unique tags in the snapshots; `read_header` returns only `written`, `build`, `mode` (`pipeline/ingame_resume.py:127-137`). |
+
+**Flag for `resume-intro-probe`: there is no phase, segment, broadcast or network identifier field in `INGAME-RESUMEDATA`.** The only header discriminator is `mode` (`0x42–0x82`, read at `pipeline/ingame_resume.py:132`; in the 13 snapshots `Ultimate Career` ×12 and `Exhibition` ×1), with `written` (`0x16`) and `build` (`0x22`) the only other header fields (`pipeline/ingame_resume.py:130-137`); bytes `0x0–0x142` contain no other strings. `PRES` carries presentation strings (e.g. `No Show`, `Not In Booth`, `Pass`) and `SCOR` carries scoring-summary strings, but neither is a game-phase/segment/broadcast/network identifier and neither is decoded by `summarize()`. The resume record therefore cannot itself say whether it was written during the intro, pregame or live play; the earliest 2 snapshots have no `PLRS`/`EVTS`/`DRIV` maps while the later 11 do, and `ADIO`/`FDGS` are empty in all 13.
+
 ---
 
 ## 6. Anti-cheat, ToS and ban risk
