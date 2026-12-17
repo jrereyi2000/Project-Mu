@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 from pathlib import Path
 
 from tools.mod_update_watch import compat
@@ -157,9 +158,9 @@ def plan_swap(
     new_cfg, changes, warnings = replace_in_packs(cfg, replacements, packs_filter=packs)
     packs_touched = sorted({c["pack"] for c in changes})
     lookup = {name: _file_record(name, mods_dir) for name in replacements.values()}
-    missing_new = []
-    if mods_dir:
-        missing_new = sorted(name for name, rec in lookup.items() if not rec.get("present"))
+    missing_new = sorted(name for name, rec in lookup.items() if not rec.get("present"))
+    if not mods_dir and missing_new:
+        warnings.append("mods_dir not given; replacement file location/presence unknown until apply re-checks it")
     before = config_fingerprints(cfg, mods_dir)
     after = config_fingerprints(new_cfg, mods_dir)
     stamp = _stamp(now)
@@ -212,16 +213,95 @@ def plan_swap(
     }
 
 
+def _verify_replacements(plan, allow_missing_new):
+    """Re-resolve and verify every replacement file referenced by the plan before any write."""
+    changes = plan.get("changes") or []
+    needed = sorted({str(c.get("new")) for c in changes if c.get("new")})
+    if not needed:
+        needed = sorted({str(v) for v in (plan.get("replacements") or {}).values()})
+    mods_dir = plan.get("mods_dir")
+    files = plan.get("files") or {}
+    for name in needed:
+        planned = files.get(name) or {}
+        if not mods_dir:
+            if not allow_missing_new:
+                raise SwapError(
+                    f"cannot verify replacement file {name}: swap plan has no mods_dir; "
+                    "re-plan with mods_dir or pass allow_missing_new explicitly")
+            continue
+        path = _resolve_mod(name, mods_dir)
+        if path is None or not planned.get("present"):
+            if not allow_missing_new:
+                raise SwapError(f"replacement file missing: {name} under {mods_dir}")
+            continue
+        try:
+            raw = Path(path).read_bytes()
+        except OSError as exc:
+            if not allow_missing_new:
+                raise SwapError(f"cannot read replacement file {name}: {exc}") from exc
+            continue
+        actual_sha = sha256_bytes(raw)
+        if planned.get("sha256") and (
+                actual_sha != planned.get("sha256")
+                or (planned.get("size") is not None and len(raw) != planned.get("size"))):
+            raise SwapError(
+                f"replacement file changed since the swap plan: {name} ({path}); re-plan")
+        if not planned.get("sha256"):
+            raise SwapError(f"swap plan has no verified fingerprint for replacement file {name}; re-plan")
+
+
+def _safe_pack_segment(pack):
+    if not isinstance(pack, str) or not pack or pack in (".", ".."):
+        return False
+    if "/" in pack or "\\" in pack or ":" in pack:
+        return False
+    if os.path.isabs(pack):
+        return False
+    if os.sep in pack or (os.altsep and os.altsep in pack):
+        return False
+    if os.path.basename(pack) != pack or Path(pack).name != pack:
+        return False
+    return True
+
+
+def _validate_clear_targets(packs, moddata_dir):
+    """Resolve direct child targets for ModData clearing, refusing aliases/links before writes."""
+    if not moddata_dir:
+        raise SwapError("clear_moddata requires moddata_dir")
+    root_raw = Path(moddata_dir)
+    root = root_raw.resolve()
+    targets = []
+    for pack in packs or []:
+        if not _safe_pack_segment(pack):
+            raise SwapError(f"refusing to clear ModData with unsafe pack name: {pack!r}")
+        target = root_raw / pack
+        try:
+            st = os.lstat(target)
+        except FileNotFoundError:
+            st = None
+        except OSError as exc:
+            raise SwapError(f"cannot inspect ModData target {target}: {exc}") from exc
+        if st is not None and stat.S_ISLNK(st.st_mode):
+            raise SwapError(f"refusing to clear symlink ModData target: {target}")
+        resolved = target.resolve(strict=False)
+        if resolved == root or resolved.parent != root:
+            raise SwapError(f"refusing to clear ModData outside {root}: {target}")
+        if st is not None and not stat.S_ISDIR(st.st_mode):
+            raise SwapError(f"refusing to clear non-directory ModData target: {target}")
+        targets.append((pack, target, resolved))
+    return targets
+
+
 def apply_swap(
     plan,
     *,
-    dry_run=False,
+    dry_run=True,
     allow_missing_new=False,
     clear_moddata=False,
     moddata_dir=None,
     rollback_record_path=None,
 ):
-    """Apply a swap plan. Dry-run by default; refuses a stale plan or missing new files."""
+    """Apply a swap plan. Dry-run by default; refuses a stale plan, missing/changed new files or unsafe targets."""
     if dry_run:
         out = copy.deepcopy({k: v for k, v in plan.items() if k != "new_config"})
         out.update({"applied": False, "dry_run": True, "would_write": True})
@@ -237,20 +317,10 @@ def apply_swap(
         raise SwapError(f"cannot read {cfg_path}: {exc}") from exc
     if sha256_bytes(current) != plan.get("config_sha256_before"):
         raise SwapError("manager_config changed since the swap plan was generated; re-plan")
+    _verify_replacements(plan, allow_missing_new)
     clear_targets = []
     if clear_moddata:
-        if not moddata_dir:
-            raise SwapError("clear_moddata requires moddata_dir")
-        root = Path(moddata_dir).resolve()
-        for pack in plan.get("packs_touched") or []:
-            target = (root / pack).resolve()
-            try:
-                inside = os.path.commonpath([str(root), str(target)]) == str(root)
-            except ValueError:
-                inside = False
-            if not inside or target == root:
-                raise SwapError(f"refusing to clear ModData outside {root}: {target}")
-            clear_targets.append((pack, target))
+        clear_targets = _validate_clear_targets(plan.get("packs_touched") or [], moddata_dir)
     backup_path = Path(plan["backup_path"])
     backup_path.parent.mkdir(parents=True, exist_ok=True)
     backup_path.write_bytes(current)
@@ -261,15 +331,19 @@ def apply_swap(
     after_sha = sha256_bytes(cfg_path.read_bytes())
     cleared = []
     try:
-        for _pack, target in clear_targets:
-            if target.exists():
+        for _pack, target, resolved in clear_targets:
+            if target.exists() or target.is_symlink():
+                if target.is_symlink():
+                    raise SwapError(f"ModData target became a symlink before clear: {target}")
                 shutil.rmtree(target)
-                cleared.append(str(target))
-    except OSError as exc:
+                cleared.append(str(resolved))
+    except (OSError, SwapError) as exc:
         restore = cfg_path.with_name(cfg_path.name + ".restore.tmp")
         restore.write_bytes(current)
         os.replace(restore, cfg_path)
-        raise SwapError(f"ModData clearing failed ({exc}); manager_config restored from backup")
+        if isinstance(exc, SwapError):
+            raise SwapError(f"{exc}; manager_config restored from backup") from exc
+        raise SwapError(f"ModData clearing failed ({exc}); manager_config restored from backup") from exc
     record = {
         "kind": "mod_update_watch.rollback",
         "created_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -303,7 +377,7 @@ def apply_swap(
     }
 
 
-def rollback_swap(record, *, dry_run=False):
+def rollback_swap(record, *, dry_run=True):
     """Restore the backed-up manager_config.json bytes from a rollback record."""
     if not isinstance(record, dict):
         raise SwapError("rollback record must be a dict")

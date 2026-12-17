@@ -11,6 +11,7 @@ import os
 import sqlite3
 import struct
 import time
+from unittest.mock import patch
 
 from pathlib import Path
 
@@ -148,7 +149,8 @@ def make_mods_dir(root: Path, *, legacy_version=BUILD_OLD, collector_guid=COLLEC
 def make_builds_dir(root: Path):
     folder = root / "franchise_only_b3491796"
     (folder / "work").mkdir(parents=True, exist_ok=True)
-    (folder / "work" / "corenode_franchise_only.ast").write_bytes(b"AST")
+    (folder / "work" / "corenode_franchise_only.ast").write_bytes(b"EDITED-AST")
+    (folder / "work" / "corenode_vanilla.ast").write_bytes(b"VANILLA-AST")
     recipe = {
         "slug": "franchise_only_b3491796",
         "title": "Mu Franchise Only",
@@ -723,3 +725,411 @@ def test_cli_init_tick_and_accept_baseline_offline(tmp_path, capsys):
     assert rc == 0
     assert json.loads(capsys.readouterr().out)["baseline"]["game_build"] == BUILD_NEW
     assert st.load_state(state2)["baseline"]["game_build"] == BUILD_NEW
+
+
+# ------------------------------------------------------------------- M-5417/M-5470 regressions
+def _confirmed_signals(meta, new_info):
+    base = sig.collect_local_signals(
+        game_dir=meta["game_dir"], ea_log_dir=meta["ea_log_dir"], manager_dir=meta["manager_dir"],
+        editor_dir=meta["editor_dir"], config_path=meta["config_path"])
+    return sig.merge_signals(base, new_info)
+
+
+def test_tick_live_probe_gated_by_all_busy_sources_and_timeout_reason(tmp_path, capsys):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    doc = st.load_state(state_path)
+    signals = _confirmed_signals(meta, new_info)
+    free = {"available": True, "leases": []}
+    foreign = {"available": True, "leases": [{
+        "resource_key": "Madden PC", "holder_label": "other-session", "lease_kind": "general",
+        "purpose": "work", "expires_at": "2099-01-01T00:00:00Z"}]}
+    # missing coord DB is fail-closed: no live probe, no send, deferred
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        calls = []
+        res = tick.run_tick(signals=signals, state=doc, config_path=meta["config_path"],
+                            mods_dir=mods, builds_dir=builds, coord_db=tmp_path / "absent.db",
+                            probe_harness=True, post=True, dry_run=False,
+                            notify_runner=lambda m: calls.append(m) or {"sent": True})
+        assert res["status"] == "DEFERRED_PC_BUSY" and res["deferred"] is True
+        assert probe.call_count == 0 and calls == [] and res["notification_sent"] is False
+        assert any("fail closed" in r for r in res["defer_reasons"])
+    # live foreign lease and process each defer before probing, zero sends
+    for kwargs in ({"coord_snapshot": foreign},
+                   {"coord_snapshot": free, "processes": ["Madden27.exe"]}):
+        with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+            calls = []
+            res = tick.run_tick(signals=signals, state=doc, config_path=meta["config_path"],
+                                mods_dir=mods, builds_dir=builds, probe_harness=True,
+                                post=True, dry_run=False,
+                                notify_runner=lambda m: calls.append(m) or {"sent": True}, **kwargs)
+            assert res["status"] == "DEFERRED_PC_BUSY" and probe.call_count == 0
+            assert calls == [] and res["notification"] is None
+    # free explicit opt-in probes once
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        res = tick.run_tick(signals=sig.collect_local_signals(**meta), state=doc,
+                            config_path=meta["config_path"], mods_dir=mods, builds_dir=builds,
+                            coord_snapshot=free, probe_harness=True)
+        assert res["status"] == "UPDATE_CONFIRMED_READY" and probe.call_count == 1
+    # default never probes, and a busy hint posts nothing
+    hint_meta_signals = sig.collect_local_signals(**meta)
+    Path(hint_meta_signals["exe"]["path"]).write_bytes(b"MZ" + b"\x00" * 200)
+    hint_signals = sig.collect_local_signals(**meta)
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        calls = []
+        res = tick.run_tick(signals=hint_signals, state=doc, config_path=meta["config_path"],
+                            mods_dir=mods, builds_dir=builds, coord_snapshot=foreign,
+                            probe_harness=True, post=True, dry_run=False,
+                            notify_runner=lambda m: calls.append(m) or {"sent": True})
+        assert res["status"] == "DEFERRED_PC_BUSY" and probe.call_count == 0 and calls == []
+        res_default = tick.run_tick(signals=hint_signals, state=doc,
+                                    config_path=meta["config_path"], mods_dir=mods,
+                                    builds_dir=builds, coord_snapshot=free)
+        assert res_default["status"] == "HINT_UNCONFIRMED" and probe.call_count == 0
+    # check-pc uses the same fail-closed configured-source check
+    rc = cli.main(["check-pc", "--coord-db", str(tmp_path / "absent.db"), "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["busy"] is True and out["coord_available"] is False
+    assert any("fail closed" in r for r in out["reasons"])
+    # probe timeout keeps its reason as cache processing, never authority
+    with patch("tools.mod_builder.harness.run",
+               side_effect=Exception("MmcHarness info timed out after 600s")):
+        res_timeout = tick.run_tick(signals=sig.collect_local_signals(**meta), state=doc,
+                                    config_path=meta["config_path"], mods_dir=mods,
+                                    builds_dir=builds, coord_snapshot=free, probe_harness=True)
+        cls = res_timeout["classification"]
+        assert cls["authoritative"] is False
+        assert "cache processing" in " ".join(cls["reasons"])
+        assert "timed out" in " ".join(cls["reasons"])
+
+
+def test_swap_apply_and_rollback_default_dry_run(tmp_path):
+    meta, mods = _swap_fixture(tmp_path)
+    cfg = Path(meta["config_path"])
+    original = cfg.read_bytes()
+    plan = swap.plan_swap(cfg, {"Mu_FranchiseOnlyB3491796.fbmod": "Mu_FranchiseOnlyB3500000.fbmod"},
+                          mods_dir=mods, now="20261217-120001", backup_dir=tmp_path / "backups")
+    before_files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
+    applied_default = swap.apply_swap(plan)
+    assert applied_default["applied"] is False and applied_default["dry_run"] is True
+    assert cfg.read_bytes() == original
+    assert sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")) == before_files
+    assert not (tmp_path / "backups").exists()
+    rec_path = tmp_path / "rollback.json"
+    applied = swap.apply_swap(plan, dry_run=False, rollback_record_path=rec_path)
+    assert applied["applied"] is True and cfg.read_bytes() != original
+    rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    dry = swap.rollback_swap(rec)
+    assert dry["restored"] is False and dry["dry_run"] is True and cfg.read_bytes() != original
+    restored = swap.rollback_swap(rec, dry_run=False)
+    assert restored["restored"] is True and cfg.read_bytes() == original
+
+
+def test_swap_apply_verifies_replacements_before_any_write(tmp_path):
+    meta, mods = _swap_fixture(tmp_path)
+    cfg = Path(meta["config_path"])
+    original = cfg.read_bytes()
+    repl = {"Mu_FranchiseOnlyB3491796.fbmod": "Mu_FranchiseOnlyB3500000.fbmod"}
+    new_file = mods / "Mu_FranchiseOnlyB3500000.fbmod"
+    # plan without mods_dir: location unknown, apply refuses without backup/write
+    plan_no_dir = swap.plan_swap(cfg, repl)
+    assert plan_no_dir["missing_new_files"] == ["Mu_FranchiseOnlyB3500000.fbmod"]
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan_no_dir, dry_run=False)
+    assert cfg.read_bytes() == original and not Path(plan_no_dir["backup_path"]).exists()
+    # deleted after plan
+    plan = swap.plan_swap(cfg, repl, mods_dir=mods, now="20261217-120002",
+                          backup_dir=tmp_path / "b2")
+    saved = new_file.read_bytes()
+    new_file.unlink()
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan, dry_run=False)
+    assert cfg.read_bytes() == original and not (tmp_path / "b2").exists()
+    # changed bytes after plan
+    new_file.write_bytes(saved)
+    plan2 = swap.plan_swap(cfg, repl, mods_dir=mods, now="20261217-120003",
+                           backup_dir=tmp_path / "b3")
+    new_file.write_bytes(saved + b"changed")
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan2, dry_run=False)
+    assert cfg.read_bytes() == original and not (tmp_path / "b3").exists()
+    # same bytes still applies explicitly
+    new_file.write_bytes(saved)
+    ok = swap.apply_swap(plan2, dry_run=False)
+    assert ok["applied"] is True and Path(ok["backup_path"]).read_bytes() == original
+
+
+def test_swap_clear_moddata_rejects_unsafe_targets_and_restores_on_rmtree_failure(tmp_path, monkeypatch):
+    meta, mods = _swap_fixture(tmp_path)
+    cfg = Path(meta["config_path"])
+    original = cfg.read_bytes()
+    repl = {"Mu_FranchiseOnlyB3491796.fbmod": "Mu_FranchiseOnlyB3500000.fbmod"}
+    root = tmp_path / "ModData"
+    root.mkdir()
+    (root / "B").mkdir()
+    (root / "B" / "keep").write_bytes(b"sentinel")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_bytes(b"outside")
+    # direct pack symlink to sibling inside root and outside link; reject before any write
+    (root / "Mu Base").symlink_to(root / "B", target_is_directory=True)
+    plan = swap.plan_swap(cfg, repl, mods_dir=mods, clear_moddata=True, moddata_dir=root)
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan, dry_run=False, clear_moddata=True, moddata_dir=root)
+    assert cfg.read_bytes() == original and (root / "B" / "keep").read_bytes() == b"sentinel"
+    (root / "Mu Base").unlink()
+    (root / "Mu Base").symlink_to(outside, target_is_directory=True)
+    plan = swap.plan_swap(cfg, repl, mods_dir=mods, clear_moddata=True, moddata_dir=root)
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan, dry_run=False, clear_moddata=True, moddata_dir=root)
+    assert cfg.read_bytes() == original and (outside / "keep").exists()
+    (root / "Mu Base").unlink()
+    # unsafe pack aliases/absolute/nested separators in config are rejected before writes
+    for bad_name in ("../B", "/abs", "Mu Base/Sub"):
+        bad_cfg = tmp_path / f"bad_{abs(hash(bad_name))}.json"
+        bad_cfg.write_text(json.dumps({"Games": {"Madden27": {"Packs": {
+            bad_name: "Mu_FranchiseOnlyB3491796.fbmod:True"}}}}), encoding="utf-8")
+        bad_before = bad_cfg.read_bytes()
+        bad_plan = swap.plan_swap(bad_cfg, repl, mods_dir=mods, clear_moddata=True,
+                                  moddata_dir=root)
+        with pytest.raises(swap.SwapError):
+            swap.apply_swap(bad_plan, dry_run=False, clear_moddata=True, moddata_dir=root)
+        assert bad_cfg.read_bytes() == bad_before and not Path(bad_plan["backup_path"]).exists()
+    assert (root / "B" / "keep").exists() and (outside / "keep").exists()
+    # mixed batch: valid first target and invalid final target -> first target survives too
+    mixed = tmp_path / "mixed.json"
+    mixed.write_text(json.dumps({"Games": {"Madden27": {"Packs": {
+        "A": "Mu_FranchiseOnlyB3491796.fbmod:True",
+        "Z": "Mu_FranchiseOnlyB3491796.fbmod:True"}}}}), encoding="utf-8")
+    mixed_before = mixed.read_bytes()
+    (root / "A").mkdir()
+    (root / "A" / "keep").write_bytes(b"A-sentinel")
+    (root / "Z").symlink_to(root / "B", target_is_directory=True)
+    plan_mixed = swap.plan_swap(mixed, repl, mods_dir=mods, clear_moddata=True, moddata_dir=root)
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan_mixed, dry_run=False, clear_moddata=True, moddata_dir=root)
+    assert mixed.read_bytes() == mixed_before and (root / "A" / "keep").exists()
+    assert (root / "B" / "keep").exists() and not Path(plan_mixed["backup_path"]).exists()
+    # successful direct child clear
+    (root / "Z").unlink()
+    (root / "Z").mkdir()
+    (root / "Z" / "x").write_bytes(b"Z")
+    (root / "Other").mkdir()
+    (root / "Other" / "keep").write_bytes(b"other")
+    res = swap.apply_swap(plan_mixed, dry_run=False, clear_moddata=True, moddata_dir=root)
+    assert set(res["moddata_cleared"]) == {str((root / "A").resolve()), str((root / "Z").resolve())}
+    assert not (root / "A").exists() and not (root / "Z").exists()
+    assert (root / "Other" / "keep").exists()
+    # rmtree failure restores config
+    cfg2 = Path(meta["config_path"])
+    cfg2.write_bytes(original)
+    (root / "Mu Base").mkdir()
+    plan_fail = swap.plan_swap(cfg2, repl, mods_dir=mods, clear_moddata=True, moddata_dir=root)
+    def boom(_target):
+        raise OSError("simulated rmtree failure")
+    monkeypatch.setattr(swap.shutil, "rmtree", boom)
+    with pytest.raises(swap.SwapError):
+        swap.apply_swap(plan_fail, dry_run=False, clear_moddata=True, moddata_dir=root)
+    assert cfg2.read_bytes() == original
+
+
+def test_target_audit_find_format_truncated_missing_kinds_and_sqlite_chunk(tmp_path):
+    meta, mods = _swap_fixture(tmp_path)
+    cfg = Path(meta["config_path"])
+    # actual find output: records with name/kind; absent target flagged only with complete listing
+    find_doc = {"ok": True, "pattern": "*", "count": 1, "truncated": False,
+                "matches": [{"name": "a", "kind": "ebx", "type": "T"}]}
+    listing_path = tmp_path / "find.json"
+    listing_path.write_text(json.dumps(find_doc), encoding="utf-8")
+    mod_ebx = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("a", "gone"))
+    rec = compat.audit_mod_bytes(mod_ebx, mod_name="a.fbmod", new_build=BUILD_NEW,
+                                 listing=compat.load_asset_listing(listing_path))
+    assert rec["verdict"] == "BROKEN" and rec["missing"] == {"ebx": ["gone"]}
+    assert rec["target_presence"] == "CHECKED" and rec["listing_coverage"]["ebx"] == "complete"
+    # truncated find result never claims missing
+    listing_path.write_text(json.dumps(dict(find_doc, truncated=True)), encoding="utf-8")
+    rec_trunc = compat.audit_mod_bytes(mod_ebx, mod_name="a.fbmod", new_build=BUILD_NEW,
+                                       listing=compat.load_asset_listing(listing_path))
+    assert rec_trunc["missing"] == {} and rec_trunc["verdict"] == "OK"
+    assert rec_trunc["target_presence"] == "UNCHECKED"
+    # JSON mapping lacking a kind leaves that kind unavailable, not checked/broken
+    guid = "aaaaaaaa-1111-2222-3333-444444444444"
+    raw_chunk = build_fbmod([b"x"], [record(3, 0, guid) + chunk_fields(0, 0, 0)], game_version=BUILD_NEW)
+    partial = compat.audit_mod_bytes(raw_chunk, mod_name="chunk.fbmod", new_build=BUILD_NEW,
+                                     listing={"ebx": ["a"]})
+    assert partial["target_presence"] == "UNCHECKED" and partial["missing"] == {}
+    assert partial["verdict"] == "OK" and partial["listing_coverage"]["chunk"] == "absent"
+    # production-shaped SQLite index never emits chunks -> ordinary chunk mod not BROKEN
+    db = tmp_path / "production_index.sqlite"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE assets (name TEXT NOT NULL, kind TEXT NOT NULL, type TEXT, "
+                 "PRIMARY KEY (name, kind)) WITHOUT ROWID")
+    conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute("INSERT INTO meta VALUES ('schema', '2')")
+    conn.execute("INSERT INTO assets VALUES ('a', 'ebx', 'T')")
+    conn.execute("INSERT INTO assets VALUES ('r', 'res', 'Texture')")
+    conn.commit()
+    conn.close()
+    sq = compat.audit_mod_bytes(raw_chunk, mod_name="chunk.fbmod", new_build=BUILD_NEW,
+                                listing=compat.load_asset_listing(db))
+    assert sq["missing"] == {} and sq["verdict"] == "OK"
+    assert sq["target_presence"] == "UNCHECKED"
+    assert sq["listing_coverage"]["ebx"] == "complete" and sq["listing_coverage"]["chunk"] == "absent"
+    # explicit complete empty chunk list is real evidence and flags the missing chunk
+    explicit_empty = compat.audit_mod_bytes(
+        raw_chunk, mod_name="chunk.fbmod", new_build=BUILD_NEW,
+        listing={"ebx": ["a"], "res": [], "chunk": [], "legacy": []})
+    assert explicit_empty["missing"] == {"chunk": [guid]}
+    assert explicit_empty["verdict"] == "BROKEN"
+    assert explicit_empty["target_presence"] == "CHECKED"
+
+
+def test_tick_failed_audit_reports_incomplete_and_never_sends(tmp_path):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    doc = st.load_state(state_path)
+    signals = _confirmed_signals(meta, new_info)
+    cfg = Path(meta["config_path"])
+    cases = [
+        ("missing", lambda p: p.unlink() if p.exists() else None),
+        ("invalid-json", lambda p: p.write_text("{not json", encoding="utf-8")),
+        ("wrong-profile", lambda p: p.write_text(json.dumps(
+            {"Games": {"CollegeFB27": {"Packs": {"Default": "x.fbmod:True"}}}}), encoding="utf-8")),
+    ]
+    for name, mutate in cases:
+        if name != "missing":
+            write_config(cfg)
+        mutate(cfg)
+        raw_before = cfg.read_bytes() if cfg.exists() else None
+        calls, ntfy_calls = [], []
+        res = tick.run_tick(signals=signals, state=doc, config_path=str(cfg), mods_dir=mods,
+                            builds_dir=builds, coord_snapshot={"available": True, "leases": []},
+                            post=True, dry_run=False,
+                            notify_runner=lambda m: calls.append(m) or {"sent": True},
+                            ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True})
+        assert res["status"] == "UPDATE_CONFIRMED_AUDIT_FAILED", name
+        assert res["deferred"] is False
+        report = res["report"]
+        assert report["incomplete"] is True and report["assessment_error"]
+        assert report["audit"]["error"] and report["rebuild_plan"] is None and report["swap_plan"] is None
+        assert res["notification"] is None and res.get("ntfy") is None
+        assert res["notification_sent"] is False and calls == [] and ntfy_calls == []
+        assert "update confirmed" in res["action"].lower()
+        cur = cfg.read_bytes() if cfg.exists() else None
+        assert cur == raw_before
+        assert st.load_state(state_path)["baseline"]["game_build"] == BUILD_OLD
+
+
+def test_invalid_receipt_not_authority_and_cli_rejects(tmp_path, capsys):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    baseline = (st.load_state(state_path))["baseline"]
+    bad_build = sig.merge_signals({}, {"ebx_readable": True, "game_build": "bad"})
+    cls = sig.classify(bad_build, baseline)
+    assert cls["status"] != sig.STATUS_UNCHANGED and cls["authoritative"] is False
+    assert cls["game_build"] is None and "invalid" in " ".join(cls["reasons"]).lower()
+    timeout_cls = sig.classify(
+        sig.merge_signals({}, {"ok": False, "error": "MmcHarness info timed out after 600s"}),
+        baseline)
+    assert timeout_cls["authoritative"] is False
+    assert "cache processing" in " ".join(timeout_cls["reasons"]).lower()
+    # baseline_from_signals never promotes invalid/failed receipt build
+    assert sig.baseline_from_signals(bad_build)["game_build"] != "bad"
+    failed = tmp_path / "failed_info.json"
+    failed.write_text(json.dumps({"ok": False, "game_build": 4, "ebx_readable": False}),
+                      encoding="utf-8")
+    state_file = tmp_path / "state.json"
+    state_file.write_text(json.dumps({"schema": 1, "baseline": baseline, "history": []}),
+                          encoding="utf-8")
+    before_state = state_file.read_bytes()
+    for cmd in (
+        ["init", "--state", str(state_file), "--info-json", str(failed)],
+        ["accept-baseline", "--state", str(state_file), "--info-json", str(failed),
+         "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+         "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+         "--config", meta["config_path"]],
+        ["audit", "--config", meta["config_path"], "--info-json", str(failed)],
+        ["plan-rebuild", "--info-json", str(failed), "--builds-dir", str(builds),
+         "--config", meta["config_path"], "--mods-dir", str(mods)],
+    ):
+        rc = cli.main(cmd)
+        assert rc == 2, cmd
+        capsys.readouterr()
+        assert state_file.read_bytes() == before_state
+    # tick with invalid receipt reports invalid, keeps baseline and no ready state/report
+    res = tick.run_tick(signals=sig.collect_local_signals(**meta),
+                        state=st.load_state(state_path), config_path=meta["config_path"],
+                        mods_dir=mods, builds_dir=builds,
+                        coord_snapshot={"available": True, "leases": []},
+                        info_json=failed)
+    assert res["status"] == "INVALID_RECEIPT" and res["report"] is None
+    assert res["classification"]["authoritative"] is False
+    assert st.load_state(state_path)["baseline"]["game_build"] == BUILD_OLD
+    # explicit local-only mode still works
+    rc = cli.main(["accept-baseline", "--state", str(tmp_path / "local_state.json"),
+                   "--allow-local", "--game-dir", meta["game_dir"],
+                   "--ea-log-dir", meta["ea_log_dir"], "--manager-dir", meta["manager_dir"],
+                   "--editor-dir", meta["editor_dir"], "--config", meta["config_path"], "--json"])
+    assert rc == 0 and json.loads(capsys.readouterr().out)["baseline"]["source"] == "local_metadata"
+
+
+def test_vanilla_precheck_uses_prior_vanilla_export_multi_ops_and_blocks(tmp_path):
+    builds = make_builds_dir(tmp_path / "builds")
+    recipe = planner.scan_recipes(builds)[0]
+    plan = planner.plan_recipe_rebuild(recipe, 3495249, builds)
+    assert plan["blocked"] is None and plan["commands"]
+    pre = next(s for s in plan["steps"] if s["kind"] == "harness_precheck")
+    edited = Path(recipe["folder"]) / "work" / "corenode_franchise_only.ast"
+    vanilla = (Path(recipe["folder"]) / "work" / "corenode_vanilla.ast").resolve()
+    assert Path(pre["compare"][1]) == vanilla
+    assert Path(pre["compare"][1]) != edited.resolve()
+    assert vanilla.read_bytes() == b"VANILLA-AST" and edited.read_bytes() == b"EDITED-AST"
+    assert pre["vanilla_file"] == str(vanilla) and pre["edited_file"] == "work/corenode_franchise_only.ast"
+    # multiple ops each compare only their own prior vanilla export
+    multi = tmp_path / "multi"
+    (multi / "work").mkdir(parents=True)
+    (multi / "work" / "a_edit.ast").write_bytes(b"EDIT-A")
+    (multi / "work" / "a_vanilla.ast").write_bytes(b"VAN-A")
+    (multi / "work" / "b_edit.ast").write_bytes(b"EDIT-B")
+    (multi / "work" / "b_vanilla.ast").write_bytes(b"VAN-B")
+    recipe_multi = {
+        "slug": "multi_edit", "title": "Mu Multi", "author": "JR (Project Mu)",
+        "version": "1.0", "category": "User Interface", "description": "x", "route": "harness",
+        "ops": [
+            {"op": "legacy-replace", "path": "a/vanilla.ast", "file": "work/a_edit.ast"},
+            {"op": "legacy-replace", "path": "b/vanilla.ast", "file": "work/b_edit.ast"},
+        ],
+    }
+    (multi / "recipe.json").write_text(json.dumps(recipe_multi), encoding="utf-8")
+    recs = planner.scan_recipes(tmp_path)
+    rec_multi = next(r for r in recs if r["slug"] == "multi_edit")
+    plan_multi = planner.plan_recipe_rebuild(rec_multi, 3500000, tmp_path)
+    compares = [s["compare"][1] for s in plan_multi["steps"] if s["kind"] == "harness_precheck"]
+    assert len(compares) == 2
+    assert {Path(c).name for c in compares} == {"a_vanilla.ast", "b_vanilla.ast"}
+    assert all("_edit" not in Path(c).name for c in compares)
+    assert plan_multi["blocked"] is None
+    assert planner.plan_rebuilds_for_mods(["Mu_MultiEdit.fbmod"], tmp_path, 3500000
+                                          )["rebuilds"][0]["steps"]
+    # absent vanilla baseline blocks the plain rebuild
+    (multi / "work" / "a_vanilla.ast").unlink()
+    plan_absent = planner.plan_recipe_rebuild(rec_multi, 3500000, tmp_path)
+    assert plan_absent["blocked"] and "vanilla" in plan_absent["blocked"].lower()
+    assert plan_absent["commands"] == []
+    # baseline identical to edited bytes (changed/unmodified evidence gone) blocks
+    (multi / "work" / "a_vanilla.ast").write_bytes(b"EDIT-A")
+    plan_same = planner.plan_recipe_rebuild(rec_multi, 3500000, tmp_path)
+    assert plan_same["blocked"] and plan_same["commands"] == []
+    # explicit baseline evidence with mismatched sha blocks; edited file as baseline blocks
+    (multi / "work" / "a_vanilla.ast").write_bytes(b"VAN-A")
+    rec_changed = json.loads((multi / "recipe.json").read_text(encoding="utf-8"))
+    rec_changed["ops"][0]["vanilla_file"] = "work/a_vanilla.ast"
+    rec_changed["ops"][0]["vanilla_sha256"] = "00" * 32
+    (multi / "recipe.json").write_text(json.dumps(rec_changed), encoding="utf-8")
+    rec_multi2 = next(r for r in planner.scan_recipes(tmp_path) if r["slug"] == "multi_edit")
+    plan_changed = planner.plan_recipe_rebuild(rec_multi2, 3500000, tmp_path)
+    assert plan_changed["blocked"] and plan_changed["commands"] == []
+    rec_changed["ops"][0]["vanilla_file"] = "work/a_edit.ast"
+    rec_changed["ops"][0].pop("vanilla_sha256")
+    (multi / "recipe.json").write_text(json.dumps(rec_changed), encoding="utf-8")
+    rec_multi3 = next(r for r in planner.scan_recipes(tmp_path) if r["slug"] == "multi_edit")
+    plan_edited = planner.plan_recipe_rebuild(rec_multi3, 3500000, tmp_path)
+    assert plan_edited["blocked"] and plan_edited["commands"] == []

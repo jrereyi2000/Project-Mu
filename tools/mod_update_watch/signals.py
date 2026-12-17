@@ -28,6 +28,7 @@ STATUS_UPDATE_CONFIRMED = "UPDATE_CONFIRMED"
 STATUS_LAYOUT_CHANGED = "LAYOUT_FINGERPRINT_CHANGED"
 STATUS_CACHE_STALE = "CACHE_STALE"
 STATUS_WRITER_BLOCKED = "WRITER_BLOCKED"
+STATUS_INVALID_RECEIPT = "INVALID_RECEIPT"
 
 
 def sha256_file(path, limit=None):
@@ -200,19 +201,60 @@ def collect_local_signals(
     return signals
 
 
+def _valid_int_field(value):
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, str):
+        text = value.strip()
+        if text.startswith(("+", "-")):
+            text = text[1:]
+        return bool(text) and text.isdigit()
+    return False
+
+
+def harness_info_errors(info):
+    """Validation errors for an injected ``MmcHarness info`` receipt (empty when usable)."""
+    if not isinstance(info, dict):
+        return ["harness info is not a JSON object"]
+    errors = []
+    if info.get("ok") is False:
+        detail = info.get("error")
+        errors.append(f"harness reported ok=false: {detail}" if detail else "harness reported ok=false")
+    elif "ok" in info and info.get("ok") is not True:
+        errors.append(f"harness ok is not true: {info.get('ok')!r}")
+    if not _valid_int_field(info.get("game_build")):
+        errors.append(f"game_build missing or invalid: {info.get('game_build')!r}")
+    if info.get("cache_build") is not None and not _valid_int_field(info.get("cache_build")):
+        errors.append(f"cache_build invalid: {info.get('cache_build')!r}")
+    if "ebx_readable" in info and not isinstance(info.get("ebx_readable"), bool):
+        errors.append(f"ebx_readable invalid: {info.get('ebx_readable')!r}")
+    if info.get("fingerprint") is not None and not isinstance(info.get("fingerprint"), str):
+        errors.append(f"fingerprint invalid: {info.get('fingerprint')!r}")
+    return errors
+
+
 def normalize_harness_info(info):
     """Pick the fields the watcher relies on from an ``MmcHarness info`` JSON object."""
     if not isinstance(info, dict):
-        return None
+        msg = "harness info is not a JSON object"
+        return {"ok": False, "error": msg, "_errors": [msg]}
     out = dict(info)
+    errors = harness_info_errors(info)
     for key in ("game_build", "cache_build"):
+        value = out.get(key)
         try:
-            out[key] = int(out[key]) if out.get(key) is not None else None
+            out[key] = int(value) if value is not None and _valid_int_field(value) else None
         except (TypeError, ValueError):
             out[key] = None
     if isinstance(out.get("fingerprint"), str):
         out["fingerprint"] = out["fingerprint"].strip().lower() or None
     out["ebx_readable"] = out.get("ebx_readable")
+    if errors:
+        out["_errors"] = errors
+    else:
+        out.pop("_errors", None)
     return out
 
 
@@ -224,16 +266,28 @@ def merge_signals(signals, harness_info=None):
         try:
             harness_info = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            merged["harness_info_error"] = f"{path}: {exc}"
-            harness_info = None
+            msg = f"{path}: {exc}"
+            merged["harness_info_error"] = msg
+            merged["harness_info"] = {"ok": False, "error": msg, "_errors": [msg]}
+            return merged
     if harness_info is not None:
-        merged["harness_info"] = normalize_harness_info(harness_info)
+        norm = normalize_harness_info(harness_info)
+        merged["harness_info"] = norm
+        if (norm or {}).get("_errors"):
+            merged["harness_info_error"] = "; ".join(norm["_errors"])
     return merged
 
 
 def baseline_from_signals(signals, *, source=None, now=None):
     """Build a baseline state record from a signals snapshot (harness info wins over local hints)."""
-    harness = signals.get("harness_info") or {}
+    raw_harness = signals.get("harness_info")
+    harness = {}
+    if isinstance(raw_harness, dict):
+        raw_errors = raw_harness.get("_errors")
+        if raw_errors is None:
+            raw_errors = harness_info_errors(raw_harness)
+        if not raw_errors:
+            harness = raw_harness
     mmc = signals.get("mmc") or {}
     cache = mmc.get("manager_cache") or mmc.get("editor_cache") or {}
     game_build = harness.get("game_build")
@@ -356,8 +410,26 @@ def classify(signals, baseline):
     fingerprint = harness.get("fingerprint") if harness else None
     if harness:
         reasons = []
+        receipt_errors = harness.get("_errors")
+        if receipt_errors is None:
+            receipt_errors = harness_info_errors(harness)
+        if receipt_errors:
+            text = "; ".join(str(e) for e in receipt_errors)
+            low = text.lower()
+            if "timed out" in low or "timeout" in low or "cache processing" in low:
+                return {"status": STATUS_CACHE_STALE,
+                        "reasons": [f"harness info unavailable (cache processing): {text}"],
+                        "hints": hints, "authoritative": False, "game_build": None,
+                        "cache_build": None, "fingerprint": None, "installed_verdict": None,
+                        "receipt_errors": list(receipt_errors)}
+            return {"status": STATUS_INVALID_RECEIPT,
+                    "reasons": [f"invalid harness receipt: {text}"],
+                    "hints": hints, "authoritative": False, "game_build": None,
+                    "cache_build": None, "fingerprint": None, "installed_verdict": None,
+                    "receipt_errors": list(receipt_errors)}
         if harness.get("ok") is False:
-            return {"status": STATUS_UPDATE_HINT, "reasons": ["harness info reported ok=false"],
+            return {"status": STATUS_INVALID_RECEIPT,
+                    "reasons": [f"harness info failed: {harness.get('error') or 'ok=false'}"],
                     "hints": hints, "authoritative": False, "game_build": None, "cache_build": None,
                     "fingerprint": None, "installed_verdict": None}
         if harness.get("ebx_readable") is not True:

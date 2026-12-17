@@ -77,7 +77,25 @@ def _collect_for_cli(args, info_json=None, harness_info=None):
     return base
 
 
+def _load_harness_receipt(path):
+    """Read and validate --info-json; raises ValueError with explicit invalid-receipt detail."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read harness info receipt {path}: {exc}") from exc
+    errors = sig.harness_info_errors(raw)
+    if errors:
+        raise ValueError(f"invalid MmcHarness info receipt {path}: {'; '.join(errors)}")
+    return raw
+
+
 def cmd_init(args):
+    if args.info_json:
+        try:
+            _load_harness_receipt(args.info_json)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     signals = _collect_for_cli(args, info_json=args.info_json)
     baseline = sig.baseline_from_signals(signals)
     if baseline.get("game_build") is None:
@@ -98,8 +116,17 @@ def cmd_init(args):
 
 
 def cmd_accept_baseline(args):
+    if args.info_json:
+        try:
+            _load_harness_receipt(args.info_json)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     signals = _collect_for_cli(args, info_json=args.info_json)
     harness = signals.get("harness_info") or {}
+    if harness.get("_errors"):
+        print(f"error: invalid MmcHarness info receipt: {'; '.join(harness['_errors'])}", file=sys.stderr)
+        return 2
     if harness.get("game_build") is None and not args.allow_local:
         print("error: accept-baseline needs authoritative MmcHarness info (--info-json); "
               "use --allow-local for a local-only baseline", file=sys.stderr)
@@ -177,7 +204,11 @@ def cmd_audit(args):
     new_build = args.new_build
     harness_info = None
     if args.info_json:
-        raw_info = json.loads(Path(args.info_json).read_text(encoding="utf-8"))
+        try:
+            raw_info = _load_harness_receipt(args.info_json)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         harness_info = sig.normalize_harness_info(raw_info)
         if new_build is None and harness_info:
             new_build = harness_info.get("game_build")
@@ -210,9 +241,15 @@ def cmd_audit(args):
 
 def cmd_plan_rebuild(args):
     new_build = args.new_build
-    if new_build is None and args.info_json:
-        info = sig.normalize_harness_info(json.loads(Path(args.info_json).read_text(encoding="utf-8"))) or {}
-        new_build = info.get("game_build")
+    if args.info_json:
+        try:
+            raw_info = _load_harness_receipt(args.info_json)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        info = sig.normalize_harness_info(raw_info) or {}
+        if new_build is None:
+            new_build = info.get("game_build")
     if new_build is None:
         print("error: plan-rebuild needs --new-build or --info-json", file=sys.stderr)
         return 1
@@ -296,7 +333,8 @@ def cmd_rollback(args):
 
 def cmd_check_pc(args):
     snap = coord.read_coord_leases(args.coord_db) if args.coord_db else None
-    result = coord.check_pc_busy(coord_snapshot=snap, processes=args.process, self_label=args.label)
+    result = coord.check_pc_busy(coord_snapshot=snap, coord_db=args.coord_db,
+                                 processes=args.process, self_label=args.label)
     _dump(result, args.json, lambda r: (
         f"pc_busy: {r['busy']} ({'; '.join(r['reasons']) if r['reasons'] else 'free'})\n"
         f"leases checked: {r['leases_checked']} (coord_available={r['coord_available']})"))

@@ -10,6 +10,7 @@ automatic rebuild; they are listed for JR's call.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -56,7 +57,7 @@ def scan_recipes(builds_dir):
             "route": raw.get("route", "harness"),
             "ops": ops,
             "op_kinds": [o.get("op") for o in ops if isinstance(o, dict)],
-            "legacy_replace": [{"path": o.get("path"), "file": o.get("file")} for o in legacy_ops],
+            "legacy_replace": [dict(o) for o in legacy_ops],
             "mod_file_name": mod_file_name(slug),
             "fbmod_path": fbmod,
             "target_build_suffix": bool(BUILD_SUFFIX_RE.search(slug)),
@@ -97,6 +98,85 @@ def _new_version(version, new_build):
     return f"{version}-b{int(new_build)}"
 
 
+def _resolve_recipe_file(recipe, rel):
+    path = Path(rel)
+    if not path.is_absolute():
+        path = Path(recipe["folder"]) / path
+    return path
+
+
+def _sha256_path(path):
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _resolve_vanilla_baseline(recipe, op):
+    """Resolve the unmodified prior vanilla export for one legacy-replace op.
+
+    Explicit baseline evidence (op/recipe vanilla file or sha256) wins; otherwise a sibling
+    ``*_vanilla*`` export in the old recipe folder's work directory is used. The edited payload
+    (op.file) is never a baseline.
+    """
+    raw_recipe = recipe.get("recipe") or {}
+    baselines = (raw_recipe.get("vanilla_baselines") or raw_recipe.get("legacy_baselines")
+                 or recipe.get("vanilla_baselines") or {})
+    entry = baselines.get(op.get("path")) if isinstance(baselines, dict) else None
+    explicit = None
+    expected_sha = None
+    if isinstance(entry, dict):
+        explicit = entry.get("file") or entry.get("path") or entry.get("vanilla_file")
+        expected_sha = entry.get("sha256") or entry.get("vanilla_sha256")
+    elif isinstance(entry, str):
+        explicit = entry
+    explicit = (op.get("vanilla_file") or op.get("vanilla") or op.get("baseline_file")
+                or op.get("baseline_path") or explicit)
+    expected_sha = (op.get("vanilla_sha256") or op.get("baseline_sha256") or expected_sha)
+    work_rel = op.get("file")
+    edited_path = _resolve_recipe_file(recipe, work_rel) if work_rel else None
+    candidate = None
+    if explicit:
+        candidate = _resolve_recipe_file(recipe, explicit)
+    elif edited_path is not None:
+        parent = edited_path.parent
+        suffix = edited_path.suffix
+        stem = edited_path.stem
+        legacy_stem = Path(str(op.get("path") or "")).stem
+        base = stem.split("_")[0] if "_" in stem else stem
+        names = []
+        for prefix in (stem, base, legacy_stem):
+            if prefix:
+                names.append(f"{prefix}_vanilla{suffix}")
+        for name in names:
+            p = parent / name
+            if p.is_file():
+                candidate = p
+                break
+        if candidate is None and parent.is_dir():
+            globbed = sorted(p for p in parent.glob("*_vanilla*")
+                             if p.is_file() and (p.name.startswith(base) or
+                                                 (legacy_stem and p.name.startswith(legacy_stem))))
+            if len(globbed) == 1:
+                candidate = globbed[0]
+    if candidate is None:
+        return None, "vanilla baseline not found in the old recipe folder", None
+    candidate = candidate.resolve()
+    if not candidate.is_file():
+        return None, f"vanilla baseline missing: {candidate}", None
+    if edited_path is not None and candidate == edited_path.resolve():
+        return None, f"vanilla baseline resolves to the edited payload: {edited_path}", None
+    edited_sha = _sha256_path(edited_path) if edited_path is not None else None
+    vanilla_sha = _sha256_path(candidate)
+    if edited_sha and vanilla_sha and edited_sha == vanilla_sha:
+        return None, (f"vanilla baseline bytes equal the edited payload ({edited_path}); "
+                      "the prior unmodified vanilla export is required"), None
+    if expected_sha and str(expected_sha).strip().lower() != str(vanilla_sha).lower():
+        return None, (f"vanilla baseline changed (sha256 {vanilla_sha} != expected "
+                      f"{str(expected_sha).strip().lower()})"), None
+    return candidate, None, vanilla_sha
+
+
 def plan_recipe_rebuild(recipe, new_build, builds_dir=None):
     """The concrete plan for one recipe under a new build (no filesystem writes)."""
     new_build = int(new_build)
@@ -117,27 +197,48 @@ def plan_recipe_rebuild(recipe, new_build, builds_dir=None):
         pass
     steps = []
     legacy = recipe.get("legacy_replace") or []
+    baseline_errors = []
     if legacy:
         steps.append({
             "kind": "vanilla_precheck",
-            "detail": ("export the vanilla legacy file on the new build and cmp it against the recipe's "
-                       "work copy; if identical, the plain rebuild is safe. If it differs, stop and "
-                       "re-author the edit against the new vanilla file."),
+            "detail": ("export the vanilla legacy file on the new build and cmp it against the "
+                       "previous unmodified vanilla export (never the recipe's edited work file); "
+                       "if identical, the plain rebuild is safe. If it differs, stop and re-author "
+                       "the edit against the new vanilla file."),
         })
         for op in legacy:
             legacy_path = op.get("path")
             work_file = op.get("file")
+            vanilla_path, error, vanilla_sha = _resolve_vanilla_baseline(recipe, op)
+            if error:
+                baseline_errors.append(f"{legacy_path}: {error}")
+                steps.append({
+                    "kind": "vanilla_precheck_missing",
+                    "detail": error,
+                    "legacy_path": legacy_path,
+                    "edited_file": work_file,
+                    "compare": None,
+                    "blocked": True,
+                })
+                continue
             base = os.path.basename(str(work_file or legacy_path or "file"))
             out_path = str(new_dir / "work" / f"check_vanilla_{base}")
             steps.append({
                 "kind": "harness_precheck",
                 "command": ["MmcHarness", "export-legacy", legacy_path, out_path],
-                "compare": ["cmp", work_file, out_path],
+                "compare": ["cmp", str(vanilla_path), out_path],
                 "legacy_path": legacy_path,
+                "vanilla_file": str(vanilla_path),
+                "vanilla_sha256": vanilla_sha,
+                "edited_file": work_file,
+                "stop_on_mismatch": True,
+                "on_mismatch": "stop: vanilla file changed on the new build; re-author the edit",
             })
     build_commands = []
     if not already_target and (new_dir.exists() or new_fbmod.exists()):
         blocked = "new build folder or .fbmod already exists; inspect/reuse it instead of overwriting"
+    elif baseline_errors:
+        blocked = "vanilla precheck baseline unavailable/changed: " + "; ".join(baseline_errors)
     else:
         blocked = None
         build_commands.append(f"python3 -m tools.mod_builder build {new_slug} --route harness")

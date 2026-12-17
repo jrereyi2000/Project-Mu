@@ -194,14 +194,17 @@ def audit_mod_bytes(data, *, mod_name, new_build, listing=None, expected_collect
                            "rebuild under a new slug for build " + str(new_build)),
             })
     if listing is not None:
-        out["target_presence"] = "CHECKED"
+        view = _listing_view(listing)
         missing = {}
+        target_kinds = [k for k in ("ebx", "res", "chunk", "legacy") if targets[k]]
+        checked = []
+        coverage = {}
         for kind in ("ebx", "res", "chunk", "legacy"):
-            if not targets[kind]:
+            state, allowed = _listing_kind(view, kind)
+            coverage[kind] = state
+            if not targets[kind] or state != "complete":
                 continue
-            allowed = _listing_set(listing, kind)
-            if allowed is None:
-                continue
+            checked.append(kind)
             gone = sorted(n for n in targets[kind] if n not in allowed)
             if gone:
                 missing[kind] = gone
@@ -209,6 +212,16 @@ def audit_mod_bytes(data, *, mod_name, new_build, listing=None, expected_collect
                                "detail": f"{len(gone)} {kind} target(s) absent from build {new_build}",
                                "names": gone[:10]})
         out["missing"] = missing
+        out["listing_coverage"] = coverage
+        out["listing_truncated"] = bool(view.get("truncated"))
+        if not target_kinds:
+            out["target_presence"] = "CHECKED"
+        elif len(checked) == len(target_kinds):
+            out["target_presence"] = "CHECKED"
+        elif checked:
+            out["target_presence"] = "PARTIAL"
+        else:
+            out["target_presence"] = "UNCHECKED"
 
     codes = {i["code"] for i in issues}
     if codes & {"MISSING_TARGET", "LEGACY_COLLECTOR_STALE"}:
@@ -240,23 +253,122 @@ def audit_mod_file(path, *, mod_name=None, new_build, listing=None, expected_col
     return rec
 
 
-def _listing_set(listing, kind):
-    """Set of lowercase names for a kind, or None when the listing has no data for it."""
-    if not isinstance(listing, dict):
-        if isinstance(listing, (list, set, tuple)):
-            return {str(x).lower() for x in listing}
+def _empty_listing_view():
+    return {"kinds": {}, "coverage": {}, "truncated": False, "any_covers_legacy": False,
+            "pattern": None, "count": None}
+
+
+def _parse_find_doc(doc):
+    view = _empty_listing_view()
+    matches = doc.get("matches")
+    if not isinstance(matches, list):
         return None
-    keys = {str(k).lower(): v for k, v in listing.items()}
-    if kind in keys and keys[kind] is not None:
-        return {str(x).lower() for x in keys[kind]}
-    # `any` is a catch-all listing (find without --kind).
-    if "any" in keys and kind != "legacy":
-        return {str(x).lower() for x in keys["any"]}
-    return None
+    view["pattern"] = doc.get("pattern")
+    view["count"] = doc.get("count")
+    truncated = bool(doc.get("truncated"))
+    count = doc.get("count")
+    complete = (doc.get("ok") is not False) and not truncated and (
+        count is None or (isinstance(count, int) and count == len(matches)))
+    view["truncated"] = truncated or not complete
+    for item in matches:
+        if not isinstance(item, dict):
+            continue
+        name, kind = item.get("name"), str(item.get("kind") or "").lower()
+        if name is None or not kind:
+            continue
+        view["kinds"].setdefault(kind, set()).add(str(name).lower())
+    explicit_kind = str(doc.get("kind") or "").lower()
+    if explicit_kind and explicit_kind in LISTING_KINDS:
+        view["kinds"].setdefault(explicit_kind, set())
+    for kind in view["kinds"]:
+        view["coverage"][kind] = "complete" if complete else "incomplete"
+    return view
+
+
+def _view_from_mapping(mapping):
+    view = _empty_listing_view()
+    keys = {str(k).lower(): v for k, v in mapping.items() if not str(k).startswith("__")}
+    if isinstance(keys.get("matches"), list):
+        parsed = _parse_find_doc(keys)
+        if parsed is not None:
+            return parsed
+    coverage = mapping.get("__coverage__") if isinstance(mapping, dict) else None
+    if isinstance(coverage, dict):
+        for k, state in coverage.items():
+            if isinstance(state, str):
+                view["coverage"][str(k).lower()] = state
+    if isinstance(mapping, dict) and mapping.get("__any_covers_legacy__"):
+        view["any_covers_legacy"] = True
+    if mapping.get("__truncated__"):
+        view["truncated"] = True
+    for k, v in keys.items():
+        if isinstance(v, (list, set, tuple)):
+            view["kinds"][k] = {str(x).lower() for x in v}
+            view["coverage"].setdefault(k, "incomplete" if view["truncated"] else "complete")
+        elif v is None:
+            view["coverage"].setdefault(k, "absent")
+    if "assets" in keys and isinstance(keys["assets"], list):
+        parsed = _view_from_sequence(keys["assets"])
+        return parsed
+    if "listings" in keys and isinstance(keys["listings"], dict):
+        return _view_from_mapping(keys["listings"])
+    return view
+
+
+def _view_from_sequence(items):
+    view = _empty_listing_view()
+    if items and isinstance(items[0], dict):
+        for item in items:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            kind = str(item.get("kind") or "any").lower()
+            view["kinds"].setdefault(kind, set()).add(str(item["name"]).lower())
+        for kind in view["kinds"]:
+            view["coverage"][kind] = "complete"
+        return view
+    view["kinds"]["any"] = {str(x).lower() for x in items}
+    view["coverage"]["any"] = "complete"
+    view["any_covers_legacy"] = True
+    return view
+
+
+def _listing_view(listing):
+    """Normalize JSON/mapping/find listings into per-kind sets + explicit coverage states."""
+    if isinstance(listing, dict) and isinstance(listing.get("__view__"), dict):
+        return listing["__view__"]
+    if isinstance(listing, dict):
+        view = _view_from_mapping(listing)
+    elif isinstance(listing, (list, set, tuple)):
+        view = _view_from_sequence(listing)
+    else:
+        view = _empty_listing_view()
+    return view
+
+
+def _listing_kind(view, kind):
+    """(coverage_state, allowed_set) for one kind. States: complete, incomplete, absent."""
+    state = view.get("coverage", {}).get(kind, "absent")
+    if state == "complete" and kind in view.get("kinds", {}):
+        return "complete", view["kinds"][kind]
+    if state == "incomplete":
+        return "incomplete", None
+    any_state = view.get("coverage", {}).get("any")
+    if any_state == "complete" and "any" in view.get("kinds", {}):
+        if kind != "legacy" or view.get("any_covers_legacy"):
+            return "complete", view["kinds"]["any"]
+    if any_state == "incomplete" and (kind != "legacy" or view.get("any_covers_legacy")):
+        return "incomplete", None
+    return "absent", None
 
 
 def load_asset_listing(source):
-    """Load an asset listing from JSON (dict/list) or a read-only sqlite asset index."""
+    """Load an asset listing from JSON (dict/list/find output) or a read-only sqlite asset index.
+
+    Coverage is explicit per kind: a mapping key with a list (even empty) is a complete listing
+    for that kind; a find result covers only the kinds it actually returned and not at all when
+    truncated; a SQLite index covers the kinds its rows contain (asset_index never emits chunks,
+    so chunk targets stay unavailable instead of being marked missing from an empty list).
+    """
     if source is None:
         return None
     if isinstance(source, (dict, list, set, tuple)):
@@ -266,31 +378,24 @@ def load_asset_listing(source):
         uri = f"file:{p}?mode=ro"
         conn = sqlite3.connect(uri, uri=True)
         try:
-            listing = {k: [] for k in ("ebx", "res", "chunk", "legacy", "bundle")}
+            kinds = {}
             for name, kind in conn.execute("SELECT name, kind FROM assets"):
-                kind = str(kind or "any").lower()
-                listing.setdefault(kind, []).append(str(name).lower())
+                k = str(kind or "any").lower()
+                kinds.setdefault(k, []).append(str(name).lower())
+            if not kinds:
+                return {"__view__": _empty_listing_view()}
+            listing = {k: v for k, v in kinds.items()}
+            listing["__coverage__"] = {k: "complete" for k in kinds}
             return listing
         finally:
             conn.close()
     raw = json.loads(p.read_text(encoding="utf-8"))
     if isinstance(raw, list):
-        return {"any": [str(x).lower() for x in raw]}
+        return {"__view__": _view_from_sequence(raw)}
     if isinstance(raw, dict):
-        if "assets" in raw and isinstance(raw["assets"], list):
-            raw = raw["assets"]
-        elif "listings" in raw and isinstance(raw["listings"], dict):
-            raw = raw["listings"]
-        else:
-            out = {}
-            for k, v in raw.items():
-                if isinstance(v, (list, set, tuple)):
-                    out[str(k).lower()] = [str(x).lower() for x in v]
-            return out
-        out = {k: [] for k in ("ebx", "res", "chunk", "legacy", "bundle")}
-        for item in raw:
-            if isinstance(item, dict) and item.get("name"):
-                out.setdefault(str(item.get("kind") or "any").lower(), []).append(str(item["name"]).lower())
+        view = _listing_view(raw)
+        out = {k: sorted(v) for k, v in view["kinds"].items()}
+        out["__view__"] = view
         return out
     raise ValueError(f"unsupported asset listing {source}")
 

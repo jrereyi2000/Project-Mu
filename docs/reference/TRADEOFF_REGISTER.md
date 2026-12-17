@@ -86,7 +86,7 @@
 | T-50 | Engines | Coach progression out of scope; created coaches start modest level | Y | Revisit |
 | T-51 | UI | Container flat at 1440; focus accessibility limitation remains | Y | Revisit low |
 | T-52 | Canon | Fictional canon `INVENTED-DRAFT`; Whitfield donor deferred to pre-start | Y [JR-ratified] | Before canonical start |
-| T-53 | Mods | Madden update watcher: offline detection/audit/plans automated; live SDK/UAC/apply hooks JR-gated | Y | Wire live runner after 2026-12-17 recovery |
+| T-53 | Mods | Madden update watcher: offline detection/audit/plans automated (fail-closed PC gate, invalid receipts rejected, verified swaps, prior-vanilla precheck); live SDK/UAC/apply hooks JR-gated | Y | Wire live runner after 2026-12-17 recovery |
 
 ---
 
@@ -540,9 +540,9 @@
 #### T-53 · Madden update watcher: offline detection/audit/plans automated, live PC/SDK hooks JR-gated
 - **Date:** 2026-12-17
 - **Sources:** HANDOFF M-5392 (`mod-update-watcher`); `docs/in_progress/MOD_UPDATE_WATCHER_PLAN.md`; `docs/reference/MOD_BUILDING.md` §8; `docs/MOD_INSTALL.md` §4; `docs/reference/MADDEN_FAILURES.md` §6; `tools/mod_update_watch/`; `tests/test_mod_update_watch.py`.
-- **What traded:** offline-first safety for full automation. The watcher classifies MmcHarness `game_build`/cache/fingerprint vs local hints (mtime-only touch ignored), defers on `mu_coord` PC leases/processes, audits packs, plans new-slug Mu rebuilds and in-place swaps with backups/rollback, and composes board/ntfy notices — all dry-run by default (`tools/mod_update_watch`). Live `MmcHarness info` probes (`--probe-harness`), pack `--apply`, ModData clearing, board/ntfy posting and the Update Profile SDK / elevated Task Scheduler steps stay explicit opt-in/JR hands; a scheduler loop and auto-run rebuilds are not wired.
+- **What traded:** offline-first safety for full automation. The watcher classifies MmcHarness `game_build`/cache/fingerprint vs local hints (mtime-only touch ignored), defers on `mu_coord` PC leases/processes before any live probe or hint post, validates receipts (failed/invalid `ok=false`/bad build never acts as authority or promotes a baseline), audits packs with explicit per-kind target coverage (real `find` records, truncation, read-only SQLite indexes), plans new-slug Mu rebuilds with the prior unmodified vanilla export (never the edited payload; absent/changed blocks) and in-place swaps with backups/rollback (API dry-run default, re-verified replacement bytes, verified direct-child ModData clears only), and composes board/ntfy notices with failed audits never reporting ready — all dry-run by default (`tools/mod_update_watch`; audit M-5417/M-5470 fixed). Live `MmcHarness info` probes (`--probe-harness`), pack `--apply`, ModData clearing, board/ntfy posting and the Update Profile SDK / elevated Task Scheduler steps stay explicit opt-in/JR hands; a scheduler loop and auto-run rebuilds are not wired.
 - **Why:** three prior patches (2026-11-18, 11-24, 12-08) and the 2026-12-17 update needed manual recovery; an automatic action on a false mtime positive or during a PC session would break the franchise/pack safely, and MMC's SDK/elevation steps cannot be done unattended.
-- **Status:** **Y** — offline design + implementation + 20 synthetic tests landed; open decisions Q1–Q4 in the plan (cadence/probe, auto-post, auto-rebuild, third-party policy); `known_builds.json` stops at build 3491796 until the 2026-12-17 recovery records the new build.
+- **Status:** **Y** — offline design + implementation + 28 synthetic tests landed (hardened for M-5470/M-5417); open decisions Q1–Q4 in the plan (cadence/probe, auto-post, auto-rebuild, third-party policy); `known_builds.json` stops at build 3491796 until the 2026-12-17 recovery records the new build.
 - **Recommendation:** **REVISIT AFTER 2026-12-17 RECOVERY** — add the new build facts/baseline (`accept-baseline --info-json`), then decide Q1–Q4 and wire the live runner/automation; leaves no model-capability angle.
 
 ---

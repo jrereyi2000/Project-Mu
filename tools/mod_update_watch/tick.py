@@ -65,8 +65,13 @@ def build_offline_report(classification, signals, *, config_path, mods_dir, buil
         "rebuild_plan": None,
         "swap_plan": None,
     }
+    report["incomplete"] = False
+    report["assessment_error"] = None
     if not new_build:
-        report["note"] = "no target build known; cannot audit/plan"
+        report["incomplete"] = True
+        report["assessment_error"] = "no target build known; cannot audit/plan"
+        report["note"] = report["assessment_error"]
+        report["audit"] = {"error": report["assessment_error"], "incomplete": True}
         return report
     try:
         audit = compat.audit_packs(
@@ -75,11 +80,25 @@ def build_offline_report(classification, signals, *, config_path, mods_dir, buil
             packs_filter=packs_filter,
         )
     except Exception as exc:  # noqa: BLE001
-        report["audit"] = {"error": str(exc)}
-        audit = None
+        err = str(exc)
+        report["incomplete"] = True
+        report["assessment_error"] = err
+        report["audit"] = {"error": err, "incomplete": True}
+        report["rebuild_plan"] = None
+        report["swap_plan"] = None
+        report["note"] = f"offline audit failed: {err}"
+        return report
     report["audit"] = audit
     if audit is not None:
-        replan = planner.plan_rebuilds(audit, builds_dir, new_build)
+        try:
+            replan = planner.plan_rebuilds(audit, builds_dir, new_build)
+        except Exception as exc:  # noqa: BLE001
+            err = str(exc)
+            report["incomplete"] = True
+            report["assessment_error"] = f"rebuild planning failed: {err}"
+            report["rebuild_plan"] = None
+            report["swap_plan"] = None
+            return report
         report["rebuild_plan"] = replan
         replacements = {}
         for entry in replan.get("rebuilds") or []:
@@ -166,11 +185,20 @@ def run_tick(
     )
     if signals is not None:
         sig_doc = json.loads(json.dumps(sig_doc))
+    live_probe_requested = (
+        probe_harness and harness_info is None and info_json is None
+        and not sig_doc.get("harness_info")
+    )
     if harness_info is None and info_json:
         sig_doc = sig.merge_signals(sig_doc, info_json)
     elif harness_info is not None:
         sig_doc = sig.merge_signals(sig_doc, harness_info)
-    elif probe_harness and not sig_doc.get("harness_info"):
+
+    busy = None
+    if baseline:
+        busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
+                                   processes=processes, self_label=self_label, now=at)
+    if live_probe_requested and baseline and not busy["busy"]:
         sig_doc = sig.merge_signals(sig_doc, _probe_harness())
     classification = sig.classify(sig_doc, baseline)
     if baseline:
@@ -190,36 +218,74 @@ def run_tick(
         "state_written": False,
         "next_steps": [],
     }
+    if busy is not None and status_requires_pc_work(classification.get("status")):
+        result["pc_busy"] = busy
     status = classification["status"]
 
     if status == sig.STATUS_NO_BASELINE:
+        if live_probe_requested:
+            result["next_steps"] = [
+                "no live harness probe sent without a baseline; initialize a baseline first",
+                "run `python3 -m tools.mod_update_watch init --info-json <info.json>`",
+            ]
         result.update(status="NO_BASELINE",
                       action="initialize a baseline (init --info-json <info.json>)")
-        result["next_steps"] = ["run `python3 -m tools.mod_update_watch init --info-json <info.json>`"]
+        result["next_steps"] = result["next_steps"] or [
+            "run `python3 -m tools.mod_update_watch init --info-json <info.json>`"]
     elif status in (sig.STATUS_UNCHANGED, sig.STATUS_TOUCH_ONLY):
         result.update(status="TOUCH_IGNORED" if status == sig.STATUS_TOUCH_ONLY else "NO_CHANGE",
                       action="no action")
+        if live_probe_requested and baseline and busy["busy"]:
+            result.update(status="DEFERRED_PC_BUSY", deferred=True,
+                          action="defer opt-in harness probe while PC is busy")
+            result["defer_reasons"] = busy["reasons"]
+            result["pc_busy"] = busy
         if status == sig.STATUS_TOUCH_ONLY:
             result["next_steps"] = ["ignore the mtime touch; no harness/PC work is needed"]
-    elif status == sig.STATUS_UPDATE_HINT:
-        result.update(status="HINT_UNCONFIRMED", action="refresh MmcHarness info when PC is free")
-        result["next_steps"] = [
-            "local metadata moved but only MmcHarness info confirms an update",
-            "run a tick with --probe-harness (or --info-json from a PC session) when the PC lease is free",
+    elif status == sig.STATUS_INVALID_RECEIPT:
+        result.update(status="INVALID_RECEIPT",
+                      action="reject the invalid/failed harness receipt; previous baseline retained")
+        result["next_steps"] = [reason for reason in classification.get("reasons") or []] + [
+            "re-run with a valid MmcHarness info receipt (ok=true, integer game_build, ebx_readable bool)",
+            "or pass --allow-local to accept-baseline only for an explicit local-only baseline",
         ]
-        preview = notify.compose_hint_message(classification, baseline=baseline)
-        result["notification"] = preview["message"]
-        if post and not dry_run:
-            result["notification_sent"] = notify.send_board_message(
-                preview["message"], dry_run=False, runner=notify_runner).get("sent", False)
+    elif status == sig.STATUS_UPDATE_HINT:
+        if busy is None and baseline:
+            busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
+                                       processes=processes, self_label=self_label, now=at)
+        if busy is not None:
+            result["pc_busy"] = busy
+        if busy is not None and busy["busy"]:
+            result.update(status="DEFERRED_PC_BUSY", deferred=True,
+                          action="defer hint refresh/notice while PC is busy")
+            result["defer_reasons"] = busy["reasons"]
+            result["next_steps"] = [
+                "do not probe or post while the PC is busy; re-check on the next tick",
+                "run a tick with --probe-harness (or --info-json from a PC session) when the PC lease is free",
+            ]
+        else:
+            result.update(status="HINT_UNCONFIRMED", action="refresh MmcHarness info when PC is free")
+            result["next_steps"] = [
+                "local metadata moved but only MmcHarness info confirms an update",
+                "run a tick with --probe-harness (or --info-json from a PC session) when the PC lease is free",
+            ]
+            preview = notify.compose_hint_message(classification, baseline=baseline)
+            result["notification"] = preview["message"]
+            if post and not dry_run:
+                result["notification_sent"] = notify.send_board_message(
+                    preview["message"], dry_run=False, runner=notify_runner).get("sent", False)
     elif status in (sig.STATUS_CACHE_STALE, sig.STATUS_WRITER_BLOCKED):
-        busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
-                                   processes=processes, self_label=self_label, now=at)
+        if busy is None:
+            busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
+                                       processes=processes, self_label=self_label, now=at)
         result["pc_busy"] = busy
         if busy["busy"]:
             result.update(status="DEFERRED_PC_BUSY", deferred=True,
                           action="defer cache/SDK refresh while PC is busy")
             result["defer_reasons"] = busy["reasons"]
+            result["next_steps"] = [
+                "do not launch or touch the PC; the watcher will re-check on the next tick",
+            ]
         else:
             result.update(status=status, action=(
                 "refresh MMC cache (run MmcHarness info with a long timeout on a free PC)"
@@ -227,8 +293,9 @@ def run_tick(
                 "check SDK/key initfs (ebx_readable false); JR SDK update may be needed"))
             result["next_steps"] = [result["action"]]
     elif status in (sig.STATUS_UPDATE_CONFIRMED, sig.STATUS_LAYOUT_CHANGED):
-        busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
-                                   processes=processes, self_label=self_label, now=at)
+        if busy is None:
+            busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
+                                       processes=processes, self_label=self_label, now=at)
         result["pc_busy"] = busy
         if busy["busy"]:
             result.update(status="DEFERRED_PC_BUSY", deferred=True,
@@ -249,22 +316,36 @@ def run_tick(
             )
             report["build"]["old_game_build"] = (baseline or {}).get("game_build")
             result["report"] = report
-            preview = notify.compose_detection_message(classification, report, baseline=baseline)
-            result["notification"] = preview["message"]
-            result["ntfy"] = preview["ntfy"]
-            result["status"] = "UPDATE_CONFIRMED_READY"
-            result["action"] = "offline audit/plans ready; JR/PC steps pending"
-            result["next_steps"] = report.get("jr_steps") or []
-            if post and not dry_run:
-                result["notification_sent"] = notify.send_board_message(
-                    preview["message"], dry_run=False, runner=notify_runner).get("sent", False)
-                result["ntfy_sent"] = notify.send_ntfy(
-                    preview["ntfy"], dry_run=False, runner=ntfy_runner).get("sent", False)
-            if report_path and not dry_run:
-                rp = Path(report_path)
-                rp.parent.mkdir(parents=True, exist_ok=True)
-                rp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-                result["report_path"] = str(rp)
+            if report.get("incomplete") or report.get("assessment_error"):
+                err = report.get("assessment_error") or "offline assessment incomplete"
+                result["status"] = "UPDATE_CONFIRMED_AUDIT_FAILED"
+                result["action"] = "update confirmed by MmcHarness info, but offline audit/planning failed"
+                result["next_steps"] = [
+                    f"audit/assessment error: {err}",
+                    "fix manager_config.json / audit inputs, then re-run the tick; no plans or ready notice emitted",
+                ]
+                if report_path and not dry_run:
+                    rp = Path(report_path)
+                    rp.parent.mkdir(parents=True, exist_ok=True)
+                    rp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+                    result["report_path"] = str(rp)
+            else:
+                preview = notify.compose_detection_message(classification, report, baseline=baseline)
+                result["notification"] = preview["message"]
+                result["ntfy"] = preview["ntfy"]
+                result["status"] = "UPDATE_CONFIRMED_READY"
+                result["action"] = "offline audit/plans ready; JR/PC steps pending"
+                result["next_steps"] = report.get("jr_steps") or []
+                if post and not dry_run:
+                    result["notification_sent"] = notify.send_board_message(
+                        preview["message"], dry_run=False, runner=notify_runner).get("sent", False)
+                    result["ntfy_sent"] = notify.send_ntfy(
+                        preview["ntfy"], dry_run=False, runner=ntfy_runner).get("sent", False)
+                if report_path and not dry_run:
+                    rp = Path(report_path)
+                    rp.parent.mkdir(parents=True, exist_ok=True)
+                    rp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+                    result["report_path"] = str(rp)
         # record confirmed detection event on state if we will persist, once per transition
         if persist and not dry_run:
             last_tick = state_doc.get("last_tick") or {}
@@ -285,3 +366,10 @@ def run_tick(
     elif persist and dry_run:
         result["state_write_skipped"] = "dry_run"
     return result
+
+
+def status_requires_pc_work(status):
+    return status in (
+        sig.STATUS_UPDATE_HINT, sig.STATUS_CACHE_STALE, sig.STATUS_WRITER_BLOCKED,
+        sig.STATUS_UPDATE_CONFIRMED, sig.STATUS_LAYOUT_CHANGED,
+    )
