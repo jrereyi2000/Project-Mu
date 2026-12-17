@@ -1,5 +1,9 @@
 # Local vision models for a live Madden pilot
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** The paid Gemini Developer API was retired on 2026-12-16; the
+> cloud-alternative mention of a Gemini Flash VLM below is historical. The cloud/Go VLM option is OpenCode Go
+> DeepSeek V4.1 Flash or explicit local Ollama; no paid Gemini route is live.
+
 **Question (JR, 2026-11-12):** is there a model fast enough to take live input — navigating a Madden game screen where latency matters, basic control — rather than the catalog driver?
 **Answer, short:** not from the local models on the PC today. A 7B vision model is fast enough in principle and far too weak in practice; the catalog driver stays the live layer. The realistic path to a fast, accurate screen reader is fine-tuning a small VLM on the pilot's own labelled frames, which the repo already has 2,467 of.
 

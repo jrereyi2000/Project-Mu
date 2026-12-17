@@ -1,5 +1,12 @@
 # Gemini 4 Hydrogen: which tiers it can take in Project Mu, and whether it can audit
 
+> **Retired API note (2026-12-16, `OPEN_DECISIONS` D49).** This evaluation is kept for its Antigravity subscription agent
+> content: Gemini 4 Hydrogen/Argon/Neon via `agy`/`agy2` (`gemini-4-*`) are **not** the Gemini Developer API and stay. The
+> historical **API-key probe lines** below (`GEMINI_API_KEY`, `generativelanguage.googleapis.com`, paid Gemini API / free
+> tier / Zen optional routes, `gemini-` backend in `vision.py`, `gemini-embedding-001` staying) describe routes that are
+> **historical as of 2026-12-16**: the paid Gemini Developer API is retired and Project Mu no longer reads a Gemini API
+> key or builds a Google-endpoint client. Measurements/pricing are dated evidence, not current routes.
+
 **Date:** 2026-11-12 · **Asked by:** JR (via `closeout-status`, board M-0682) · **Session:** `gemini-hydrogen-eval` (`deepseek-v4.1-flash`)
 **Status:** research plus the first-class-agent build (§7). The measurements and the trial are evidence only; the build is wiring and rules, with no audit verdict. No database or save touched, one reachability probe and one usage probe spent.
 **Question:** Gemini 4 Hydrogen launched today and JR has quota. Which tiers of implementation could it take here, and is it good enough to be the auditor?

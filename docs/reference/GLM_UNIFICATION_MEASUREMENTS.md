@@ -1,5 +1,11 @@
 # GLM-5.3-Flash Unification: Findings and Measurements
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** The paid Gemini Developer API was retired on 2026-12-16. This
+> document's measurements and blind reads (Gemini 46 / GLM 35, etc.) are kept as dated evidence, and its historical
+> statements that sites, embeddings (`gemini-embedding-001`) or vision "stay on Gemini" are **not** current: all text
+> sites default to OpenCode Go `glm-5.3-flash`, embeddings use local Ollama `qwen3-embedding:0.6b` (fail closed), and
+> headshots/vision are local ComfyUI or subscription tools. No paid Gemini API route is live.
+
 Findings for `docs/done/GLM_5_3_UNIFICATION_PLAN.md`. That plan built the plumbing; this file is the
 evidence for the one decision left, which is **not a build item**: which model writes each short
 text site.

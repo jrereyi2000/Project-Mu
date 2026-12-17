@@ -1,7 +1,10 @@
 # Project Mu: Tweet Realism Plan (P8-02 redo)
 
 **Status:** proposal, awaiting JR's approval (2026-12-16). Written by `twitter-realism-research`
-(`deepseek-v4.1-flash`) from research only; no code is built by this plan's author.
+(`deepseek-v4.1-flash`) from research only; no code is built by this plan's author. **Gemini note (2026-12-16):** the
+paid Gemini Developer API is retired (`OPEN_DECISIONS` D49). Baseline arms below are Go (`glm-5.3-flash`,
+`deepseek-v4.1-flash`, `muse-spark-1.3-contributor`) or explicit local Ollama only; past Gemini read numbers are
+dated historical measurements from the retired API and no live Gemini arm remains.
 **Builds on:** P8-02/P8-03 in [`CLOSE_OUT_CHECKLIST.md`](../CLOSE_OUT_CHECKLIST.md); the 2036 baseline in
 [`P8_02_SOCIAL_MEASURE.md`](P8_02_SOCIAL_MEASURE.md); [`AGENT_WIRE_VOICE_PLAN.md`](../done/AGENT_WIRE_VOICE_PLAN.md)
 (§2.6 gates, §2.7 real-tweet audit); [`SOCIAL_MATRIX.md`](../done/SOCIAL_MATRIX.md); the owed prompt pass and blind
@@ -19,9 +22,10 @@ gated, owned-data-only option rather than a leap.
 **What the research already found (so the plan is not re-litigating it):**
 - The 2036 archive (2,467 posts) fails all P8-02 gates (REACTION openers 57.3%, forward 24.9%, 3+ numbers
   61.8%) and is a cliché monoculture (aura 170, cinema 111, "sick to my stomach" 94, etc.).
-- The rewritten prompt was sampled only in a 20-assignment capture (2035 W9, 3 models): GLM/Gemini/Muse wrote
-  **0 hashtags and 0 emoji, 0 questions**, 0-5% multi-line; GLM trails Gemini and Muse on JR's blind read
-  (35 vs 46 vs 39, 2026-11-12) and the prompt pass is owed.
+- The rewritten prompt was sampled only in a 20-assignment capture (2035 W9, 3 models; historical, the Gemini 3.8
+  Flash arm is since retired 2026-12-16): GLM/Gemini/Muse wrote **0 hashtags and 0 emoji, 0 questions**, 0-5%
+  multi-line; in JR's 2026-11-12 blind read GLM trailed Gemini and Muse (35 vs 46 vs 39) — dated historical numbers,
+  and the prompt pass is owed.
 - 40 archetypes share only 16 `post_style` tuples (13 share one identical template); the prompt has no style
   exemplars.
 - X terms bar training on X content; no clean modern NFL-tweet corpus exists; Mu's volume is ~4-7k posts/year at
@@ -61,10 +65,10 @@ gated, owned-data-only option rather than a leap.
 | S5 | `newsroom/social_publish.py:808` `run_social_week` (plan -> write -> publish -> reply pass -> trends); `social_desk.py:3430` `plan_replies` (replies to most-liked posts; authors rival fans, same-team fans, bandwagon, pundit/foils/beat; `quote` seeded ~1/3 plus insider/aggregator/stats parents; `REPLY_SPREAD`; no reply-to-reply); `social_desk.json`: `REPLY` mix weight 12, limits `[10,20]`. | One reply level, no recurring banter; reply instructions live in `KIND_INSTRUCTIONS` (U2 owns them) while planner rules live in `social_desk.py` (U3 owns). |
 | S6 | `tools/social_quality_report.py`: `TARGETS = {min_distinct_openers: {REACTION: 0.85}, min_forward_share: 0.30, max_share_3plus_numbers: 0.15}`; metrics: openers, opener ratio, forward share, 3+ numbers, median words, no-end punctuation, numbers/post, trigram overlap, kind mix, account counts, persona spread; `--sample FILE`, `--baseline-sample FILE`, `--archive-db DSN`, `--thresholds FILE`, `--require-pass`; offline `--sample` path works without a DB (this session ran it on the backup dump). | Reuse its metric definitions/CLI conventions; do not duplicate or break it. New report covers what it lacks (emoji/hashtag/multiline/question/caps/cliché/role bands). |
 | S7 | `tools/social_model_compare.py`: `QUOTA` samples 20 posts (6 REACTION, 3 PERFORMANCE, 2 BEAT, 1 STANDINGS, 2 PREVIEW, 2 MEME, 2 SHARE, 2 REPLIES); `--models` (incl. Go models), `--prompts old|new|both`, blind sheet + `--score`, `--sheet-from`, `--max-spend-usd` $1 default, dry-run, read-only DB. | Sample misses insiders, stats, aggregator, injuries, trades, picks, hot takes, season calls, live/quarter updates; extend quota/kinds and reuse the blind sheet/scorer unchanged. |
-| S8 | `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §8: blind 3-way read of the 20 captured posts, 2026-11-12: Gemini 46, Muse 39, GLM 35 (GLM last on 11 of 20). §9: per-archetype prompt work then re-read is the next step; §1: `agent_wire` JSON parse 6/6 on GLM. | Model route is open; Wave 1 blind read must include insiders/stats/picks so the verdict is on the whole mix, not only the 20-shot sample. |
+| S8 | `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §8: historical blind 3-way read of the 20 captured posts, 2026-11-12 (Gemini API since retired 2026-12-16): Gemini 46, Muse 39, GLM 35 (GLM last on 11 of 20). §9: per-archetype prompt work then re-read is the next step; §1: `agent_wire` JSON parse 6/6 on GLM. | Go model route is open (no Gemini arm); Wave 1 blind read must include insiders/stats/picks so the verdict is on the whole mix, not only the 20-shot sample. |
 | S9 | `docs/done/AGENT_WIRE_VOICE_PLAN.md` §2.7 (2026-11-02): real-X audit of 371 posts: median 22 words (q1 12, q3 39), 75% no closing punctuation, 51% multi-line, 49% any number (fans far fewer), 30% hashtag (mostly media), 14% all-caps word, 7% questions, 5% profanity (fans only); emoji not counted. | Target bands in §2.6 come from these numbers plus role logic, not from exact mimicry. |
 | S10 | `docs/reference/P8_02_SOCIAL_MEASURE.md`: live 2026 W2 has 15 posts from 2 teams, all `Agent Wire Local`, no national slate; baseline 2036 reproduces 553/317, 160/72, 88/40. Live half of P8-02 still unmeasured because the national weekly social slate has zero rows. | The plan's evaluation cannot rely on the current live DB until one full weekly slate runs; Wave 1 uses archival/planned assignments in dry-run form and the first full live week later. |
-| S11 | Capture `captures/social_compare/2035_w9_20261112_125730.json`: 20 assignments, 3 models, `prompts: new`; per-model medians 24.5 (GLM)/15.0 (Gemini)/13.0 (Muse) words; 85/85/100% no closing punctuation; 0/0/0 hashtags; 0/0/0 emoji; 0/0/0 questions; 0/0/5% multi-line; 3+ numbers 15%/0%/0%; avg latency 2.27/9.71/21.97 s; input avg ~1.55-1.62k tokens; avg thinking tokens GLM 14.4 vs Gemini 870.7 vs Muse 2,376.2 (92-97% of generated tokens for Gemini/Muse); guards 0 problems, 0 rewrites. | The rewrite over-corrected on shape and under-delivered texture; GLM's zero/near-zero thinking may be why it feels flat (it also was last on JR's read). Baseline numbers for Wave 1's before-vector. |
+| S11 | Historical capture `captures/social_compare/2035_w9_20261112_125730.json` (2026-11-12, Gemini API since retired): 20 assignments, 3 models, `prompts: new`; per-model medians 24.5 (GLM)/15.0 (Gemini)/13.0 (Muse) words; 85/85/100% no closing punctuation; 0/0/0 hashtags; 0/0/0 emoji; 0/0/0 questions; 0/0/5% multi-line; 3+ numbers 15%/0%/0%; avg latency 2.27/9.71/21.97 s; input avg ~1.55-1.62k tokens; avg thinking tokens GLM 14.4 vs Gemini 870.7 vs Muse 2,376.2 (92-97% of generated tokens for Gemini/Muse); guards 0 problems, 0 rewrites. | Dated historical measurement for Wave 1's before-vector (no live Gemini arm); the rewrite over-corrected on shape and under-delivered texture; GLM's zero/near-zero thinking may be why it feels flat (it also was last on JR's read). |
 | S12 | DB access: no local PostgreSQL (`psql` missing, TCP 5432 refused in this session); the committed archive dump `backup_latest.sql` (2026-10-29) has 2,467 TWEET rows (2036 slice 1,876) matching the P8-02 baseline; `newsroom/social_publish.py` accepts a DSN; `plan_social_week` can run `--dry-run` with no model call. | Wave 1 units must never require a live DB for unit tests; the benchmark generator runs on PC-1 against `madden_2036` read-only (or 2035 archive weeks) and saves JSON to `captures/` (git-ignored). |
 
 ---
@@ -76,8 +80,9 @@ gated, owned-data-only option rather than a leap.
   plus a reproducible report and blind-read protocol (U1, U4).
 - Realism metrics (structure, diversity, voice/cliché, per-role bands) and gates, with JR-confirmed targets
   (U1, plan §2.6).
-- Model-route measurement on the frozen benchmark (GLM-5.3-Flash vs Gemini 3.8 Flash vs Muse Spark; optional
-  per-kind routing) (U4/Wave 1; decision for JR).
+- Model-route measurement on the frozen benchmark (Go arms: `glm-5.3-flash`, `deepseek-v4.1-flash`,
+  `muse-spark-1.3-contributor`, plus optional explicit local Ollama arms; no paid Gemini arm; optional per-kind
+  routing) (U4/Wave 1; decision for JR).
 - Prompt scaffolding v2: expanded `post_style`, curated authored style bank with deterministic retrieval,
   per-post format sampling, stock-phrase stoplist, per-role number policy, updated `KIND_INSTRUCTIONS` for
   replies/quote posts/aggregator/stats/insider (U2).
@@ -169,10 +174,11 @@ python3 -m tools.tweet_realism_report --sample captures/social_compare/<run>.jso
   script (or a `--dry-run --out` flag if the tool already supports JSON output; check `social_desk --json`).
   Commit only the recipe, counts and SHA-256, never the DB-derived facts file if it contains generated league
   data policy forbids committing (the file stays in git-ignored `captures/`).
-- **Baseline arms (Wave 1):** current prompt with `glm-5.3-flash`, `gemini-3.8-flash`, and
-  `muse-spark-1.3-contributor` on the 120 assignments; produce a blind read sheet per pair (A/B random per
-  post) and a scorer tally; run both reports. JR reads the three sheets (or a 3-way sheet, if `--sheet-from`
-  can be generalised; a 3-way sheet is a nice-to-have, not required).
+- **Baseline arms (Wave 1):** current prompt on OpenCode Go with `glm-5.3-flash`, `deepseek-v4.1-flash` (or
+  another Go model) and `muse-spark-1.3-contributor`, plus optionally one explicit local Ollama arm
+  (`ollama:<tag>`) on the 120 assignments — **no paid Gemini arm** (Gemini API retired 2026-12-16); produce a
+  blind read sheet per pair (A/B random per post) and a scorer tally; run both reports. JR reads the three
+  sheets (or a 3-way sheet, if `--sheet-from` can be generalised; a 3-way sheet is a nice-to-have, not required).
 - **`docs/reference/TWEET_REALISM_EVALUATION.md`** records: benchmark recipe + hashes, models/settings/date,
   per-model structural tables, JR's blind preference tallies, conclusions, and the next action. Later entries
   record Wave 2 and Wave 4 comparisons on the same benchmark and the first full live week's `news_feed` export.
@@ -467,7 +473,8 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 - `PROJECT_SPEC.md` §7.8 Agent Wire Social Desk: note the realism evaluation report (`tools/tweet_realism_report.py`),
   the style bank prompt layer (`newsroom/social_style_bank.py`, `config/social_style_bank.json`), expanded
   `post_style` keys, format plan, cliché stoplist/rewrite ask, reply-pass second level, model A/B/route
-  evidence (GLM vs Gemini vs Muse) and `TWEET_REALISM_EVALUATION.md`; update the closed/open status of P8-02
+  evidence (Go GLM/DeepSeek/Muse arms and any explicit local Ollama arm; past Gemini read numbers kept only as dated
+  historical evidence) and `TWEET_REALISM_EVALUATION.md`; update the closed/open status of P8-02
   when a live week is measured.
 - Repository Layout: add the new reference/not_started docs (`TWITTER_REALISM_RESEARCH.md`, `TWEET_GENERATION_PLAN.md`
   when approved, `TWEET_REALISM_EVALUATION.md`, `tweet_realism_targets.json`, `TWEET_LORA_EXPERIMENT.md`) and
@@ -483,7 +490,7 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | **Model route for Agent Wire.** Keep `glm-5.3-flash` (allowance, $0 cash; blind read 35 vs Gemini 46/Muse 39), or move tweets to Gemini 3.8 Flash (list price ~$0.00475/post, ~$30/yr at current volume, doubling in 2027), or per-kind routing? | Decide on the Wave 1 frozen-set blind read across all three models. If GLM still loses clearly, move Agent Wire only (not the other short sites) to the best voice model or route per kind; allowance should not be the only reason to keep the weakest voice on a voice-critical site. |
+| Q1 | **Model route for Agent Wire.** Keep `glm-5.3-flash` (allowance, $0 cash; historical 2026-11-12 blind read 35 vs Gemini 46/Muse 39 — Gemini API since retired 2026-12-16), move to another Go model (`deepseek-v4.1-flash`/`muse-spark-1.3-contributor`), run an explicit local Ollama arm, or route per kind? (No paid Gemini route.) | Decide on the Wave 1 frozen-set blind read across the Go arms (and any explicit local Ollama arm). If GLM still loses clearly, move Agent Wire only (not the other short sites) to the best voice model or route per kind; allowance should not be the only reason to keep the weakest voice on a voice-critical site. |
 | Q2 | **How much realism work do we fund now?** Wave 1 + Wave 2 (report + model read + prompt v2/style bank/reply pass) vs also Wave 3 (prompt optimization) and Wave 4 (LoRA)? | Approve Wave 1 + Wave 2 now (cheap, highest expected lift, no new data risk). Treat Wave 3 and Wave 4 as optional gates after the Wave 2 blind read. |
 | Q3 | **Owned-data LoRA go/no-go (Wave 4).** Are we willing to spend a few focused sessions + PC idle time training/testing a Gemma 4 12B QLoRA adapter on Mu-owned + synthetic data, with a kill criterion? | Only if Wave 2/3 plateau below the realism target; never on X content. If yes, require the blind win criterion (>=60% of decided reads vs hosted prompt baseline) and zero guard regressions. |
 | Q4 | **Training data policy.** Filtered 2036 archive + approved live 2026+ weeks + synthetic neutral->voice pairs; no X content, no scraped tweets, style cards authored in-house. | Accept the policy; exclude cliché/guard-failed archive posts; keep all training artifacts git-ignored/local; do not redistribute the adapter publicly without a policy check on the real-person persona names. |

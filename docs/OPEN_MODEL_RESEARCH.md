@@ -1,5 +1,12 @@
 # Replacing Gemini 3.8 Flash with Open Models: Research (2026-10-28)
 
+> **ARCHIVED — SUPERSEDED HISTORICAL RESEARCH (2026-10-28; retired note added 2026-12-16).** This study was written on
+> 2026-10-28 about replacing `gemini-3.8-flash` with an open-weight model. The paid Gemini Developer API was **retired on
+> 2026-12-16** (`docs/reference/OPEN_DECISIONS.md` D49). Project Mu text/tool loops now use the OpenCode Go subscription
+> allowance (default `glm-5.3-flash`) or explicit local Ollama; embeddings are local Ollama `qwen3-embedding:0.6b`, and
+> images/headshots are local ComfyUI or subscription tools. This document is kept as dated history — it is **not** a
+> current route, pricing or default, and its tables are not rewritten.
+
 Can Project Mu replace `gemini-3.8-flash` with an open-weight model? This covers running one locally on the PC's RTX 5070 Ti (16GB), and calling a hosted open model through an API. It extends `docs/done/PC_MIGRATION_PLAN.md` §7 and provided corrections that have now been folded into `PC_MIGRATION_PLAN.md` §7 (making §7 authoritative and self-contained; see §6 below). Research only; nothing is built.
 
 **Sourcing:** model specs and benchmarks below are mostly vendor-reported or from aggregator sites, collected on 2026-10-28. Treat speeds and VRAM figures as estimates until measured on the PC. Project Mu's own numbers come from `llm_usage`.

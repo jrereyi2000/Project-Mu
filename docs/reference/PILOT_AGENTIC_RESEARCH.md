@@ -1,5 +1,10 @@
 # Madden Pilot: Agentic Architecture Research (Dec 2026)
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** The paid Gemini Developer API was retired on 2026-12-16.
+> References below to Gemini 3.8 Flash pricing/cloud VLM options or a `gemini:` backend are historical; the cloud/Go VLM
+> option is OpenCode Go DeepSeek V4.1 Flash 1214 (`deepseek:deepseek-flash`) or explicit local Ollama, and the companion
+> plan now has no `gemini:` provider or paid Gemini arm.
+
 **Status:** research report (no code, no PC). Companion plan: [`PILOT_AGENTIC_PLAN.md`](../not_started/PILOT_AGENTIC_PLAN.md).
 **Author:** deepseek-v4.1-flash (`pilot-agentic-research`), 2026-12-16, for HANDOFF M-5103 / JR's 2026-12-16 direction ("refactor Madden pilot to be more agentic so it is faster and misses fewer pitfalls").
 **Scope:** the deterministic pilot in `tools/madden_pilot/` (`/madden`, `/steer`, the guarded `/madden-spike` loop), its recurring failure modes, a design for a more agentic pilot, and Dec-2026 research on GUI-agent models, local VLMs, latency and cost.
