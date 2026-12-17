@@ -74,10 +74,12 @@ SMOOTH_WINDOW = 4
 # fit_pick_curve, so it is the same shape the product fits when a real class exists. OVR is each rookie's season
 # OVR (piecewise segments: overall pick, OVR) and the hit is his year-1 cap hit as a SHARE of that season's cap
 # (anchors: overall pick, cap share), so the curve scales to any league's cap — the 2026 cap is about 0.85 of
-# 2029's. It is used only while no draft class in the database has `actual_pick` rows yet: tuning databases
-# (unchanged) and a live/fresh league before its first draft, the fresh canonical franchise's first live offseason
-# (JR decision 2026-12-16, T-32). Once any actual_pick exists the fit uses the actual class as before, so a
-# league with actual picks keeps exactly the curve it fitted before.
+# 2029's. It is used whenever the fit has no eligible class with actual picks (`read_fit_rows` takes only the
+# latest class with `draft_season <= season` and `actual_pick` set): a live/fresh league's first offseason,
+# including after its draft-plan load writes the S+1 class (which the fit cannot use until season S+1), and
+# tuning databases (unchanged). Once an eligible class has actual picks the fit uses the actual class as before,
+# so a league with actual picks keeps exactly the curve it fitted before (JR decision 2026-12-16, T-32; scope
+# M-5364 F1).
 PRIOR_PICK_OVR = ((1, 75.09), (8, 74.54), (26, 73.81), (29, 73.56), (32, 72.96), (37, 72.78), (58, 72.22),
                   (59, 71.78), (60, 71.67), (61, 70.56), (62, 69.79), (75, 69.53), (104, 68.81), (124, 68.67),
                   (125, 67.56), (126, 67.11), (127, 67.08), (147, 67.0), (148, 66.78), (149, 66.61), (196, 66.33),
@@ -492,45 +494,27 @@ def build_fits(market_rows, aging_pairs, draft_rows, prior=False, cap=None):
     return {"market": market, "aging": fit_aging(aging_pairs), "pick": pick}
 
 
-def _has_actual_pick_history(cur):
-    """True when any `draft_prospects` row in the database carries `actual_pick` (read-only). Fails closed: an
-    unreadable check counts as history present, keeping the parent curve rather than guessing (M-4705 F1, T-32)."""
-    try:
-        cur.execute("SELECT EXISTS (SELECT 1 FROM draft_prospects WHERE actual_pick IS NOT NULL)")
-        row = cur.fetchone()
-        return row is None or bool(row[0])
-    except Exception:                     # noqa: BLE001 - an unreadable guard stays on the parent curve
-        return True
-
-
-def _prior_curve_wanted(cur, draft_rows):
-    """The stored prior pick curve applies only while no draft class has actual_pick rows yet (M-4705 F1, T-32):
-    the first live offseason of a fresh franchise has no draft history, so a flat zero curve would repeat the
-    40-44 vs 45-84 trade-volume collapse. Tuning databases keep their exact previous rule: prior whenever no
-    class in the fitted rows has actual picks (JR's Q2 ratification of tuning-only predates T-32). Live/fresh
-    databases use it only when the database has no `actual_pick` history at all; once any actual_pick exists the
-    fit uses the actual class as before. The tuning check is gm_trade_engine's own `is_tuning_cur`, imported here
-    to keep trade_value below it."""
-    if draft_rows:
-        return False
-    try:
-        from engines.gm_trade_engine import is_tuning_cur
-        if is_tuning_cur(cur):
-            return True
-    except Exception:                     # noqa: BLE001 - an unreadable gate falls through to the live guard
-        pass
-    return not _has_actual_pick_history(cur)
+def _prior_curve_wanted(draft_rows):
+    """The stored prior pick curve applies whenever the fit has no eligible draft class with actual picks (M-4705
+    F1, T-32): `draft_rows` are read_fit_rows' rows for the latest class with `draft_season <= season`, so the
+    first offseason of a fresh franchise has no usable draft history and a flat zero curve would repeat the 40-44
+    vs 45-84 trade-volume collapse. The scope is the fitted classes, not any class in the database: the class
+    drafted in offseason S has `draft_season` S+1, so after its draft-plan load writes it, offseason S still has
+    empty `draft_rows` and stays on the prior curve (stage 4/5 and the in-window gm_talks/front_office/
+    gm_negotiation paths), exactly as tuning already did. Once a class with `draft_season <= season` has actual
+    picks, `draft_rows` is non-empty and the fit uses it as before (M-5364 F1)."""
+    return not draft_rows
 
 
 def fits_from_db(cur, season, prior=None):
     """The three fits from the DB. fits["market"] also carries "cap" (this season's league cap) and "basis"
     ("apy_cap_share"); hand-built markets have neither and nothing requires them. `prior=None` decides the pick
-    curve fallback from the database itself (`_prior_curve_wanted`); True/False forces it (tests)."""
+    curve fallback from the fitted rows (`_prior_curve_wanted`); True/False forces it (tests)."""
     caps = league_caps(cur)
     rows = read_fit_rows(cur, season, caps)
     cap = cap_in(season, caps)
     if prior is None:
-        prior = _prior_curve_wanted(cur, rows[2])
+        prior = _prior_curve_wanted(rows[2])
     fits = build_fits(*rows, prior=prior, cap=cap)
     fits["market"]["cap"] = cap
     fits["market"]["basis"] = "apy_cap_share"

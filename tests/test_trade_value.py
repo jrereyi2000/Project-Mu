@@ -1,6 +1,12 @@
-"""Trade value model (docs/done/team_management/03_GM_AGENTS_PLAN.md Phase 3). Fixture rows only: no database."""
+"""Trade value model (docs/done/team_management/03_GM_AGENTS_PLAN.md Phase 3): fixture rows, plus one real-PG
+scratch check of the prior pick curve scope (M-5364 F1) that skips when the Postgres container is unavailable."""
 import math
+import os
 import random
+import subprocess
+import uuid
+
+import pytest
 
 from engines import trade_value as tv
 from engines.trade_value import (GENERIC_AGING, build_fits, fit_aging, fit_market, league_value, pick_value,
@@ -307,8 +313,9 @@ class _Info:
 
 
 class _Cur:
-    """A connection stand-in whose database name is what `is_tuning_cur` reads; execute/fetchone answer the
-    actual_pick-history guard's read-only EXISTS query."""
+    """A connection stand-in whose database name is what `is_tuning_cur` reads; `actual_picks` answers the
+    any-class EXISTS guard that 26fa26e1 ran (removed by M-5364 F1), so the rewritten post-draft test still
+    exercises the parent's live zero-curve bug while the fixed code performs no query here."""
     def __init__(self, dbname, actual_picks=False):
         self.connection = type("C", (), {"info": _Info(dbname)})()
         self.actual_picks = actual_picks
@@ -355,9 +362,10 @@ def test_a_class_with_actual_picks_keeps_exactly_the_curve_it_had():
 
 
 def test_fits_from_db_uses_the_prior_curve_on_a_live_fresh_database(monkeypatch):
-    """T-32 / JR decision 2026-12-16: the fresh canonical franchise's first live offseason has no actual_pick rows,
-    so a live/fresh database now uses the stored prior curve instead of the flat zero curve (the 40-44 vs 45-84
-    trade-volume collapse). Tuning gets the identical prior curve shape, no slot is zero and prices stay ordered."""
+    """T-32 / JR decision 2026-12-16: the fresh canonical franchise's first live offseason has no eligible class
+    with actual_pick rows, so a live/fresh database now uses the stored prior curve instead of the flat zero curve
+    (the 40-44 vs 45-84 trade-volume collapse). Tuning gets the identical prior curve shape, no slot is zero and
+    prices stay ordered."""
     monkeypatch.setattr(tv, "league_caps", lambda cur: {2026: 255_400_000})
     monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), []))
     live = tv.fits_from_db(_Cur("madden_mu2026"), 2026)
@@ -372,7 +380,8 @@ def test_fits_from_db_uses_the_prior_curve_on_a_live_fresh_database(monkeypatch)
 
 
 def test_fits_from_db_fits_actual_once_actual_picks_exist(monkeypatch):
-    """Once any actual_pick exists the fit uses the actual class exactly as before, on live and tuning alike."""
+    """Once an eligible class (`draft_season <= season`, these fitted rows at 2030) has actual picks, the fit uses
+    the actual class exactly as before, on live and tuning alike."""
     monkeypatch.setattr(tv, "league_caps", lambda cur: {2030: 401_400_000})
     monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), draft_rows()))
     expected = build_fits(market_rows(), aging_pairs(), draft_rows())["pick"]
@@ -380,13 +389,81 @@ def test_fits_from_db_fits_actual_once_actual_picks_exist(monkeypatch):
     assert tv.fits_from_db(_Cur("madden_tune_builder_215", actual_picks=True), 2030)["pick"] == expected
 
 
-def test_the_prior_guard_does_not_apply_once_any_actual_pick_row_exists(monkeypatch):
-    """The guard is 'no actual_pick history in the database at all': even if the fitted rows for the target season
-    are empty, an existing actual_pick row keeps the live parent curve. Tuning keeps its previous rule unchanged."""
+def test_live_offseason_stays_on_the_prior_curve_after_the_next_class_loads(monkeypatch):
+    """M-5364 F1: `read_fit_rows(cur, 2026)` returns no rows while the only actual_pick class is `draft_season`
+    2027 (the class the draft-plan load writes in offseason 2026; class S+1). The prior-curve rule is scoped to
+    the fit's eligible classes (`draft_season <= season`), so live stays on the stored prior curve exactly like
+    tuning through the rest of that offseason (stage 4/5, gm_talks, front_office, gm_negotiation), not the flat
+    zero curve. Fails on 26fa26e1, where the any-class history guard switched live to the zero curve."""
     monkeypatch.setattr(tv, "league_caps", lambda cur: {2026: 255_400_000})
     monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), []))
     live = tv.fits_from_db(_Cur("madden_mu2026", actual_picks=True), 2026)
-    assert live["pick"]["value"][0] < 10_000 and len(set(round(v, 6) for v in live["pick"]["value"])) == 1
     tuned = tv.fits_from_db(_Cur("madden_tune_builder_215", actual_picks=True), 2026)
-    assert tuned["pick"]["value"][0] > 1_000_000               # tuning behavior unchanged
-    assert tuned["pick"]["value"] == tv.prior_pick_curve(tuned["market"], 255_400_000)["value"]
+    expected = tv.prior_pick_curve(live["market"], 255_400_000)
+    assert live["pick"]["value"] == expected["value"]
+    assert live["pick"] == tuned["pick"]
+    vals = live["pick"]["value"]
+    assert vals[0] > 1_000_000 and min(vals) > 0
+    assert vals[0] > vals[31] > vals[63] > vals[127] > vals[255]
+    assert len(set(round(v, 6) for v in vals)) > 9
+
+
+def _psql(*args, stdin=None):
+    try:
+        return subprocess.run(["docker", "exec", "-i", "madden-db", "psql", "-U", "postgres", *args],
+                              input=stdin, capture_output=True, check=False)
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope="module")
+def pg_scratch():
+    pytest.importorskip("psycopg")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    name = f"mu_scratch_fix_t32_pickcurve_{uuid.uuid4().hex[:8]}_test"
+    made = _psql("-c", f'CREATE DATABASE "{name}"')
+    if made is None or made.returncode != 0:
+        pytest.skip("no Postgres container madden-db for scratch DB")
+    with open(os.path.join(root, "db", "init_db.sql"), "rb") as fh:
+        loaded = _psql("-d", name, "-v", "ON_ERROR_STOP=1", stdin=fh.read())
+    if loaded is None or loaded.returncode != 0:
+        _psql("-c", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        pytest.skip(f"db/init_db.sql did not load into {name}")
+    import psycopg
+    conn = psycopg.connect(f"host=localhost dbname={name} user=postgres password=postgres")
+    try:
+        yield conn
+    finally:
+        conn.close()
+        _psql("-c", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def test_real_pg_empty_db_and_post_draft_load_both_stay_on_the_prior_curve(pg_scratch):
+    """M-5364 F1 real-PG repro: on an empty `draft_prospects`, `fits_from_db(cur, 2026)` gives the prior curve
+    (picks 1/32/256 = $9.31M / $8.99M / $0.82M at the reference cap). Inserting the afterward-drafted 2027 class
+    row (`draft_season` 2027 > 2026) leaves `read_fit_rows(cur, 2026)[2]` empty and keeps the live post-draft
+    offseason on exactly the same prior curve; only once season 2027 fits that class does it leave the prior."""
+    conn = pg_scratch
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM draft_prospects WHERE actual_pick IS NOT NULL")
+        assert cur.fetchone()[0] == 0
+        empty = tv.fits_from_db(cur, 2026)
+        assert empty["pick"] == tv.prior_pick_curve(empty["market"], empty["market"]["cap"])
+        slots = [empty["pick"]["value"][i] for i in (0, 31, 255)]
+        assert all(v > 0 for v in slots)
+        assert slots[0] > slots[1] > slots[2]
+        assert [round(v) for v in slots] == [9313974, 8986443, 820677]
+
+        cur.execute("""INSERT INTO draft_prospects (draft_season, projected_pick, full_name, position, ovr,
+                           actual_pick)
+                       VALUES (2027, 1, 'Post-Draft Class Pick One', 'QB', 75, 1)""")
+        conn.commit()
+        assert tv.read_fit_rows(cur, 2026, tv.league_caps(cur))[2] == []
+        after_load = tv.fits_from_db(cur, 2026)
+        assert after_load["pick"] == empty["pick"]
+        assert [after_load["pick"]["value"][i] for i in (0, 31, 255)] == slots
+
+        # the 2027 season is the first whose fit can use the class; its rows are non-empty and it leaves prior
+        assert len(tv.read_fit_rows(cur, 2027, tv.league_caps(cur))[2]) == 1
+        rolled = tv.fits_from_db(cur, 2027)
+        assert rolled["pick"] != after_load["pick"]

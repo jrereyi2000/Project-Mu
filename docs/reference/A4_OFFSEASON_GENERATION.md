@@ -379,16 +379,22 @@ movement is applied between passes offline, so this is generation volume - an up
    2029 class of `madden_tune_audit_dd7a11a_base` (232 picks with `actual_pick`) run through the product's own
    `fit_pick_curve`: `PRIOR_PICK_OVR` holds its OVR as segments by overall pick and `PRIOR_PICK_HIT_SHARE` its
    year-1 rookie hits as a **share of that season's cap**, so a smaller-cap league scales them (2026's cap is
-   ≈0.85× 2029's). `fits_from_db(cur, season, prior=None)` uses it only when **no class in the database has actual
-   picks**; a full or a partial class fits exactly as before. **T-32 / JR decision 2026-12-16:** the prior curve is
-   no longer tuning-only — a **live/fresh database** also uses it while no `actual_pick` row exists anywhere in
-   `draft_prospects` (`_has_actual_pick_history`, a read-only `EXISTS` guard that fails closed), so the fresh
-   canonical franchise's first live offseason does not repeat the 40–44 vs 45–84 collapse. Tuning databases keep
-   their previous rule unchanged (prior whenever no fitted class has actual picks); once any `actual_pick` exists
-   the live and tuning fits both use the actual class as before. `build_fits(..., prior=..., cap=...)` exposes the
-   same switch to tests. `tests/test_trade_value.py` pins live-fresh prior use, fitted-actual use once actuals
-   exist, tuning unchanged, the guard rejecting a DB with an actual_pick row even when the fitted rows are empty,
-   and no zero/distorted pick pricing (every slot > 0, ordered p1 > p32 > p64 > p128 > p256).
+   ≈0.85× 2029's). `fits_from_db(cur, season, prior=None)` uses it whenever the fit has **no eligible class with
+   actual picks** (`read_fit_rows` takes only the latest class with `draft_season <= season` and `actual_pick` set,
+   so `draft_rows` is empty); a full or a partial class fits exactly as before. **T-32 / JR decision 2026-12-16:**
+   the prior curve is no longer tuning-only — a **live/fresh database** also uses it when the fit has no eligible
+   actual-pick class, so the fresh canonical franchise's first live offseason does not repeat the 40–44 vs 45–84
+   collapse. The scope is the fitted classes, not any class in the database (M-5364 F1): the class drafted in
+   offseason S has `draft_season` S+1, so after its draft-plan load writes it, the rest of offseason S — stage 4
+   after the load, stage 5, and the in-window `gm_talks`/`front_office`/`gm_negotiation` trades — still has empty
+   `draft_rows` and stays on the prior curve, exactly as tuning already did. Tuning databases keep their previous
+   rule unchanged (identical to live: prior whenever no fitted class has actual picks); once a class with
+   `draft_season <= season` has actual picks, live and tuning both fit the actual class as before.
+   `build_fits(..., prior=..., cap=...)` exposes the same switch to tests. `tests/test_trade_value.py` pins
+   live-fresh prior use, post-draft-load prior use in offseason S (fails on `26fa26e1`), fitted-actual use once an
+   eligible class has actuals, tuning unchanged, no zero/distorted pick pricing (every slot > 0, ordered p1 > p32 >
+   p64 > p128 > p256), and a real-PG scratch DB check that an empty `draft_prospects` gives 1/32/256 =
+   $9.31M / $8.99M / $0.82M and inserting the 2027 class row still leaves `fits_from_db(cur, 2026)` on that curve.
 
    | fresh p5loop 2026 clone, no actual picks | pick 1 | 32 | 64 | 128 | 256 |
    |---|---:|---:|---:|---:|---:|
@@ -424,7 +430,10 @@ movement is applied between passes offline, so this is generation volume - an up
    M-4679 (widen the acceptance bars ahead of a token late pick) — no code change; reported as a remaining gap.
    Tests (`tests/test_trade_value.py`): no class gives a non-zero, non-increasing curve; a full class and a partial
    one keep exactly their curve; `fits_from_db` uses the prior curve on a live-fresh and tuning database with no
-   actual picks, fits actual once any `actual_pick` exists, and tuning behavior is unchanged.
+   eligible actual-pick class, stays on it for live after the S+1 draft class loads in offseason S (fails on
+   `26fa26e1`), fits actual once an eligible class (`draft_season <= season`) has actual picks, and tuning
+   behavior is unchanged; a real-PG scratch check confirms empty and post-2027-load prior values 1/32/256 =
+   $9.31M / $8.99M / $0.82M at 2026.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 
