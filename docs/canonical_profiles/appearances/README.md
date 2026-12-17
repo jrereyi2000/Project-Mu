@@ -112,26 +112,30 @@ output). `status` shows the table. `verify` checks files and transparency.
 provenance entry after a run. The tool is read-only over the tree except for
 `record`.
 
-## Web / AI Studio packets
+## Local / subscription appearance packets
 
-When the agy quota is unavailable, the same jobs can be run by hand in AI Studio
-(includes the ordered input images, which the consumer Gemini app handles less
-reliably for two-image edits):
+When the Antigravity subscription quota is unavailable, the same jobs can be run
+offline locally in ComfyUI (primary) or in an offline subscription image session
+(`agy`, or the Codex subscription image-tool pattern in
+`tools/headshot_batch_codex.py`). Never use a paid API key or token. The
+`nano-banana-3` labels in `status.json` are Antigravity subscription provenance;
+canonical hashes and statuses are not rewritten.
 
 ```
 python3 -m tools.appearance_packets build --zip   # per-job folders + index.csv + per-character zips
 python3 -m tools.appearance_packets status        # pending jobs
-python3 -m tools.appearance_packets ingest        # take downloads from _drops/
+python3 -m tools.appearance_packets ingest        # take results from _drops/
 ```
 
 Each packet folder holds `01_…`, `02_…` in order, `prompt.txt`, `save_as.txt`
 and `packet.md`. `build` also writes `packets/prompts.md`, a single file with
-every pending prompt, its image order and its save-as name. The human uploads
-the images in order, pastes the prompt, runs once, renames the download to
-`save_as`, drops it in `_drops/`, then runs `ingest`, which verifies the PNG,
-moves it to the canonical path, records provenance and refreshes the preview.
-A job whose inputs have not been generated yet is skipped until they exist.
-`packets/` and `_drops/` are git-ignored.
+every pending prompt, its image order and its save-as name. Run the job locally
+in ComfyUI or in an offline subscription session with the images in order, use
+the prompt exactly, run once, save the result as `save_as`, drop it in
+`_drops/`, then run `ingest`, which verifies the PNG, moves it to the canonical
+path, records provenance and refreshes the preview. A job whose inputs have not
+been generated yet is skipped until they exist. `packets/` and `_drops/` are
+git-ignored.
 
 ## Viewer
 

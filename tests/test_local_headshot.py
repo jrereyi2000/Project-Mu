@@ -508,25 +508,182 @@ class TestAdapter(unittest.TestCase):
                 self.assertNotEqual(r_make.generate_player_headshot, original_fn)
 
                 mock_rembg_session = mock.MagicMock()
-                with mock.patch("headshots.rookie_headshots.get_thread_rembg_session", return_value=mock_rembg_session):
-                    with mock.patch("rembg.remove", return_value=fake_img):
-                        player = {
-                            "id": 201,
-                            "full_name": "Marcus Stone",
-                            "team": "Rams",
-                            "position": "QB",
-                            "height": "6'3\"",
-                            "weight": 220,
-                            "age": 22,
-                        }
-                        out_path = r_make.generate_player_headshot(player, static_dir, backup_dir)
-                        self.assertTrue(os.path.exists(out_path))
-                        self.assertEqual(out_path, os.path.join(static_dir, "201.webp"))
+                with mock.patch("headshots.rookie_headshots.get_thread_rembg_session", return_value=mock_rembg_session), \
+                        mock.patch("rembg.remove", return_value=fake_img), \
+                        mock.patch.dict(os.environ, {"MADDEN_PORTRAITS_DIR": os.path.join(tmpdir, "dds")}):
+                    player = {
+                        "id": 201,
+                        "full_name": "Marcus Stone",
+                        "team": "Rams",
+                        "position": "QB",
+                        "height": "6'3\"",
+                        "weight": 220,
+                        "age": 22,
+                    }
+                    out_path = r_make.generate_player_headshot(player, static_dir, backup_dir)
+                    self.assertTrue(os.path.exists(out_path))
+                    self.assertEqual(out_path, os.path.join(static_dir, "201.webp"))
+                    self.assertTrue(os.path.exists(os.path.join(tmpdir, "dds", "201.dds")))
 
                 unpatch_headshot_generator()
                 self.assertEqual(r_make.generate_player_headshot, original_fn)
         finally:
             unpatch_headshot_generator()
+
+
+class TestMakeHeadshotLocalOnly(unittest.TestCase):
+    """make_headshot uses only the local generator and static team colors."""
+
+    def test_team_colors_is_static_32_team_table(self):
+        import headshots.make_headshot as mh
+
+        self.assertEqual(len(mh._color_cache), 32)
+        for team, colors in mh._color_cache.items():
+            self.assertIs(mh.team_colors(team), colors)
+        self.assertEqual(mh.team_colors("panthers")["primary"]["hex"], "#0085CA")
+        self.assertEqual(mh.team_colors("CAR")["primary"]["hex"], "#0085CA")
+        self.assertEqual(mh.team_colors("Carolina Panthers")["primary"]["hex"], "#0085CA")
+
+    def test_team_colors_unknown_team_raises_clearly_without_model_call(self):
+        import headshots.make_headshot as mh
+
+        with mock.patch(
+            "headshots.local.generator.generate_headshot",
+            side_effect=AssertionError("no model call expected"),
+        ):
+            with self.assertRaises(ValueError) as ctx:
+                mh.team_colors("Not A Team")
+        self.assertIn("Unknown team", str(ctx.exception))
+        self.assertIn("Not A Team", str(ctx.exception))
+
+    def test_no_gemini_or_batch_api(self):
+        from pathlib import Path
+        import headshots.make_headshot as mh
+
+        source = Path(mh.__file__).read_text(encoding="utf-8")
+        for forbidden in (
+            "google.genai",
+            "GEMINI_API_KEY",
+            "genai",
+            "gemini",
+            "TEXT_MODEL",
+            "IMAGE_MODEL",
+            "build_batch_request",
+            "get_client",
+        ):
+            self.assertNotIn(forbidden, source)
+        self.assertFalse(hasattr(mh, "build_batch_request"))
+        self.assertFalse(hasattr(mh, "get_client"))
+        self.assertFalse(hasattr(mh, "IMAGE_MODEL"))
+        self.assertFalse(hasattr(mh, "TEXT_MODEL"))
+
+    def test_make_headshot_uses_local_generator_comfyui_default(self):
+        import headshots.make_headshot as mh
+
+        fake_png = create_dummy_png_bytes(64, 48)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_file = os.path.join(tmpdir, "player.png")
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch(
+                        "headshots.local.generator.generate_headshot",
+                        return_value=fake_png,
+                    ) as mock_gen:
+                res = mh.make_headshot(
+                    name="Marcus Stone",
+                    team="Rams",
+                    pos="QB",
+                    height="6'3\"",
+                    weight=220,
+                    age=24,
+                    out=out_file,
+                )
+            self.assertEqual(res, out_file)
+            with open(out_file, "rb") as handle:
+                self.assertEqual(handle.read(), fake_png)
+            mock_gen.assert_called_once()
+            kwargs = mock_gen.call_args.kwargs
+            self.assertEqual(kwargs["backend"], "comfyui")
+            self.assertIn("#003594", kwargs["prompt"])
+            self.assertIsNone(kwargs["ref_image"])
+
+    def test_make_headshot_respects_local_backend_env(self):
+        import headshots.make_headshot as mh
+
+        fake_png = create_dummy_png_bytes(32, 32)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_file = os.path.join(tmpdir, "player.png")
+            with mock.patch.dict(os.environ, {"LOCAL_HEADSHOT_BACKEND": "diffusers"}), \
+                    mock.patch(
+                        "headshots.local.generator.generate_headshot",
+                        return_value=fake_png,
+                    ) as mock_gen:
+                res = mh.make_headshot(
+                    name="Marcus Stone",
+                    team="Rams",
+                    pos="QB",
+                    height="6'3\"",
+                    weight=220,
+                    age=24,
+                    ref_image_bytes=b"ref-bytes",
+                    out=out_file,
+                    backend=None,
+                )
+            self.assertEqual(res, out_file)
+            kwargs = mock_gen.call_args.kwargs
+            self.assertEqual(kwargs["backend"], "diffusers")
+            self.assertEqual(kwargs["ref_image"], b"ref-bytes")
+
+    def test_make_headshot_missing_local_backend_raises_clearly(self):
+        import headshots.make_headshot as mh
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_file = os.path.join(tmpdir, "player.png")
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(RuntimeError) as ctx:
+                    mh.make_headshot(
+                        name="Marcus Stone",
+                        team="Rams",
+                        pos="QB",
+                        height="6'3\"",
+                        weight=220,
+                        age=24,
+                        out=out_file,
+                        backend="does-not-exist",
+                    )
+            msg = str(ctx.exception)
+            self.assertIn("Local headshot backend 'does-not-exist'", msg)
+            self.assertIn("No paid API fallback", msg)
+            self.assertFalse(os.path.exists(out_file))
+
+    def test_adapter_has_no_genai_mock_shape(self):
+        from pathlib import Path
+        import headshots.local.adapter as adapter
+
+        source = Path(adapter.__file__).read_text(encoding="utf-8")
+        for forbidden in ("google.genai", "genai", "_MockGenAIResponse"):
+            self.assertNotIn(forbidden, source)
+        self.assertFalse(hasattr(adapter, "_MockGenAIResponse"))
+
+    def test_headshot_modules_import_without_google_genai(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        script = (
+            "import sys\n"
+            "sys.modules['google'] = None\n"
+            "sys.modules['google.genai'] = None\n"
+            "import headshots.make_headshot\n"
+            "import headshots.rookie_headshots\n"
+            "import headshots.local.adapter\n"
+            "import headshots.coach_headshots\n"
+            "print('ok')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            cwd=repo_root,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("ok", proc.stdout)
 
 
 class TestCLI(unittest.TestCase):
@@ -745,7 +902,10 @@ class TestDonorSystem(unittest.TestCase):
         self.assertEqual(normalize_team("UNKNOWN_TEAM"), "UNKNOWN_TEAM")
 
     def test_donor_plate_resolution(self):
-        from headshots.local.donors import get_donor_plate
+        from headshots.local.donors import DEFAULT_DONOR_DIR, get_donor_plate
+
+        if not (DEFAULT_DONOR_DIR / "NO" / "tier2_skill_base.png").exists():
+            self.skipTest("git-ignored data/headshots/donors assets are not present in this checkout")
 
         # Test plate resolution for Saints 220 lbs (Tier 2)
         plate_info = get_donor_plate("NO", 220)

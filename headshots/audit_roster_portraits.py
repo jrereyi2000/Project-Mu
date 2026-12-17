@@ -129,10 +129,7 @@ def audit_madden_save(
     generated_count = 0
     if generate_missing and targets:
         logger.info(f"Generating 5-bracket inpainting portraits for {len(targets)} players...")
-        from headshots.local.adapter import patch_headshot_generator
         from headshots.rookie_headshots import generate_player_headshot
-
-        patch_headshot_generator(force=True)
 
         for p in targets:
             full_name = f"{p.get('first_name')} {p.get('last_name')}".strip()

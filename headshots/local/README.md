@@ -1,6 +1,6 @@
 # Project Mu — Local Headshot Generation Pipeline
 
-Standalone local portrait generation engine for Project Mu player and rookie headshots, designed to transition Project Mu from cloud image generation (`gemini-nano-banana-2.1`) to a dedicated local GPU (RTX 5070 Ti 16GB VRAM).
+Standalone local portrait generation engine for Project Mu player and rookie headshots, the only headshot image path since the paid cloud image API was retired (2026-12-16). ComfyUI is the primary backend (`LOCAL_HEADSHOT_BACKEND=comfyui`), with local diffusers, browser-command, and deterministic mock backends available; no paid API key or token route exists.
 
 References:
 - `docs/done/PC_MIGRATION_PLAN.md` §7.7
@@ -10,10 +10,11 @@ References:
 
 ## 1. Architecture & Overview
 
-In the cloud pipeline, player headshots are rendered via Gemini API calls in `headshots/make_headshot.py` and `headshots/rookie_headshots.py`. The local pipeline replaces only the image generation call with zero changes to downstream steps:
-- Prompts, appearance traits (`headshots/headshot_appearance_generator.py`), team jersey colors (`team_colors()`), `rembg` background cutout, and WebP compression (`static/players/{player_id}.webp`) remain identical.
+`headshots/make_headshot.py` and `headshots/rookie_headshots.py` generate every player headshot through this local pipeline (`generate_headshot()`); there is no paid API fallback, and team jersey colors come from the static 32-team table (`team_colors()`). Downstream steps are unchanged:
+- Prompts, appearance traits (`headshots/headshot_appearance_generator.py`), static `team_colors()`, `rembg` background cutout, and WebP compression (`static/players/{player_id}.webp`) remain identical.
 - Free re-renders: No per-image API costs or rate-limiting batch queues.
 - Execution speed: ~10–30s per 1024px portrait on an RTX 5070 Ti (a full rookie class of 250–300 players in 1–2 hours; an entire league of 1,829 players in one overnight run).
+- Optional offline subscription routes for canonical appearance edits (Antigravity `agy` sessions and the Codex subscription image-tool pattern in `tools/headshot_batch_codex.py`) are manual only and never use a paid API key or token.
 
 ### Package Layout
 
@@ -96,10 +97,10 @@ Maintains player facial likeness across seasons and career milestones:
 The pipeline seamlessly hooks into existing headshot scripts when activated via environment variables:
 
 ```bash
-# Enable local headshot generation
-export USE_LOCAL_HEADSHOTS=1
-# Optional: choose backend (defaults to mock if not configured)
-export LOCAL_HEADSHOT_BACKEND=diffusers
+# Local generation is always the headshot path; USE_LOCAL_HEADSHOTS=1 remains a legacy hook
+# Choose the local backend (make_headshot/rookie_headshots default to comfyui when unset)
+export LOCAL_HEADSHOT_BACKEND=comfyui
+# Other local backends: diffusers, browser, mock (deterministic tests/offline)
 ```
 
 ### Programmatic Usage
@@ -112,9 +113,9 @@ local_gen = get_local_generator_if_enabled()
 if local_gen:
     png_bytes = local_gen(prompt, seed=42)
 
-# Option B: Patch existing modules in-place
-patch_headshot_generator()
-# Now make_headshot() and rookie_headshots automatically use the local pipeline
+# Option B: Patch existing modules in-place to force a local backend
+patch_headshot_generator(force=True, backend="comfyui")
+# make_headshot() and rookie_headshots both use generate_headshot() locally either way
 ```
 
 ---

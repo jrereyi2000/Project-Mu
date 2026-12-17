@@ -4,7 +4,8 @@ Appearance line generator for fictional NFL player headshots.
 
 Samples skin tone, hair, facial hair, build, age cue, and attractiveness
 from weighted tables, seeded by name+team so a given player is always
-reproducible. Paste the output line into the Gemini Gem.
+reproducible. Feed the output line into the local headshot generator (ComfyUI
+primary) or an appearance packet.
 
 Usage:
   Single player:
