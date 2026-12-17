@@ -238,7 +238,8 @@ def test_usage_lists_the_muse_type(env: dict[str, str]) -> None:
     result = _run(env)
 
     assert result.returncode == 1
-    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2>" in result.stderr
+    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2>" in result.stderr
+    assert "|gemini|" not in result.stderr
     _assert_no_window(env)
 
 
@@ -310,21 +311,28 @@ def test_each_route_names_its_actor_for_the_switchboard(
 
 
 def test_a_bare_route_records_unknown_rather_than_jr(env: dict[str, str]) -> None:
-    for agent in ("claude", "gemini"):
-        result = _run(env, "--dry-run", f"bare-{agent}", agent, "/x")
+    result = _run(env, "--dry-run", "bare-claude", "claude", "/x")
 
-        assert result.returncode == 0, result.stderr
-        assert "MU_AGENT_MODEL=unknown" in result.stdout
+    assert result.returncode == 0, result.stderr
+    assert "MU_AGENT_MODEL=unknown" in result.stdout
+    _assert_no_window(env)
+
+
+def test_the_bare_gemini_route_is_retired(env: dict[str, str]) -> None:
+    """JR 2026-12-16 (Q6): the bare gemini CLI route is removed; Antigravity gemini-4-* routes stay."""
+    result = _run(env, "--dry-run", "gemini-cli", "gemini", "/x")
+
+    assert result.returncode == 2
+    assert "unknown agent" in result.stderr
     _assert_no_window(env)
 
 
 def test_route_model_overrides_reach_the_export(env: dict[str, str]) -> None:
     env.update({"MU_CLAUDE_MODEL": "claude-fable-5-1", "MU_CODEX_MODEL": "gpt-6.2-sol-xhigh",
-                "MU_GEMINI_MODEL": "gemini-4-argon-high", "MU_OPUS_MODEL": "claude-opus-5-6"})
+                "MU_OPUS_MODEL": "claude-opus-5-6"})
 
     assert "MU_AGENT_MODEL=claude-fable-5-1" in _run(env, "--dry-run", "o1", "claude", "/x").stdout
     assert "MU_AGENT_MODEL=gpt-6.2-sol-xhigh" in _run(env, "--dry-run", "o2", "codex", "/x").stdout
-    assert "MU_AGENT_MODEL=gemini-4-argon-high" in _run(env, "--dry-run", "o3", "gemini", "/x").stdout
     opus = _run(env, "--dry-run", "o4", "opus", "/x").stdout
     assert "MU_AGENT_MODEL=claude-opus-5-6" in opus and "--model claude-opus-5-6" in opus
     _assert_no_window(env)
@@ -339,7 +347,7 @@ def test_the_opencode_wrappers_set_the_actor_themselves(env: dict[str, str]) -> 
 
 
 @pytest.mark.parametrize("agent", ["claude", "opus", "claude-personal", "opus-personal",
-                                   "claude-auto", "opus-auto", "codex", "gemini", "argon",
+                                   "claude-auto", "opus-auto", "codex", "argon",
                                    "hydrogen", "argon2", "hydrogen2"])
 def test_only_codex_claude_and_agy_routes_get_a_window(env: dict[str, str], agent: str) -> None:
     """JR 2026-11-12: new windows are for codex, claude and agy; DeepSeek/Spark share the OpenCode one."""

@@ -3,7 +3,7 @@
 # Any agent, or JR, may run it. It only ever OPENS a new window; it never types into an existing one
 # (agents must never `tmux send-keys` into another agent's window).
 #
-#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
+#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
 #   e.g. tools/spawn_agent.sh builder-2 opus "/builder"
 #        tools/spawn_agent.sh gm-hiring codex "Pick up the HANDOFF addressed to gm-hiring on the board."
 #
@@ -49,7 +49,7 @@
 #   agent with auditor-class rights on both accounts, same as Hydrogen). All three export
 #   MU_AGENT_MODEL, which is how the audit skill tells the route and how /context-check knows it cannot
 #   read an Antigravity session, and use `agy -i` so the prompt opens an interactive session, as
-#   `gemini -i` does (JR, 2026-11-12: Hydrogen is a first-class agent with auditor-class rights, after
+#   an interactive session does (the bare `gemini -i` route was retired 2026-12-16, Q6; JR, 2026-11-12: Hydrogen is a first-class agent with auditor-class rights, after
 #   the blind trial in docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5).
 # - argon2, hydrogen2 and neon2 are the **second Antigravity account** (JR, 2026-11-20; neon2 added
 #   2026-11-28): the CLI is `agy2`, which takes the same arguments and serves the same models, so the
@@ -65,8 +65,9 @@
 # - Every route this script starts carries MU_AGENT_MODEL so the switchboard records the actor that threw a
 #   switch (personality/features.py _actor), not an assumed JR: the route's own model pin for opus, codex,
 #   argon, hydrogen and neon; the OpenCode wrappers export it for deepseek and muse; bare `claude`
-#   and `gemini` have no pinned model, so they record `unknown` (CLAUDE.md: never guess a model) unless
-#   MU_CLAUDE_MODEL / MU_GEMINI_MODEL names it.
+#   has no pinned model, so it records `unknown` (CLAUDE.md: never guess a model) unless
+#   MU_CLAUDE_MODEL names it. The bare `gemini` CLI route and GEMINI.md were retired 2026-12-16 (Q6);
+#   Antigravity gemini-4-* routes stay.
 set -euo pipefail
 
 caller_is_deepseek() {
@@ -89,7 +90,7 @@ caller_is_deepseek() {
 
 dry=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
-usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
+usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
 label="${1:?$usage}"
 agent="${2:?$usage}"
 prompt="${3:-}"
@@ -137,7 +138,6 @@ case "$agent" in
   deepseek)        model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
   muse)            model=""; cmd=("$here/muse_session.sh" --prompt "$prompt") ;;
   codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; cmd=(codex "$prompt") ;;
-  gemini)          model="${MU_GEMINI_MODEL:-unknown}"; cmd=(gemini -i "$prompt") ;;
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
   hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
                    cmd=(agy --model "$model" -i "$prompt") ;;
@@ -152,7 +152,7 @@ case "$agent" in
   neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
                    model="${model//gemini-4-neon2/gemini-4-neon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, muse, codex, gemini, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
+  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, muse, codex, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
 esac
 
 # The route marker the switchboard reads. deepseek and muse set it inside their own wrappers.
