@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from engines import coaching_carousel as cc
 from engines import gm_llm
 from engines.agent_loops import base
 from engines.tuning import feature_readers_owners as RO
@@ -66,6 +67,22 @@ class TreeCursor:
 
     def fetchone(self):
         return self._last[0] if self._last else None
+
+
+def test_staff_tree_column_probes_are_schema_qualified_and_shared(monkeypatch):
+    """Both the carousel writer and the reader name a schema in the probe (M-5383 F2)."""
+    cur = TreeCursor(columns=True)
+    assert RO._staff_tree_columns(cur) is True
+    probes = [s for s in cur.sql if "information_schema.columns" in s]
+    assert probes and all("table_schema = current_schema()" in s for s in probes)
+    writer_cur = TreeCursor(columns=True)
+    assert cc._staff_tree_columns(writer_cur) == {"tree_edge", "tree_shadow"}
+    assert all("table_schema = current_schema()" in s for s in writer_cur.sql)
+    # The reader delegates to the carousel probe, so there is only one column check to keep in sync.
+    monkeypatch.setattr(cc, "_staff_tree_columns", lambda c: set())
+    assert RO._staff_tree_columns(object()) is False
+    monkeypatch.setattr(cc, "_staff_tree_columns", lambda c: {"tree_edge", "tree_shadow"})
+    assert RO._staff_tree_columns(object()) is True
 
 
 def test_coaching_tree_reader_prefers_new_columns_and_reports_storage(tmp_path):

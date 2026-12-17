@@ -642,7 +642,10 @@ def test_coach_loop_reports_the_llm_half_not_measured_under_mu_no_llm(monkeypatc
     assert llm_half["value"]["mu_no_llm"] is True and llm_half["value"]["model_backed"] == 0
     assert "MU_NO_LLM" in (llm_half["note"] or "")
     assert metric(section, "model_share")["value"] == 0.0
+    assert metric(section, "model_share")["status"] == R.NOT_MEASURED
+    assert "not measured" in metric(section, "model_share")["note"]
     assert metric(section, "model_decisions")["value"] == 0
+    assert metric(section, "model_decisions")["status"] == R.NOT_MEASURED
     assert section["status"] == R.REPORT_ONLY          # zero model calls is reported, never a silent pass
 
 
@@ -653,6 +656,9 @@ def test_coach_loop_reports_model_share_when_model_decisions_are_recorded(monkey
     assert metric(section, "llm_half")["status"] == R.REPORT_ONLY
     assert metric(section, "llm_half")["value"] == {"model_backed": 1, "model": 1, "rejected": 0,
                                                     "mu_no_llm": False}
+    assert metric(section, "model_decisions")["status"] == R.REPORT_ONLY
+    assert metric(section, "model_decisions")["value"] == 1
+    assert metric(section, "model_share")["status"] == R.REPORT_ONLY
     assert metric(section, "model_share")["value"] == 0.5
     assert section["status"] == R.PASS
 
@@ -666,6 +672,9 @@ def test_player_loop_reports_its_llm_half_and_model_sources(monkeypatch):
     assert metric(section, "llm_half")["status"] == R.NOT_MEASURED
     assert metric(section, "llm_half")["value"]["mu_no_llm"] is True
     assert metric(section, "model_decisions")["value"] == 0
+    assert metric(section, "model_decisions")["status"] == R.NOT_MEASURED
+    assert metric(section, "model_share")["status"] == R.NOT_MEASURED
+    assert "not measured" in metric(section, "model_share")["note"]
 
     model_row = loop_row(tick=3, kind="CONTRACT", persona_type="player", chosen_key="ACCEPT",
                          policy_key="COUNTER_MIN", choice_source="MODEL",
@@ -674,4 +683,7 @@ def test_player_loop_reports_its_llm_half_and_model_sources(monkeypatch):
     monkeypatch.delenv("MU_NO_LLM", raising=False)
     model = read(Database(loop_rows=[model_row]), "player_loop")
     assert metric(model, "llm_half")["status"] == R.REPORT_ONLY
-    assert metric(model, "model_decisions")["value"] == 1 and metric(model, "model_share")["value"] == 1.0
+    assert metric(model, "model_decisions")["status"] == R.REPORT_ONLY
+    assert metric(model, "model_decisions")["value"] == 1
+    assert metric(model, "model_share")["status"] == R.REPORT_ONLY
+    assert metric(model, "model_share")["value"] == 1.0

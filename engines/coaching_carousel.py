@@ -906,10 +906,16 @@ def _table_exists(cur, table):
 
 
 def _staff_tree_columns(cur):
-    """The subset of STAFF_TREE_COLUMNS present on staff_moves (empty on a pre-2027_03_10 database)."""
+    """The subset of STAFF_TREE_COLUMNS present on staff_moves (empty on a pre-2027_03_10 database).
+
+    Schema-qualified with `current_schema()` so a same-named table in another schema can never make the probe
+    report the columns while the unqualified INSERT targets public staff_moves (M-5383 F2). The feature reader
+    shares this one probe.
+    """
     try:
         cur.execute("SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name = 'staff_moves' AND column_name = ANY(%s)", (list(STAFF_TREE_COLUMNS),))
+                    "WHERE table_schema = current_schema() AND table_name = 'staff_moves' "
+                    "AND column_name = ANY(%s)", (list(STAFF_TREE_COLUMNS),))
         rows = cur.fetchall() or []
         names = {r[0] for r in rows if r and r[0] in STAFF_TREE_COLUMNS}
         return names if {"tree_edge", "tree_shadow"} <= names else set()

@@ -473,16 +473,12 @@ def read_owner_hiring(cur, ctx):
 
 # ---------------------------------------------------------------------------- coaching_tree_hiring
 def _staff_tree_columns(cur):
-    """True when the 2027_03_10 explicit staff_moves tree columns are present (fail-soft false)."""
-    try:
-        cur.execute("SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name = 'staff_moves' AND column_name = ANY(%s)",
-                    (["tree_edge", "tree_shadow"],))
-        rows = cur.fetchall() or []
-        names = {r[0] for r in rows if r and r[0]}
-        return {"tree_edge", "tree_shadow"} <= names
-    except Exception:                                               # noqa: BLE001 - legacy schema fallback
-        return False
+    """True when the 2027_03_10 explicit staff_moves tree columns are present (fail-soft false).
+
+    Uses the carousel's schema-qualified probe so writer and reader share one answer (M-5383 F2).
+    """
+    from engines import coaching_carousel as cc
+    return bool(cc._staff_tree_columns(cur))
 
 
 def read_coaching_tree_hiring(cur, ctx):

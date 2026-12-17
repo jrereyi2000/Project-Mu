@@ -48,13 +48,17 @@ December follow-ups `bc89f89f`, `70f0d505`, `935c9377`, `2eb73524`) are already 
 3. **Safe `MU_NO_LLM` handling:** `engines/agent_loops/base.model_choice` and `engines/gm_llm.call` refuse any
    callable while `MU_NO_LLM` is on (policy fallback, no API call). `feature_readers_office` adds explicit
    `model_decisions`, `model_share` and `llm_half` metrics to `coach_loop` and `player_loop`; zero model-backed
-   decisions yields an explicit `NOT_MEASURED` `llm_half` naming `MU_NO_LLM` / the need for a deliberate
-   `MU_NO_LLM=0` week, never a silent zero. No paid API is called by any reader/test.
+   decisions yields `NOT_MEASURED` on all three (with the `0` / `0.0` values kept as telemetry), never a silent
+   zero, while model-backed decisions are `REPORT_ONLY`. No paid API is called by any reader/test.
 4. **Tests (`tests/test_p5_gaps_closure.py` + targeted updates):** migration text/ledger/mirror checks; carousel
-   column persistence and legacy fallback; reader column precedence; `MU_NO_LLM` no-call enforcement for
-   `agent_loops.base`/`gm_llm`; `llm_half` reporting in both loops; assertions that the existing shadow records,
-   file-only evidence, and D1–D4 `not scorable in P5` / `REPORT_ONLY` markers remain wired through
-   `feature_compare`.
+   column persistence and legacy fallback; reader column precedence; shared schema-qualified `staff_moves` column
+   probe (`table_schema = current_schema()`); `MU_NO_LLM` no-call enforcement for `agent_loops.base`/`gm_llm`;
+   `model_decisions`/`model_share`/`llm_half` statuses in both loops. The existing shadow records, file-only
+   evidence, and D1–D4 `not scorable in P5` / `REPORT_ONLY` markers are verified by the pre-existing
+   `tests/test_feature_compare.py`, `tests/test_p5_11_shadow_observability.py`,
+   `tests/test_p5_shadow_migration.py`, `tests/test_feature_readers_owners.py` and
+   `tests/test_watch_save_shadow_summaries.py`; this batch ran those tests and did not add new assertions for
+   them.
 5. **Docs:** `PROJECT_SPEC.md` (staff_moves columns, P5 readers/shadow entry, MU_NO_LLM seam),
    `docs/reference/P5_REPORT_READINESS.md` and `docs/reference/TRADEOFF_REGISTER.md` T-36 closure status.
    External real-NFL datasets (D1–D4) stay with `t35-data-gaps` / JR data decisions; no T-35 files are touched.
@@ -78,5 +82,19 @@ decision, not a silent pass.
 - Scratch PostgreSQL `mu_scratch_p5_gaps_closure_test`: `db/init_db.sql` loaded cleanly and showed all six
   `staff_moves` columns; `2027_03_10_staff_moves_tree_provenance.sql` re-applied idempotently (`EXIT:0`); database
   dropped. No live/canonical DB was written.
-- Commits (main): `10cb094a` (docs/register/spec), `67014342` (migration/schema/code/tests/plan); trailer
-  `Model: deepseek-v4.1-flash` on both.
+- Commits (main): `10cb094a` (docs/register/spec), `67014342` (migration/schema/code/tests/plan), `b2a2a2b`
+  (verification note); trailer `Model: deepseek-v4.1-flash` on all three.
+
+## 5. Audit follow-up (M-5383 F1-F4, 2026-12-17)
+
+- **F1:** `_llm_half_metrics` now marks `model_decisions` and `model_share` `NOT_MEASURED` whenever there are zero
+  model-backed decisions (matching `llm_half` and PROJECT_SPEC), keeping `0` / `0.0` as telemetry and
+  `REPORT_ONLY` when model-backed decisions exist; tests assert both statuses in both loops.
+- **F2:** the carousel and reader share one `staff_moves` column probe with
+  `table_schema = current_schema()`, so a same-named table in another schema cannot make the INSERT FAIL; a test
+  asserts the qualified SQL and the reader delegation, and the migration/ledger checksum and idempotent re-apply
+  were re-checked on a dropped `mu_scratch_fix_p5_gaps_test` database.
+- **F3:** the Repository Layout tree now lists `tests/test_p5_gaps_closure.py` and this plan.
+- **F4:** §2.4 above now attributes shadow/file/D1–D4 coverage to the pre-existing tests (not this batch), and
+  the readiness doc/spec say the same. `10cb094a`'s commit message/order stays as history; this plan is the
+  corrected closure record.

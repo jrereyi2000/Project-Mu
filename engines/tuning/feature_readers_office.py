@@ -1020,17 +1020,20 @@ def _llm_half_metrics(counts):
     if not model_backed:
         note = ("not measured: 0 model-backed decisions (MU_NO_LLM=1 or no model backend; a tuning ingest forces "
                 "MU_NO_LLM=1, so the model half needs a deliberate MU_NO_LLM=0 week with a model backend)")
+        share_note = "not measured: 0 model-backed decisions; covers choice_source MODEL and MODEL_REJECTED"
+    else:
+        share_note = "covers choice_source MODEL and MODEL_REJECTED over every loop decision"
+    status = REPORT_ONLY if model_backed else NOT_MEASURED
     return [
         _metric("model_decisions", "model-backed decisions", model_backed if decisions else None,
-                status=REPORT_ONLY if decisions else NOT_MEASURED, note=note),
+                status=status, note=note),
         _metric("model_share", "model-backed decision share",
                 round(model_backed / decisions, 4) if decisions else None,
-                status=REPORT_ONLY if decisions else NOT_MEASURED,
-                note="covers choice_source MODEL and MODEL_REJECTED over every loop decision"),
+                status=status, note=share_note),
         _metric("llm_half", "LLM half observed",
                 {"model_backed": model_backed, "model": model_chosen, "rejected": rejected,
                  "mu_no_llm": disabled},
-                status=REPORT_ONLY if model_backed else NOT_MEASURED, note=note),
+                status=status, note=note),
     ]
 
 
