@@ -10,12 +10,14 @@ change still refuses (D4, `2027_02_30_fact_gate.sql`).
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 
 import pytest
 
 from db import migrate
+from tests.test_init_db_schema import CREATE, DROPPED_OBSOLETE_HISTORY_OBJECTS
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ADMIN = "host=localhost dbname=postgres user=postgres password=postgres connect_timeout=3"
@@ -267,6 +269,22 @@ def test_init_db_ledger_block_lists_every_migration_with_its_checksum():
     assert migrate.BLOCK_START in block and migrate.BLOCK_END in block
 
 
+def test_only_documented_dropped_objects_are_missing_from_init_db():
+    """P1-03: the migration-created objects a fresh db/init_db.sql build lacks are exactly the documented
+    history-staging set, keyed by (file, name), and 2027_03_09 drops every one of them on a pre-U14 database."""
+    init = (ROOT / "db" / "init_db.sql").read_text().lower()
+    missing = set()
+    for path in sorted((ROOT / "db" / "migrations").glob("*.sql")):
+        for kind, name in CREATE.findall(path.read_text().lower()):
+            noun = kind.split()[-1]
+            if not re.search(rf"\b{noun}\s+(if\s+not\s+exists\s+)?{name}\b", init):
+                missing.add((path.name, name))
+    assert missing == DROPPED_OBSOLETE_HISTORY_OBJECTS
+    drop = (ROOT / "db" / "migrations" / "2027_03_09_drop_obsolete_history_staging.sql").read_text().lower()
+    for _, name in sorted(DROPPED_OBSOLETE_HISTORY_OBJECTS):
+        assert re.search(rf"\bdrop\s+(?:table|index)\s+if\s+exists\s+{name}\b", drop), name
+
+
 def test_sync_init_db_is_idempotent(tmp_path):
     init = tmp_path / "init_db.sql"
     init.write_text((ROOT / "db" / "init_db.sql").read_text())
@@ -327,7 +345,8 @@ def test_a_fresh_init_db_build_reports_every_migration_applied(fresh):
 
 @pytest.mark.integration
 def test_madden_test_matches_a_fresh_init_db_build(fresh):
-    """P1-03: the fully-migrated database and db/init_db.sql describe the same schema."""
+    """P1-03: the fully-migrated database (including 2027_03_09_drop_obsolete_history_staging.sql, which
+    removes the dead U14 history staging tables on pre-U14 databases) and db/init_db.sql describe the same schema."""
     with _connect("madden_test") as migrated, _connect(fresh) as rebuilt:
         diffs = migrate.compare_schemas(migrate.schema_snapshot(migrated), migrate.schema_snapshot(rebuilt),
                                         ("madden_test", fresh))
@@ -447,7 +466,7 @@ def test_the_wave_1_migrations_are_no_ops_on_a_fresh_init_db_build():
     wave = ["2027_01_20_press_conferences.sql", "2027_02_02_owners_scouts_voters.sql",
             "2027_02_06_compensatory_draft_picks.sql", "2027_02_07_staff_contracts_and_full_control.sql",
             "2027_02_07_staff_development_award.sql", "2027_02_08_nflpa_report_cards.sql",
-            "2027_02_09_init_db_parity.sql"]
+            "2027_02_09_init_db_parity.sql", "2027_03_09_drop_obsolete_history_staging.sql"]
     admin.execute(f"DROP DATABASE IF EXISTS {scratch} WITH (FORCE)")
     admin.execute(f"CREATE DATABASE {scratch}")
     try:
