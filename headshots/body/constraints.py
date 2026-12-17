@@ -18,7 +18,7 @@ from . import tables
 #: photograph, whatever the curve profile asks for.
 HARD_IN = {
     "bust_in": (23.0, 65.0),
-    "underbust_in": (21.0, 52.0),
+    "underbust_in": (20.0, 52.0),
     "waist_in": (14.0, 58.0),
     "high_hip_in": (26.0, 72.0),
     "hip_in": (28.0, 75.0),
