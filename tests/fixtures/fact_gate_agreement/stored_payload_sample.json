@@ -1,0 +1,149 @@
+{
+  "name": "stored fact-gate payload sample (veracity.jsonl rows, claims only)",
+  "rows": [
+    {
+      "slot": "Slot 4",
+      "model": "gemini-3.8-flash",
+      "counts": {
+        "SUPPORTED": 12,
+        "CONTRADICTED": 2,
+        "UNSUPPORTED": 26
+      },
+      "claims": [
+        {
+          "claim": "George Crawford led the Carolina Panthers to a 16-0 record.",
+          "verdict": "SUPPORTED",
+          "evidence": "Carolina Panthers (ID: 11) 16-0, PF 869, PA 295",
+          "derived": false
+        },
+        {
+          "claim": "The Panthers scored 869 points, an NFL scoring record.",
+          "verdict": "SUPPORTED",
+          "evidence": "Carolina Panthers (ID: 11) 16-0, PF 869, PA 295",
+          "derived": false
+        },
+        {
+          "claim": "The Panthers averaged over 54 points per game (869 across 16 games).",
+          "verdict": "SUPPORTED",
+          "evidence": "16-0, PF 869, PA 295",
+          "derived": true
+        },
+        {
+          "claim": "Crawford threw for 5,555 passing yards, 69 touchdowns, and one interception.",
+          "verdict": "UNSUPPORTED",
+          "evidence": "",
+          "derived": false
+        }
+      ],
+      "source": "verify_output/model_compare/20261112_053537/veracity.jsonl"
+    },
+    {
+      "slot": "Slot 4",
+      "model": "muse-spark-1.3-contributor",
+      "counts": {
+        "SUPPORTED": 14,
+        "CONTRADICTED": 3,
+        "UNSUPPORTED": 23
+      },
+      "claims": [
+        {
+          "claim": "George Crawford threw for 5,555 yards, 69 touchdowns and 1 interception, with 636 rushing yards and 4 rushing scores",
+          "verdict": "UNSUPPORTED",
+          "evidence": "",
+          "derived": false
+        },
+        {
+          "claim": "The Panthers went 16-0",
+          "verdict": "SUPPORTED",
+          "evidence": "Carolina Panthers (ID: 11) 16-0, PF 869",
+          "derived": false
+        },
+        {
+          "claim": "Carolina scored 869 points",
+          "verdict": "SUPPORTED",
+          "evidence": "PF 869, PA 295, diff +574",
+          "derived": false
+        },
+        {
+          "claim": "Carolina's point differential was +574",
+          "verdict": "SUPPORTED",
+          "evidence": "PA 295, diff +574",
+          "derived": false
+        }
+      ],
+      "source": "verify_output/model_compare/20261112_053537/veracity.jsonl"
+    },
+    {
+      "slot": "Hero Slot",
+      "model": "glm-5.3-flash",
+      "counts": {
+        "SUPPORTED": 35,
+        "CONTRADICTED": 6,
+        "UNSUPPORTED": 0
+      },
+      "claims": [
+        {
+          "claim": "Minnesota played the league's hardest schedule.",
+          "verdict": "CONTRADICTED",
+          "evidence": "Rams ... strength_of_schedule: 2.2; Vikings 1.9",
+          "derived": false
+        },
+        {
+          "claim": "Jason Rivers hit Elton Truman for a 33-yard touchdown.",
+          "verdict": "CONTRADICTED",
+          "evidence": "Jason Rivers 33-yard touchdown pass to Eli Truman",
+          "derived": false
+        },
+        {
+          "claim": "Denver's point differential says it is even worse than its 6-10 record.",
+          "verdict": "CONTRADICTED",
+          "evidence": "Broncos ... expected_wins: 7.9",
+          "derived": false
+        },
+        {
+          "claim": "Titans and Jets both threw for over 300 yards with zero turnovers.",
+          "verdict": "CONTRADICTED",
+          "evidence": "OT 6:16 TEN: TEN recovered a fumble",
+          "derived": false
+        }
+      ],
+      "source": "verify_output/model_compare/20261217_model_cast_blind/veracity.jsonl"
+    },
+    {
+      "slot": "Hero Slot",
+      "model": "glm-5.3",
+      "counts": {
+        "SUPPORTED": 38,
+        "CONTRADICTED": 0,
+        "UNSUPPORTED": 2
+      },
+      "claims": [
+        {
+          "claim": "The 12-4 Jaguars have a worse point differential than the 8-8 Jets",
+          "verdict": "SUPPORTED",
+          "evidence": "Jaguars diff +53; Jets diff +63",
+          "derived": false
+        },
+        {
+          "claim": "Jets outscored opponents by ten more points than Jaguars",
+          "verdict": "SUPPORTED",
+          "evidence": "+63 vs +53, ten points",
+          "derived": true
+        },
+        {
+          "claim": "Two games went to overtime, both ending on 50-plus yard field goals (55 in Jersey, 52 in New Orleans)",
+          "verdict": "SUPPORTED",
+          "evidence": "Delmonte 55-yard OT FG; Swanson 52-yard OT FG",
+          "derived": false
+        },
+        {
+          "claim": "Three teams led by double digits and lost",
+          "verdict": "SUPPORTED",
+          "evidence": "IND led 20-6; SF led 14-3; DEN led 24-13",
+          "derived": false
+        }
+      ],
+      "source": "verify_output/model_compare/20261217_model_cast_blind/veracity.jsonl"
+    }
+  ]
+}

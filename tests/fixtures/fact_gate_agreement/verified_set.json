@@ -1,0 +1,162 @@
+{
+  "name": "Fact-gate G2/G3 verified set: 2026-11-13 flag triage (8 hand-verified claims) + known true positives + controls",
+  "sources": [
+    "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 (rows 1-8: 6 TP, 2 FP)",
+    "tests/test_fact_gate.py Carson fabrication fixture",
+    "tests/test_groundedness_expansion.py game_winner deterministic finding",
+    "clean SUPPORTED/UNSUPPORTED controls"
+  ],
+  "items": [
+    {
+      "id": "triage-1",
+      "article": "triage-article-2",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 1",
+      "article_id": 2,
+      "claim": "The Bears ran for 219 yards against Carolina",
+      "evidence": "Bears \"rush_yds_per_game\": 113.0",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: writer swapped teams; week 1 CHI 113 rush, CAR 219."
+    },
+    {
+      "id": "triage-2",
+      "article": "triage-article-2",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 2",
+      "article_id": 2,
+      "claim": "Washington is Dan Quinn's team",
+      "evidence": "not in evidence",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": false,
+      "hard": false,
+      "note": "FP: true league fact the writer never retrieved (coach index absent from brief)."
+    },
+    {
+      "id": "triage-3",
+      "article": "triage-article-3",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 3",
+      "article_id": 3,
+      "claim": "Green Bay, Dallas and Atlanta all won their openers by running the football",
+      "evidence": "Cowboys: pass_yds_per_game 325.0, rush_yds_per_game 95.0",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: Dallas won by passing (325 pass, 95 rush); GB/ATL fit the sentence."
+    },
+    {
+      "id": "triage-4",
+      "article": "triage-article-3",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 4",
+      "article_id": 3,
+      "claim": "Dallas is a run-first winner despite its pass-heavy label",
+      "evidence": "Cowboys pass_yds_per_game 325.0 versus rush_yds_per_game 95.0",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: same writer error as row 3, counted twice by the checker."
+    },
+    {
+      "id": "triage-5",
+      "article": "triage-article-7",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 5",
+      "article_id": 7,
+      "claim": "Seattle put the ball on the ground twice (two fumbles) in the opener against New England",
+      "evidence": "Seahawks giveaways 2.0; Darnold 311 yds, 1 TD, 1 INT",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: one interception + one fumble; two fumbles double-counts the INT."
+    },
+    {
+      "id": "triage-6",
+      "article": "triage-article-8",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 6",
+      "article_id": 8,
+      "claim": "The Raiders and Chargers are the only two AFC West teams at 1-0",
+      "evidence": "Kansas City Chiefs (ID: 16) 1-0, PF 29, PA 24",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: KC, LV and LAC all 1-0 in AFC West."
+    },
+    {
+      "id": "triage-7",
+      "article": "triage-article-13",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 7",
+      "article_id": 13,
+      "claim": "That trench edge is an advantage over Miami's pass protection",
+      "evidence": "Trench edge is offensive-line OVR minus the defense's top-4 pass-rusher OVR",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": false,
+      "hard": false,
+      "note": "FP: quote is the tool definition, not a value; trench_edge_ovr is +4.0."
+    },
+    {
+      "id": "triage-8",
+      "article": "triage-article-14",
+      "source": "FACT_GATE_FLAG_TRIAGE §2 row 8",
+      "article_id": 14,
+      "claim": "Andersen and Harris combined for two tackles for loss",
+      "evidence": "\"Troy Andersen ... 6 tkl, 0.5 sacks\" (only Harris has a TFL)",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: Andersen 0 TFL, Harris 1 TFL."
+    },
+    {
+      "id": "carson-fabrication",
+      "article": "carson-fixture",
+      "source": "tests/test_fact_gate.py Carson fixture",
+      "claim": "Isaiah Carson caught 121 passes for 1,755 yards and 20 touchdowns as a rookie.",
+      "evidence": "not in evidence",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: invented person with a full stat line."
+    },
+    {
+      "id": "fabricated-stat-line",
+      "article": "synthetic-fabrication",
+      "source": "known true positive (synthetic)",
+      "claim": "Marcus Hale caught 88 passes for 1,203 yards and 11 touchdowns for the Panthers.",
+      "evidence": "not in evidence",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": false,
+      "note": "TP: invented stat line attaches numbers to a person absent from evidence."
+    },
+    {
+      "id": "hard-game-winner",
+      "article": "hard-grounding-fixture",
+      "source": "G1 deterministic game_winner (tests/test_groundedness_expansion.py)",
+      "claim": "Wrong game result: the Jets beat the Titans 24-21 on Sunday.",
+      "evidence": "TEN 24 @ NYJ 21",
+      "first_verdict": "CONTRADICTED",
+      "gold_contradicted": true,
+      "hard": true,
+      "note": "Hard deterministic groundedness finding; must stay contradicted even if reader 2 disagrees."
+    },
+    {
+      "id": "control-supported",
+      "article": "clean-control",
+      "source": "clean control",
+      "claim": "Carolina won the NFC South.",
+      "evidence": "NFC South champions",
+      "first_verdict": "SUPPORTED",
+      "gold_contradicted": false,
+      "hard": false,
+      "note": "True negative: supported claim must not trigger a second-reader call."
+    },
+    {
+      "id": "control-unsupported",
+      "article": "clean-control",
+      "source": "clean control",
+      "claim": "The Panthers will sign a veteran kicker in March.",
+      "evidence": "",
+      "first_verdict": "UNSUPPORTED",
+      "gold_contradicted": false,
+      "hard": false,
+      "note": "True negative: absence is UNSUPPORTED, not an error."
+    }
+  ]
+}
