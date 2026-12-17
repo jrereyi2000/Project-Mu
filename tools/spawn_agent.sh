@@ -138,7 +138,7 @@ case "$agent" in
   deepseek)        model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
   deepseek-u)      model=""; cmd=("$here/venice_session.sh" --prompt "$prompt") ;;
   muse)            model=""; cmd=("$here/muse_session.sh" --prompt "$prompt") ;;
-  codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; cmd=(codex "$prompt") ;;
+  codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; effort="${MU_CODEX_REASONING_EFFORT:-high}"; cmd=(codex --model "$model" -c "model_reasoning_effort=\"$effort\"" "$prompt") ;;
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
   hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
                    cmd=(agy --model "$model" -i "$prompt") ;;
