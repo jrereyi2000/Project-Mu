@@ -1,0 +1,1763 @@
+{
+ "_doc": "Prompt-facing string and weight tables for FaceForge, extracted verbatim from the original Project Mu likeness, style and hair modules; faceforge/beauty.py is the baddie-type table. Do not edit string content without a reviewed diff — golden tests lock the bytes.",
+ "style": {
+  "EXPRESSION": "Natural skin texture with visible pores and realistic imperfections, not airbrushed and not beautified. Relaxed, confident expression with a slight closed-mouth smile, looking straight into the camera, head level, shoulders squared with a very slight turn.",
+  "FRAMINGS": {
+   "headshot": "Framing: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.",
+   "neck": "Framing: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.",
+   "collarbone": "Framing: head, neck and collarbone reference crop cut off cleanly just below the collarbone line, with the head filling about 60-65% of the frame height, centered, and a small amount of headroom. The neck and collarbones are visible; no shoulders, no chest, no arms are in frame."
+  },
+  "BACKGROUNDS": {
+   "white": "The background is a perfectly seamless pure white (#FFFFFF) studio backdrop with no gradient, vignette, floor, or wall visible.",
+   "grey": "The background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.",
+   "transparent": "The background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject."
+  },
+  "LIGHTING": "Lighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.",
+  "PHOTOGRAPHIC": "Photographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.",
+  "EXCLUSIONS": "Do not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.",
+  "REALISM": "Make it look as realistic as possible.",
+  "NECK_EXCLUSIONS": "No clothing, collar, shoulders, chest or arms appear in the image.",
+  "COLLARBONE_EXCLUSIONS": "No clothing, collar, shoulders, chest or arms appear in the image.",
+  "GARMENTS": {
+   "jersey": "The subject wears the official {TEAM} home jersey in {PRIMARY} ({PRIMARY_HEX}) with {SECONDARY} ({SECONDARY_HEX}) and white shoulder stripes and a ribbed v-neck collar, with realistic mesh texture and natural fabric folds. No helmet, hat, chains, or other accessories.",
+   "tee": "The subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.",
+   "tee-grey": "The subject wears a plain heather-grey crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories."
+  }
+ },
+ "compiler": {
+  "TONES": [
+   "light",
+   "light-olive",
+   "medium tan",
+   "medium-deep brown",
+   "deep brown"
+  ],
+  "TONE_W": [
+   40,
+   12,
+   20,
+   16,
+   12
+  ],
+  "RACE_TONES": {
+   "black-american": [
+    3,
+    3,
+    9,
+    40,
+    45
+   ],
+   "white-american": [
+    55,
+    15,
+    18,
+    9,
+    3
+   ],
+   "latino": [
+    20,
+    12,
+    30,
+    25,
+    13
+   ],
+   "east-asian": [
+    35,
+    25,
+    30,
+    8,
+    2
+   ],
+   "asian-american": [
+    35,
+    25,
+    30,
+    8,
+    2
+   ],
+   "south-asian": [
+    15,
+    20,
+    35,
+    22,
+    8
+   ],
+   "southeast-asian": [
+    18,
+    22,
+    35,
+    18,
+    7
+   ],
+   "pacific-islander": [
+    10,
+    18,
+    32,
+    25,
+    15
+   ],
+   "native-american": [
+    20,
+    15,
+    30,
+    22,
+    13
+   ],
+   "middle-eastern": [
+    18,
+    25,
+    30,
+    18,
+    9
+   ]
+  },
+  "RACE_TEXTURES": {
+   "black-american": [
+    6,
+    8,
+    22,
+    64
+   ],
+   "white-american": [
+    58,
+    30,
+    10,
+    2
+   ],
+   "latino": [
+    26,
+    24,
+    26,
+    24
+   ],
+   "east-asian": [
+    82,
+    12,
+    4,
+    2
+   ],
+   "asian-american": [
+    82,
+    12,
+    4,
+    2
+   ],
+   "south-asian": [
+    45,
+    30,
+    18,
+    7
+   ],
+   "southeast-asian": [
+    60,
+    25,
+    12,
+    3
+   ],
+   "pacific-islander": [
+    30,
+    30,
+    25,
+    15
+   ],
+   "native-american": [
+    45,
+    25,
+    18,
+    12
+   ],
+   "middle-eastern": [
+    30,
+    25,
+    22,
+    23
+   ]
+  },
+  "RACE_LABELS": {
+   "black-american": "Black American",
+   "white-american": "white American",
+   "latino": "Latino",
+   "east-asian": "East Asian",
+   "asian-american": "Asian American",
+   "south-asian": "South Asian",
+   "southeast-asian": "Southeast Asian",
+   "pacific-islander": "Pacific Islander",
+   "native-american": "Native American",
+   "middle-eastern": "Middle Eastern"
+  },
+  "UNDERTONES": [
+   [
+    "warm",
+    34
+   ],
+   [
+    "neutral",
+    26
+   ],
+   [
+    "cool",
+    20
+   ],
+   [
+    "golden",
+    12
+   ],
+   [
+    "olive",
+    8
+   ]
+  ],
+  "HAIR_TEXTURES": [
+   "straight",
+   "wavy",
+   "curly",
+   "coily"
+  ],
+  "TEXTURE_W": [
+   [
+    55,
+    30,
+    13,
+    2
+   ],
+   [
+    45,
+    30,
+    22,
+    3
+   ],
+   [
+    30,
+    25,
+    30,
+    15
+   ],
+   [
+    8,
+    12,
+    25,
+    55
+   ],
+   [
+    3,
+    5,
+    12,
+    80
+   ]
+  ],
+  "HAIR_LENGTHS": [
+   "shaved",
+   "cropped",
+   "short",
+   "medium",
+   "long"
+  ],
+  "HAIR_LENGTH_W": {
+   "man": {
+    "shaved": 4,
+    "cropped": 34,
+    "short": 42,
+    "medium": 14,
+    "long": 6
+   },
+   "woman": {
+    "shaved": 1,
+    "cropped": 5,
+    "short": 24,
+    "medium": 30,
+    "long": 40
+   }
+  },
+  "HAIR_LENGTH_HINTS": [
+   [
+    "bald",
+    "shaved"
+   ],
+   [
+    "buzz",
+    "cropped"
+   ],
+   [
+    "crew cut",
+    "cropped"
+   ],
+   [
+    "cropped",
+    "cropped"
+   ],
+   [
+    "high-and-tight",
+    "cropped"
+   ],
+   [
+    "fade",
+    "cropped"
+   ],
+   [
+    "flat top",
+    "cropped"
+   ],
+   [
+    "spiky",
+    "cropped"
+   ],
+   [
+    "pixie",
+    "short"
+   ],
+   [
+    "ear-length",
+    "short"
+   ],
+   [
+    "cornrows",
+    "short"
+   ],
+   [
+    "shoulder",
+    "long"
+   ],
+   [
+    "long",
+    "long"
+   ],
+   [
+    "wraps",
+    "long"
+   ],
+   [
+    "updo",
+    "long"
+   ],
+   [
+    "bun",
+    "long"
+   ],
+   [
+    "ponytail",
+    "long"
+   ],
+   [
+    "braid",
+    "long"
+   ],
+   [
+    "half-up",
+    "medium"
+   ],
+   [
+    "chin-length",
+    "medium"
+   ],
+   [
+    "bob",
+    "medium"
+   ],
+   [
+    "lob",
+    "medium"
+   ],
+   [
+    "medium",
+    "medium"
+   ],
+   [
+    "twist",
+    "medium"
+   ],
+   [
+    "locs",
+    "medium"
+   ],
+   [
+    "afro",
+    "medium"
+   ],
+   [
+    "puff",
+    "medium"
+   ],
+   [
+    "finger waves",
+    "medium"
+   ],
+   [
+    "silk press",
+    "long"
+   ]
+  ],
+  "HAIR_COLORS": [
+   "black",
+   "dark brown",
+   "medium brown",
+   "light brown",
+   "dirty blond",
+   "blond",
+   "auburn"
+  ],
+  "COLOR_W": [
+   [
+    6,
+    28,
+    28,
+    12,
+    13,
+    8,
+    5
+   ],
+   [
+    20,
+    40,
+    25,
+    8,
+    4,
+    1,
+    2
+   ],
+   [
+    40,
+    40,
+    15,
+    3,
+    1,
+    0,
+    1
+   ],
+   [
+    75,
+    22,
+    3,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    92,
+    8,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  ],
+  "DYE_CHANCE": {
+   "man": 0.03,
+   "woman": 0.1
+  },
+  "DYE_COLORS_LIGHT": [
+   "bleached blond",
+   "platinum blond",
+   "copper red"
+  ],
+  "DYE_COLORS_DEEP": [
+   "honey-brown highlights",
+   "a copper tint"
+  ],
+  "RACE_COLORS": {
+   "black-american": [
+    62,
+    30,
+    6,
+    1,
+    0,
+    0,
+    1
+   ],
+   "white-american": [
+    6,
+    26,
+    28,
+    14,
+    14,
+    9,
+    3
+   ],
+   "latino": [
+    34,
+    40,
+    18,
+    4,
+    1,
+    0,
+    3
+   ],
+   "east-asian": [
+    58,
+    36,
+    5,
+    1,
+    0,
+    0,
+    0
+   ],
+   "asian-american": [
+    58,
+    36,
+    5,
+    1,
+    0,
+    0,
+    0
+   ],
+   "south-asian": [
+    60,
+    33,
+    5,
+    1,
+    0,
+    0,
+    1
+   ],
+   "southeast-asian": [
+    58,
+    36,
+    5,
+    1,
+    0,
+    0,
+    0
+   ],
+   "pacific-islander": [
+    50,
+    36,
+    10,
+    2,
+    1,
+    0,
+    1
+   ],
+   "native-american": [
+    44,
+    40,
+    13,
+    2,
+    0,
+    0,
+    1
+   ],
+   "middle-eastern": [
+    42,
+    40,
+    13,
+    3,
+    1,
+    0,
+    2
+   ]
+  },
+  "RACE_DYE": {
+   "black-american": [
+    0.08,
+    [
+     "honey-brown highlights",
+     "a copper tint"
+    ]
+   ],
+   "white-american": [
+    0.12,
+    [
+     "bleached blond",
+     "platinum blond",
+     "auburn",
+     "copper red"
+    ]
+   ],
+   "latino": [
+    0.1,
+    [
+     "honey-brown highlights",
+     "auburn",
+     "caramel highlights"
+    ]
+   ],
+   "east-asian": [
+    0.04,
+    [
+     "auburn",
+     "caramel highlights"
+    ]
+   ],
+   "asian-american": [
+    0.04,
+    [
+     "auburn",
+     "caramel highlights"
+    ]
+   ],
+   "south-asian": [
+    0.05,
+    [
+     "auburn",
+     "a copper tint"
+    ]
+   ],
+   "southeast-asian": [
+    0.05,
+    [
+     "auburn",
+     "caramel highlights"
+    ]
+   ],
+   "pacific-islander": [
+    0.08,
+    [
+     "honey-brown highlights",
+     "auburn"
+    ]
+   ],
+   "native-american": [
+    0.07,
+    [
+     "auburn",
+     "honey-brown highlights"
+    ]
+   ],
+   "middle-eastern": [
+    0.08,
+    [
+     "auburn",
+     "honey-brown highlights"
+    ]
+   ]
+  },
+  "FACIAL_MAN": [
+   [
+    "clean-shaven",
+    45
+   ],
+   [
+    "light stubble",
+    20
+   ],
+   [
+    "a short trimmed beard",
+    25
+   ],
+   [
+    "a full beard",
+    10
+   ]
+  ],
+  "FACE_SHAPES": [
+   [
+    "oval",
+    18
+   ],
+   [
+    "round",
+    14
+   ],
+   [
+    "square",
+    12
+   ],
+   [
+    "heart-shaped",
+    12
+   ],
+   [
+    "diamond",
+    8
+   ],
+   [
+    "rectangular",
+    16
+   ],
+   [
+    "long",
+    10
+   ],
+   [
+    "oblong",
+    10
+   ]
+  ],
+  "JAW": [
+   [
+    "a soft, rounded jawline",
+    18
+   ],
+   [
+    "an ordinary jawline",
+    34
+   ],
+   [
+    "a strong, squared jawline",
+    26
+   ],
+   [
+    "a tapered jawline",
+    12
+   ],
+   [
+    "a wide jaw",
+    10
+   ]
+  ],
+  "NOSE": [
+   [
+    "a straight nose",
+    30
+   ],
+   [
+    "a slightly broad nose",
+    18
+   ],
+   [
+    "a narrow nose",
+    14
+   ],
+   [
+    "a slightly crooked nose",
+    12
+   ],
+   [
+    "an upturned nose",
+    10
+   ],
+   [
+    "a prominent nose",
+    16
+   ]
+  ],
+  "MOUTH": [
+   [
+    "a wide mouth",
+    20
+   ],
+   [
+    "a small mouth",
+    14
+   ],
+   [
+    "full lips",
+    22
+   ],
+   [
+    "thin lips",
+    14
+   ],
+   [
+    "an even, medium mouth",
+    30
+   ]
+  ],
+  "BROWS": [
+   [
+    "straight brows",
+    22
+   ],
+   [
+    "arched brows",
+    18
+   ],
+   [
+    "thick brows",
+    16
+   ],
+   [
+    "sparse brows",
+    10
+   ],
+   [
+    "sharply angled brows",
+    14
+   ],
+   [
+    "heavy brows",
+    10
+   ],
+   [
+    "light brows",
+    10
+   ]
+  ],
+  "EYE_SHAPES": [
+   [
+    "almond-shaped",
+    26
+   ],
+   [
+    "round",
+    16
+   ],
+   [
+    "hooded",
+    14
+   ],
+   [
+    "deep-set",
+    14
+   ],
+   [
+    "wide-set",
+    14
+   ],
+   [
+    "close-set",
+    8
+   ],
+   [
+    "upturned",
+    8
+   ]
+  ],
+  "RACE_EYES": {
+   "east-asian": {
+    "monolid": 34,
+    "hooded monolid": 20,
+    "almond-shaped": 20,
+    "slight epicanthic fold": 12,
+    "round": 6,
+    "deep-set": 4,
+    "upturned": 4
+   },
+   "asian-american": {
+    "monolid": 34,
+    "hooded monolid": 20,
+    "almond-shaped": 20,
+    "slight epicanthic fold": 12,
+    "round": 6,
+    "deep-set": 4,
+    "upturned": 4
+   },
+   "southeast-asian": {
+    "almond-shaped": 26,
+    "monolid": 16,
+    "round": 16,
+    "hooded": 16,
+    "wide-set": 14,
+    "deep-set": 12
+   },
+   "south-asian": {
+    "almond-shaped": 30,
+    "deep-set": 20,
+    "round": 14,
+    "hooded": 14,
+    "wide-set": 12,
+    "upturned": 10
+   },
+   "black-american": {
+    "almond-shaped": 26,
+    "round": 18,
+    "hooded": 18,
+    "deep-set": 16,
+    "wide-set": 14,
+    "close-set": 4,
+    "upturned": 4
+   },
+   "latino": {
+    "almond-shaped": 26,
+    "round": 18,
+    "hooded": 14,
+    "deep-set": 14,
+    "wide-set": 14,
+    "upturned": 8,
+    "close-set": 6
+   },
+   "pacific-islander": {
+    "almond-shaped": 26,
+    "round": 18,
+    "hooded": 16,
+    "deep-set": 14,
+    "wide-set": 14,
+    "close-set": 6,
+    "upturned": 6
+   },
+   "native-american": {
+    "almond-shaped": 28,
+    "deep-set": 18,
+    "round": 16,
+    "hooded": 14,
+    "wide-set": 14,
+    "close-set": 6,
+    "upturned": 4
+   },
+   "middle-eastern": {
+    "almond-shaped": 26,
+    "deep-set": 20,
+    "round": 18,
+    "hooded": 14,
+    "wide-set": 12,
+    "upturned": 6,
+    "close-set": 4
+   }
+  },
+  "RACE_NOSES": {
+   "east-asian": {
+    "a straight nose with a rounded tip": 26,
+    "a low nasal bridge": 24,
+    "a slightly broad nose": 18,
+    "a straight nose": 18,
+    "a narrow nose": 8,
+    "a prominent nose": 6
+   },
+   "asian-american": {
+    "a straight nose with a rounded tip": 26,
+    "a low nasal bridge": 24,
+    "a slightly broad nose": 18,
+    "a straight nose": 18,
+    "a narrow nose": 8,
+    "a prominent nose": 6
+   },
+   "southeast-asian": {
+    "a slightly broad nose with a rounded tip": 28,
+    "a straight nose": 22,
+    "a low nasal bridge": 18,
+    "a slightly broad nose": 18,
+    "a prominent nose": 8,
+    "a narrow nose": 6
+   },
+   "south-asian": {
+    "a straight nose": 30,
+    "a slightly broad nose": 22,
+    "a prominent nose": 20,
+    "a narrow nose": 14,
+    "a slightly crooked nose": 8,
+    "an upturned nose": 6
+   },
+   "black-american": {
+    "a slightly broad nose": 28,
+    "a broad nose": 22,
+    "a straight nose": 20,
+    "a prominent nose": 16,
+    "a narrow nose": 8,
+    "an upturned nose": 6
+   },
+   "middle-eastern": {
+    "a straight nose": 28,
+    "a prominent nose": 24,
+    "a slightly broad nose": 18,
+    "a narrow nose": 14,
+    "a slightly crooked nose": 10,
+    "an upturned nose": 6
+   }
+  },
+  "RACE_MOUTH": {
+   "east-asian": {
+    "an even, medium mouth": 44,
+    "a small mouth": 24,
+    "thin lips": 20,
+    "a wide mouth": 8,
+    "full lips": 4
+   },
+   "asian-american": {
+    "an even, medium mouth": 44,
+    "a small mouth": 24,
+    "thin lips": 20,
+    "a wide mouth": 8,
+    "full lips": 4
+   },
+   "southeast-asian": {
+    "an even, medium mouth": 40,
+    "a wide mouth": 16,
+    "full lips": 16,
+    "a small mouth": 18,
+    "thin lips": 10
+   },
+   "south-asian": {
+    "an even, medium mouth": 36,
+    "full lips": 28,
+    "a wide mouth": 16,
+    "a small mouth": 12,
+    "thin lips": 8
+   },
+   "black-american": {
+    "full lips": 34,
+    "an even, medium mouth": 30,
+    "a wide mouth": 18,
+    "a small mouth": 10,
+    "thin lips": 8
+   }
+  },
+  "EYE_COLOR_W": [
+   [
+    10,
+    20,
+    16,
+    18,
+    24,
+    8,
+    4
+   ],
+   [
+    12,
+    26,
+    16,
+    16,
+    20,
+    6,
+    4
+   ],
+   [
+    22,
+    34,
+    14,
+    8,
+    14,
+    4,
+    4
+   ],
+   [
+    42,
+    44,
+    8,
+    3,
+    1,
+    0,
+    2
+   ],
+   [
+    56,
+    40,
+    4,
+    0,
+    0,
+    0,
+    0
+   ]
+  ],
+  "EYE_COLORS": [
+   "brown",
+   "dark brown",
+   "hazel",
+   "green",
+   "blue",
+   "grey",
+   "amber"
+  ],
+  "CHEEKBONES": [
+   [
+    "high cheekbones",
+    24
+   ],
+   [
+    "flat cheekbones",
+    18
+   ],
+   [
+    "prominent cheekbones",
+    22
+   ],
+   [
+    "soft cheeks",
+    20
+   ],
+   [
+    "sculpted cheekbones",
+    16
+   ]
+  ],
+  "SKIN": [
+   [
+    "clear, even skin",
+    14
+   ],
+   [
+    "normal skin with minor imperfections",
+    40
+   ],
+   [
+    "faint blemishes",
+    20
+   ],
+   [
+    "freckles",
+    12
+   ],
+   [
+    "slightly uneven tone",
+    14
+   ]
+  ],
+  "MARKS": [
+   [
+    "a beauty mark beside the mouth",
+    12
+   ],
+   [
+    "a small scar on the chin",
+    8
+   ],
+   [
+    "a dimple in one cheek",
+    10
+   ],
+   [
+    "a slightly broken, once-set nose",
+    6
+   ],
+   [
+    "freckles across the nose and cheekbones",
+    18
+   ],
+   [
+    "a birthmark on the jaw",
+    6
+   ]
+  ],
+  "MARK_CHANCE": 0.22,
+  "BUILDS": {
+   "very-thin": "very thin build, narrow shoulders, a gaunt face",
+   "slim": "slim build, narrow shoulders, a lean neck",
+   "lean": "lean build, slim neck, narrow shoulders, a defined jaw",
+   "athletic": "athletic build, broad shoulders, a fit frame",
+   "average": "average build, ordinary shoulders",
+   "stocky": "stocky build, broad and thick through the torso",
+   "soft": "soft build, a fuller waist and face",
+   "heavy": "heavy build, a large frame, a full round face",
+   "obese": "obese build, a very large frame, a full face with a soft jaw",
+   "muscular": "muscular build, thick neck, very broad shoulders",
+   "long-limbed": "tall, long-limbed build, sloping shoulders"
+  },
+  "BUILD_PHRASES_WOMAN": {
+   "very-thin": "very thin build, narrow shoulders, fine-boned",
+   "slim": "slim build, narrow shoulders, fine-boned",
+   "lean": "lean build, long limbs, narrow shoulders",
+   "athletic": "athletic build, toned shoulders, a fit frame",
+   "average": "average build, ordinary shoulders",
+   "stocky": "stocky build, broad through the torso",
+   "soft": "soft build, a fuller waist and face",
+   "heavy": "heavy build, a large frame, a full face",
+   "obese": "obese build, a very large frame, a full face with a soft jaw",
+   "muscular": "muscular build, strong shoulders, a trained frame",
+   "long-limbed": "tall, long-limbed build, sloping shoulders"
+  },
+  "BUILD_WEIGHTS": {
+   "man": {
+    "very-thin": 5,
+    "slim": 12,
+    "lean": 12,
+    "athletic": 12,
+    "average": 24,
+    "stocky": 10,
+    "soft": 10,
+    "heavy": 8,
+    "obese": 4,
+    "muscular": 3,
+    "long-limbed": 3
+   },
+   "woman": {
+    "very-thin": 6,
+    "slim": 15,
+    "lean": 12,
+    "athletic": 9,
+    "average": 24,
+    "stocky": 9,
+    "soft": 12,
+    "heavy": 8,
+    "obese": 4,
+    "muscular": 1,
+    "long-limbed": 3
+   }
+  },
+  "BODY_FAT_BANDS": {
+   "man": [
+    6.0,
+    10.0,
+    14.0,
+    19.0,
+    25.0,
+    31.0,
+    38.0
+   ],
+   "woman": [
+    10.0,
+    16.0,
+    21.0,
+    26.0,
+    32.0,
+    39.0,
+    46.0
+   ]
+  },
+  "BUILD_ORDER": [
+   "very-thin",
+   "slim",
+   "lean",
+   "athletic",
+   "average",
+   "soft",
+   "heavy",
+   "obese"
+  ],
+  "BODY_FAT_MEAN": {
+   "man": 20.0,
+   "woman": 31.0
+  },
+  "BODY_FAT_SD": {
+   "man": 6.0,
+   "woman": 7.0
+  },
+  "LEAN_MASS_INDEX": {
+   "man": 21.5,
+   "woman": 19.0
+  },
+  "CHEEK_BANDS": [
+   "hollow cheeks and a sharply defined jawline",
+   "prominent cheekbones and a defined jaw",
+   "cheekbones that read clearly",
+   "a jawline that reads clearly",
+   "softened cheeks and a softer jaw",
+   "full cheeks and a soft jawline",
+   "a full face with heavy cheeks",
+   "a very full face with rounded cheeks"
+  ],
+  "FACE_SHAPE_BY_BF": {
+   "oval": [
+    1.1,
+    1.1,
+    1.1,
+    1.0,
+    1.0,
+    0.9,
+    0.8,
+    0.7
+   ],
+   "round": [
+    0.6,
+    0.7,
+    0.8,
+    1.0,
+    1.2,
+    1.5,
+    1.8,
+    2.2
+   ],
+   "square": [
+    0.9,
+    0.9,
+    1.0,
+    1.0,
+    1.1,
+    1.2,
+    1.2,
+    1.1
+   ],
+   "heart-shaped": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.9,
+    0.8
+   ],
+   "diamond": [
+    1.3,
+    1.2,
+    1.1,
+    1.0,
+    0.9,
+    0.7,
+    0.5,
+    0.4
+   ],
+   "rectangular": [
+    1.1,
+    1.1,
+    1.1,
+    1.0,
+    1.0,
+    1.0,
+    0.9,
+    0.8
+   ],
+   "long": [
+    1.2,
+    1.2,
+    1.1,
+    1.0,
+    0.9,
+    0.7,
+    0.5,
+    0.4
+   ],
+   "oblong": [
+    1.2,
+    1.1,
+    1.0,
+    1.0,
+    0.9,
+    0.8,
+    0.7,
+    0.6
+   ]
+  },
+  "AGE_BANDS": [
+   [
+    12,
+    "school-age, a child's soft, round face"
+   ],
+   [
+    15,
+    "early teens, a soft, unformed face"
+   ],
+   [
+    19,
+    "late teens"
+   ],
+   [
+    22,
+    "a young face, early 20s"
+   ],
+   [
+    26,
+    "mid-20s"
+   ],
+   [
+    30,
+    "late 20s, a settled adult face"
+   ],
+   [
+    34,
+    "early 30s, faint fine lines around the eyes"
+   ],
+   [
+    39,
+    "mid-30s, visible smile lines"
+   ],
+   [
+    44,
+    "early 40s, defined lines around the eyes and mouth"
+   ],
+   [
+    49,
+    "mid-40s, a few greys at the temples"
+   ],
+   [
+    54,
+    "early 50s, deeper lines, greying hair"
+   ],
+   [
+    59,
+    "mid-50s, pronounced lines, salt-and-pepper hair"
+   ],
+   [
+    64,
+    "late 50s to early 60s, mostly grey hair"
+   ],
+   [
+    69,
+    "late 60s, white or grey hair, a weathered mature face"
+   ],
+   [
+    200,
+    "in their seventies, white hair, deep lines and thin skin"
+   ]
+  ],
+  "ATTR_MEAN": 5.5,
+  "ATTR_SD": 1.7,
+  "ATTR_ANCHORS": {
+   "man": [
+    "an ordinary, plain-looking man, not model-like",
+    "an average-looking man, approachable, not model-like",
+    "a notably handsome man",
+    "an unbelievably model-like handsome man"
+   ],
+   "woman": [
+    "an ordinary, plain-looking woman, not model-like",
+    "an average-looking woman, approachable, not model-like",
+    "a notably beautiful woman",
+    "an unbelievably model-like beautiful woman"
+   ]
+  },
+  "SYMMETRY": [
+   "noticeably asymmetric face",
+   "mildly asymmetric, natural face",
+   "very symmetrical face",
+   "near-perfect facial symmetry"
+  ],
+  "PRONOUNS": {
+   "man": [
+    "He",
+    "his"
+   ],
+   "woman": [
+    "She",
+    "her"
+   ]
+  },
+  "NEGATIVE": "no logos or team marks; no visible brand names; no jewelry; no hats or helmets; no sunglasses; no text or watermark; no full body or hands; no stylised outfit; no plastic or airbrushed skin; no caricature or cartoon",
+  "NEGATIVE_TEE_EXTRA": "; no jersey, no uniform, no shoulder pads",
+  "ATTR_WORDS": {
+   "plain": 3.5,
+   "average": 6.0,
+   "notable": 8.0,
+   "model": 9.6
+  },
+  "ATTR_BANDS": [
+   "plain",
+   "average",
+   "notable",
+   "model"
+  ]
+ },
+ "hair": {
+  "HAIR_STYLES": {
+   "straight": {
+    "man": [
+     "a buzz cut",
+     "closely cropped hair",
+     "a short crew cut",
+     "a military high-and-tight",
+     "an ivy league cut",
+     "a short side part",
+     "a short textured crop",
+     "short slicked-back hair",
+     "medium-length swept-back hair",
+     "an undercut with a longer top swept to the side",
+     "a flat top",
+     "messy short hair with a forward fringe",
+     "short spiky hair",
+     "a shaved bald head",
+     "a low fade",
+     "a taper fade",
+     "a comb-over",
+     "a man bun"
+    ],
+    "woman": [
+     "ear-length hair tucked behind the ears",
+     "shoulder-length straight hair worn loose",
+     "shoulder-length hair pulled into a low bun",
+     "a blunt chin-length bob",
+     "a long centre-parted style",
+     "a sleek low ponytail",
+     "a high ponytail",
+     "a French braid over one shoulder",
+     "long hair in a loose braid",
+     "a short pixie cut",
+     "a chin-length bob with side-swept bangs",
+     "hair pulled back into a low twist",
+     "a middle part with face-framing layers",
+     "curtain bangs with long hair",
+     "a claw-clip updo",
+     "a sleek bob with a middle part",
+     "long hair with a side part and soft layers",
+     "a wrapped headscarf over shoulder-length hair",
+     "a half-up half-down style",
+     "a shoulder-length blowout"
+    ]
+   },
+   "wavy": {
+    "man": [
+     "short wavy hair",
+     "tapered sides with a wavy top",
+     "a low fade with a wavy top",
+     "a short wavy side part",
+     "medium-length wavy hair swept back",
+     "messy medium-length waves",
+     "slicked-back waves",
+     "wavy hair pushed off the forehead",
+     "shoulder-length wavy hair",
+     "a buzz cut",
+     "a shaved bald head",
+     "a textured taper fade",
+     "a side part with loose waves",
+     "a wavy undercut",
+     "a wavy mullet",
+     "a wavy man bun"
+    ],
+    "woman": [
+     "short wavy hair tucked behind the ears",
+     "a shoulder-length wavy bob",
+     "loose beachy waves worn long",
+     "wavy hair in a low ponytail",
+     "wavy hair in a messy bun",
+     "a deep side part with soft waves",
+     "long waves with a few face-framing strands",
+     "shoulder-length waves pulled back with a clip",
+     "a wavy lob",
+     "a wavy high ponytail",
+     "half-up with a wavy top",
+     "long waves in a loose braid",
+     "a claw-clip updo with face-framing waves",
+     "wavy bangs with the rest pulled back",
+     "a wavy ponytail with a scarf",
+     "a tousled pixie",
+     "a wavy shoulder-length cut with layers",
+     "a wavy updo for a formal night"
+    ]
+   },
+   "curly": {
+    "man": [
+     "short tight curls",
+     "a low fade with defined curls on top",
+     "a curly undercut",
+     "a medium-length curly top with faded sides",
+     "a curly mop",
+     "loose curls swept back",
+     "a short curly crop",
+     "a buzz cut",
+     "a clean-shaved bald head",
+     "a curly high-top fade",
+     "a taper fade with curls",
+     "a curly side part",
+     "shoulder-length curls",
+     "curly twists",
+     "a curly man bun"
+    ],
+    "woman": [
+     "short curls worn loose",
+     "a shoulder-length curly bob",
+     "a curly high ponytail",
+     "curls defined and worn long",
+     "a curly puff",
+     "curls piled into a loose updo",
+     "a curly undercut with a longer top",
+     "ringlets framing the face",
+     "a curly lob",
+     "wash-and-go curls",
+     "a curly half-up style",
+     "twists worn long",
+     "a curly bun with a middle part",
+     "a curly pixie",
+     "finger-coiled curls",
+     "a curly weave with a side part",
+     "long curls in a loose braid",
+     "a curly bob with bangs",
+     "box braids to the shoulder",
+     "long box braids",
+     "jumbo box braids",
+     "knotless braids",
+     "knotless braids into a bun",
+     "tribal braids",
+     "stitch braids",
+     "lemonade braids",
+     "goddess braids",
+     "fulani braids",
+     "two-strand twists",
+     "passion twists",
+     "chunky twists",
+     "a twist-out",
+     "a defined twist-out",
+     "a twist-out with a middle part",
+     "a twist-out puff",
+     "flat twists into a bun",
+     "flat twists into a high ponytail",
+     "cornrows into a high ponytail",
+     "a bantu knot-out"
+    ]
+   },
+   "coily": {
+    "man": [
+     "a low fade with short curls",
+     "a short natural afro",
+     "a high-top fade",
+     "a tapered afro",
+     "low-cut waves",
+     "short twists",
+     "faded sides with a twisted top",
+     "short locs",
+     "locs pulled back",
+     "freeform locs",
+     "cornrows",
+     "a buzz cut",
+     "a clean-shaved bald head",
+     "a skin fade with a sponge-twist top",
+     "starter locs",
+     "braids into a bun"
+    ],
+    "woman": [
+     "a short natural afro",
+     "a medium afro",
+     "a tapered afro",
+     "cornrows",
+     "box braids to the shoulder",
+     "long box braids",
+     "shoulder-length locs",
+     "locs pulled back into a bun",
+     "a high puff",
+     "twists worn long",
+     "a twist-out",
+     "finger waves",
+     "a low bun of braids",
+     "knotless braids",
+     "a sew-in with a side part",
+     "a wig with a middle part",
+     "a TWA",
+     "flat twists into a bun",
+     "a braided updo",
+     "a wrapped headwrap",
+     "a bantu knot-out",
+     "a silk press",
+     "a short bob with a lace front",
+     "cornrows into a high ponytail",
+     "jumbo box braids",
+     "waist-length box braids",
+     "knotless braids into a bun",
+     "tribal braids",
+     "stitch braids",
+     "lemonade braids",
+     "goddess braids",
+     "fulani braids",
+     "two-strand twists",
+     "passion twists",
+     "chunky twists",
+     "twists pulled back into a low bun",
+     "a defined twist-out",
+     "a twist-out with a middle part",
+     "a twist-out puff",
+     "a twist-out updo",
+     "flat twists into a high ponytail",
+     "short locs",
+     "freeform locs",
+     "starter locs",
+     "locs pulled back",
+     "locs into a high bun"
+    ]
+   }
+  },
+  "HAIR_AGE_GATE": {
+   "a military high-and-tight": [
+    17,
+    60
+   ],
+   "an ivy league cut": [
+    16,
+    90
+   ],
+   "a flat top": [
+    10,
+    60
+   ],
+   "short spiky hair": [
+    8,
+    45
+   ],
+   "a comb-over": [
+    45,
+    95
+   ],
+   "a man bun": [
+    18,
+    60
+   ],
+   "a wavy mullet": [
+    16,
+    45
+   ],
+   "a wavy man bun": [
+    18,
+    60
+   ],
+   "a curly man bun": [
+    18,
+    60
+   ],
+   "a low fade": [
+    10,
+    80
+   ],
+   "a taper fade": [
+    10,
+    80
+   ],
+   "a textured taper fade": [
+    14,
+    80
+   ],
+   "a skin fade with a sponge-twist top": [
+    14,
+    60
+   ],
+   "a curly high-top fade": [
+    12,
+    60
+   ],
+   "starter locs": [
+    14,
+    70
+   ],
+   "a blunt chin-length bob": [
+    14,
+    90
+   ],
+   "a sleek bob with a middle part": [
+    16,
+    90
+   ],
+   "a shoulder-length blowout": [
+    18,
+    95
+   ],
+   "a claw-clip updo": [
+    16,
+    95
+   ],
+   "a wrapped headscarf over shoulder-length hair": [
+    5,
+    100
+   ],
+   "curtain bangs with long hair": [
+    12,
+    60
+   ],
+   "a middle part with face-framing layers": [
+    12,
+    90
+   ],
+   "a wavy updo for a formal night": [
+    14,
+    100
+   ],
+   "a tousled pixie": [
+    16,
+    80
+   ],
+   "a curly pixie": [
+    16,
+    80
+   ],
+   "a short pixie cut": [
+    12,
+    80
+   ],
+   "a TWA": [
+    3,
+    90
+   ],
+   "a sew-in with a side part": [
+    14,
+    90
+   ],
+   "a silk press": [
+    12,
+    90
+   ],
+   "a short bob with a lace front": [
+    16,
+    90
+   ],
+   "a wig with a middle part": [
+    14,
+    95
+   ],
+   "a braided updo": [
+    10,
+    100
+   ],
+   "a bantu knot-out": [
+    8,
+    90
+   ],
+   "a high puff": [
+    4,
+    90
+   ],
+   "a wrapped headwrap": [
+    5,
+    100
+   ]
+  },
+  "BALD_STYLES": [
+   "a buzz cut",
+   "a clean-shaved bald head",
+   "a shaved bald head",
+   "closely cropped hair"
+  ]
+ }
+}

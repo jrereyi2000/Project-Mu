@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forgeforge"
+version = "0.1.0"
+description = "FaceForge person generation and SwapForge image/video swapping, joined by the forgecore IdentityPack contract."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+# Core (forgecore, faceforge compiler/style/hair/beauty/cli, json fragments) is
+# stdlib only. Renderers and swapping backends are optional extras installed by
+# whoever runs them.
+render = ["Pillow>=10", "numpy>=1.26"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+faceforge = "faceforge.cli:main"
+
+[tool.setuptools]
+packages = ["forgecore", "faceforge"]
+
+[tool.setuptools.package-data]
+faceforge = ["fragments.json", "likeness_pools.json"]

@@ -1,0 +1,3361 @@
+{
+ "generated_by": "pre-extraction capture from tools/likeness.py, headshots/style.py, headshots/beauty_types.py, headshots/likeness_hair.py",
+ "cases": [
+  {
+   "name": "crawford-default-man",
+   "draw": {
+    "slug": "crawford",
+    "persona": "man",
+    "age": 27
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a direct, unsmiling look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional man. The subject is a notably handsome man; very symmetrical face, a strong, squared jawline, a straight nose, thin lips, sparse brows, hooded hazel eyes, a jawline that reads clearly. He is late 20s, a settled adult face, with light skin and a warm undertone, faint blemishes, a taper fade with curls (black hair). Makeup: contoured matte skin, strong brow, bare lip. Build: athletic build, broad shoulders, a fit frame.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional man. The subject is a notably handsome man; very symmetrical face, a strong, squared jawline, a straight nose, thin lips, sparse brows, hooded hazel eyes, a jawline that reads clearly. He is late 20s, a settled adult face, with light skin and a warm undertone, faint blemishes, a taper fade with curls (black hair). Makeup: contoured matte skin, strong brow, bare lip. Build: athletic build, broad shoulders, a fit frame.",
+   "expected_anchors": [
+    "a taper fade with curls (black hair)",
+    "hooded hazel eyes",
+    "a strong, squared jawline",
+    "a straight nose",
+    "a jawline that reads clearly",
+    "diamond face"
+   ],
+   "expected_fields": {
+    "slug": "crawford",
+    "persona": "man",
+    "race": null,
+    "age": 27,
+    "age_cue": "late 20s, a settled adult face",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "a taper fade with curls (black hair)",
+    "hair_style": "a taper fade with curls",
+    "hair_length": "cropped",
+    "hair_color": "black",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "diamond",
+    "jaw": "a strong, squared jawline",
+    "nose": "a straight nose",
+    "mouth": "thin lips",
+    "brows": "sparse brows",
+    "eye_shape": "hooded",
+    "eye_color": "hazel",
+    "cheekbones": "a jawline that reads clearly",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "athletic build, broad shoulders, a fit frame",
+    "build_key": "athletic",
+    "body_fat": 16.5,
+    "body_fat_band": 3,
+    "attr_score": 9.2,
+    "attr_band": "notable",
+    "attr_anchor": "a notably handsome man",
+    "beauty": "strong_boned",
+    "beauty_phrase": "",
+    "symmetry": "very symmetrical face",
+    "expression": "a direct, unsmiling look",
+    "makeup": "contoured matte skin, strong brow, bare lip"
+   }
+  },
+  {
+   "name": "sadie-soft-pretty",
+   "draw": {
+    "slug": "sadie",
+    "persona": "woman",
+    "age": 24,
+    "beauty": "soft_pretty"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a warm, easy half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, a strong, squared jawline, a slightly crooked nose, an even, medium mouth, arched brows, wide-set grey eyes, a full face with heavy cheeks. She is mid-20s, with light skin and a warm undertone, clear, even skin, long hair in a loose braid (blond hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: heavy build, a large frame, a full face.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, a strong, squared jawline, a slightly crooked nose, an even, medium mouth, arched brows, wide-set grey eyes, a full face with heavy cheeks. She is mid-20s, with light skin and a warm undertone, clear, even skin, long hair in a loose braid (blond hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: heavy build, a large frame, a full face.",
+   "expected_anchors": [
+    "long hair in a loose braid (blond hair)",
+    "wide-set grey eyes",
+    "a strong, squared jawline",
+    "a slightly crooked nose",
+    "a full face with heavy cheeks",
+    "round face"
+   ],
+   "expected_fields": {
+    "slug": "sadie",
+    "persona": "woman",
+    "race": null,
+    "age": 24,
+    "age_cue": "mid-20s",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "long hair in a loose braid (blond hair)",
+    "hair_style": "long hair in a loose braid",
+    "hair_length": "long",
+    "hair_color": "blond",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "round",
+    "jaw": "a strong, squared jawline",
+    "nose": "a slightly crooked nose",
+    "mouth": "an even, medium mouth",
+    "brows": "arched brows",
+    "eye_shape": "wide-set",
+    "eye_color": "grey",
+    "cheekbones": "a full face with heavy cheeks",
+    "skin": "clear, even skin",
+    "mark": null,
+    "build": "heavy build, a large frame, a full face",
+    "build_key": "heavy",
+    "body_fat": 42.5,
+    "body_fat_band": 6,
+    "attr_score": 6.2,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "soft_pretty",
+    "beauty_phrase": "breathtakingly pretty in a soft, girl-next-door way",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a warm, easy half-smile",
+    "makeup": "soft natural makeup, dewy skin, glossy nude lips"
+   }
+  },
+  {
+   "name": "tonya-editorial",
+   "draw": {
+    "slug": "tonya",
+    "persona": "woman",
+    "age": 43,
+    "race": "black-american",
+    "beauty": "editorial"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a cool, unsmiling editorial stare, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American woman. The subject is striking, high-fashion editorial beauty; mildly asymmetric, natural face, an ordinary jawline, a slightly broad nose, a wide mouth, thick brows, hooded brown eyes, softened cheeks and a softer jaw. She is early 40s, defined lines around the eyes and mouth, with medium-deep brown skin and a cool undertone, slightly uneven tone, fulani braids (black hair). Makeup: matte editorial makeup, sculpted contour, bare lips. Build: stocky build, broad through the torso.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American woman. The subject is striking, high-fashion editorial beauty; mildly asymmetric, natural face, an ordinary jawline, a slightly broad nose, a wide mouth, thick brows, hooded brown eyes, softened cheeks and a softer jaw. She is early 40s, defined lines around the eyes and mouth, with medium-deep brown skin and a cool undertone, slightly uneven tone, fulani braids (black hair). Makeup: matte editorial makeup, sculpted contour, bare lips. Build: stocky build, broad through the torso.",
+   "expected_anchors": [
+    "fulani braids (black hair)",
+    "hooded brown eyes",
+    "an ordinary jawline",
+    "a slightly broad nose",
+    "softened cheeks and a softer jaw",
+    "slightly uneven tone",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "tonya",
+    "persona": "woman",
+    "race": "black-american",
+    "age": 43,
+    "age_cue": "early 40s, defined lines around the eyes and mouth",
+    "tone": "medium-deep brown",
+    "undertone": "cool",
+    "hair": "fulani braids (black hair)",
+    "hair_style": "fulani braids",
+    "hair_length": "long",
+    "hair_color": "black",
+    "texture": "coily",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "an ordinary jawline",
+    "nose": "a slightly broad nose",
+    "mouth": "a wide mouth",
+    "brows": "thick brows",
+    "eye_shape": "hooded",
+    "eye_color": "brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "slightly uneven tone",
+    "mark": null,
+    "build": "stocky build, broad through the torso",
+    "build_key": "stocky",
+    "body_fat": 31.0,
+    "body_fat_band": 4,
+    "attr_score": 5.5,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "editorial",
+    "beauty_phrase": "striking, high-fashion editorial beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a cool, unsmiling editorial stare",
+    "makeup": "matte editorial makeup, sculpted contour, bare lips"
+   }
+  },
+  {
+   "name": "june-blend",
+   "draw": {
+    "slug": "june",
+    "persona": "woman",
+    "age": 9,
+    "race": "black-american,white-american",
+    "beauty": "soft_pretty"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a warm, easy half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American and white American woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, an ordinary jawline, a prominent nose, an even, medium mouth, thick brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is school-age, a child's soft, round face, with light skin and a warm undertone, freckles, hair pulled back into a low twist (dark brown hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: average build, ordinary shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American and white American woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, an ordinary jawline, a prominent nose, an even, medium mouth, thick brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is school-age, a child's soft, round face, with light skin and a warm undertone, freckles, hair pulled back into a low twist (dark brown hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: average build, ordinary shoulders.",
+   "expected_anchors": [
+    "hair pulled back into a low twist (dark brown hair)",
+    "almond-shaped dark brown eyes",
+    "an ordinary jawline",
+    "a prominent nose",
+    "softened cheeks and a softer jaw",
+    "freckles",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "june",
+    "persona": "woman",
+    "race": "black-american,white-american",
+    "age": 9,
+    "age_cue": "school-age, a child's soft, round face",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "hair pulled back into a low twist (dark brown hair)",
+    "hair_style": "hair pulled back into a low twist",
+    "hair_length": "medium",
+    "hair_color": "dark brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "an ordinary jawline",
+    "nose": "a prominent nose",
+    "mouth": "an even, medium mouth",
+    "brows": "thick brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "freckles",
+    "mark": null,
+    "build": "average build, ordinary shoulders",
+    "build_key": "average",
+    "body_fat": 29.0,
+    "body_fat_band": 4,
+    "attr_score": 5.6,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "soft_pretty",
+    "beauty_phrase": "breathtakingly pretty in a soft, girl-next-door way",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a warm, easy half-smile",
+    "makeup": "soft natural makeup, dewy skin, glossy nude lips"
+   }
+  },
+  {
+   "name": "lin-east-asian",
+   "draw": {
+    "slug": "lin",
+    "persona": "woman",
+    "age": 20,
+    "race": "east-asian",
+    "beauty": "east_asian"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a quiet, soft smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional East Asian woman. The subject is delicate East Asian beauty; mildly asymmetric, natural face, a tapered jawline, a prominent nose, a small mouth, light brows, hooded green eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with light skin and a warm undertone, freckles, a tousled pixie (black hair). Makeup: porcelain skin, straight brows, peach lip. Build: stocky build, broad through the torso.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional East Asian woman. The subject is delicate East Asian beauty; mildly asymmetric, natural face, a tapered jawline, a prominent nose, a small mouth, light brows, hooded green eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with light skin and a warm undertone, freckles, a tousled pixie (black hair). Makeup: porcelain skin, straight brows, peach lip. Build: stocky build, broad through the torso.",
+   "expected_anchors": [
+    "a tousled pixie (black hair)",
+    "hooded green eyes",
+    "a tapered jawline",
+    "a prominent nose",
+    "softened cheeks and a softer jaw",
+    "freckles",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "lin",
+    "persona": "woman",
+    "race": "east-asian",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "a tousled pixie (black hair)",
+    "hair_style": "a tousled pixie",
+    "hair_length": "short",
+    "hair_color": "black",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "a tapered jawline",
+    "nose": "a prominent nose",
+    "mouth": "a small mouth",
+    "brows": "light brows",
+    "eye_shape": "hooded",
+    "eye_color": "green",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "freckles",
+    "mark": null,
+    "build": "stocky build, broad through the torso",
+    "build_key": "stocky",
+    "body_fat": 31.0,
+    "body_fat_band": 4,
+    "attr_score": 6.4,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "east_asian",
+    "beauty_phrase": "delicate East Asian beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a quiet, soft smile",
+    "makeup": "porcelain skin, straight brows, peach lip"
+   }
+  },
+  {
+   "name": "maya-sultry",
+   "draw": {
+    "slug": "maya",
+    "persona": "woman",
+    "age": 22,
+    "race": "south-asian",
+    "beauty": "sultry"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a slow, knowing half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional South Asian woman. The subject is sultry, feline beauty; noticeably asymmetric face, a soft, rounded jawline, a slightly broad nose, full lips, sharply angled brows, close-set dark brown eyes, full cheeks and a soft jawline. She is a young face, early 20s, with light skin and a neutral undertone, normal skin with minor imperfections, a wrapped headscarf over shoulder-length hair (black hair). Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: soft build, a fuller waist and face.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional South Asian woman. The subject is sultry, feline beauty; noticeably asymmetric face, a soft, rounded jawline, a slightly broad nose, full lips, sharply angled brows, close-set dark brown eyes, full cheeks and a soft jawline. She is a young face, early 20s, with light skin and a neutral undertone, normal skin with minor imperfections, a wrapped headscarf over shoulder-length hair (black hair). Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: soft build, a fuller waist and face.",
+   "expected_anchors": [
+    "a wrapped headscarf over shoulder-length hair (black hair)",
+    "close-set dark brown eyes",
+    "a soft, rounded jawline",
+    "a slightly broad nose",
+    "full cheeks and a soft jawline",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "maya",
+    "persona": "woman",
+    "race": "south-asian",
+    "age": 22,
+    "age_cue": "a young face, early 20s",
+    "tone": "light",
+    "undertone": "neutral",
+    "hair": "a wrapped headscarf over shoulder-length hair (black hair)",
+    "hair_style": "a wrapped headscarf over shoulder-length hair",
+    "hair_length": "long",
+    "hair_color": "black",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a slightly broad nose",
+    "mouth": "full lips",
+    "brows": "sharply angled brows",
+    "eye_shape": "close-set",
+    "eye_color": "dark brown",
+    "cheekbones": "full cheeks and a soft jawline",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "soft build, a fuller waist and face",
+    "build_key": "soft",
+    "body_fat": 35.5,
+    "body_fat_band": 5,
+    "attr_score": 3.8,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "sultry",
+    "beauty_phrase": "sultry, feline beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a slow, knowing half-smile",
+    "makeup": "smoked liner, glossy full lips, warm bronzed skin"
+   }
+  },
+  {
+   "name": "lucia-latina",
+   "draw": {
+    "slug": "lucia",
+    "persona": "woman",
+    "age": 20,
+    "race": "latino",
+    "beauty": "latina"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a bright, confident smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Latino woman. The subject is warm, magnetic Latina beauty; noticeably asymmetric face, a soft, rounded jawline, a narrow nose, full lips, sparse brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a warm undertone, clear, even skin, a dimple in one cheek, a silk press (dark brown hair). Makeup: warm bronzer, glossed lips, soft liner. Build: stocky build, broad through the torso.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Latino woman. The subject is warm, magnetic Latina beauty; noticeably asymmetric face, a soft, rounded jawline, a narrow nose, full lips, sparse brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a warm undertone, clear, even skin, a dimple in one cheek, a silk press (dark brown hair). Makeup: warm bronzer, glossed lips, soft liner. Build: stocky build, broad through the torso.",
+   "expected_anchors": [
+    "a dimple in one cheek",
+    "a silk press (dark brown hair)",
+    "almond-shaped dark brown eyes",
+    "a soft, rounded jawline",
+    "a narrow nose",
+    "softened cheeks and a softer jaw",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "lucia",
+    "persona": "woman",
+    "race": "latino",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "warm",
+    "hair": "a silk press (dark brown hair)",
+    "hair_style": "a silk press",
+    "hair_length": "long",
+    "hair_color": "dark brown",
+    "texture": "coily",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a narrow nose",
+    "mouth": "full lips",
+    "brows": "sparse brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "clear, even skin",
+    "mark": "a dimple in one cheek",
+    "build": "stocky build, broad through the torso",
+    "build_key": "stocky",
+    "body_fat": 31.0,
+    "body_fat_band": 4,
+    "attr_score": 2.4,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "latina",
+    "beauty_phrase": "warm, magnetic Latina beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a bright, confident smile",
+    "makeup": "warm bronzer, glossed lips, soft liner"
+   }
+  },
+  {
+   "name": "aisha-bombshell",
+   "draw": {
+    "slug": "aisha",
+    "persona": "woman",
+    "age": 21,
+    "race": "black-american",
+    "beauty": "bombshell"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a confident, glossy smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American woman. The subject is classic bombshell glamour; a very symmetrical, camera-ready face, an ordinary jawline, a slightly crooked nose, full lips, thick brows, round brown eyes, cheekbones that read clearly. She is a young face, early 20s, with deep brown skin and a cool undertone, normal skin with minor imperfections, a twist-out with a middle part (dark brown hair). Makeup: red lip, winged liner, voluminous hair. Build: lean build, long limbs, narrow shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American woman. The subject is classic bombshell glamour; a very symmetrical, camera-ready face, an ordinary jawline, a slightly crooked nose, full lips, thick brows, round brown eyes, cheekbones that read clearly. She is a young face, early 20s, with deep brown skin and a cool undertone, normal skin with minor imperfections, a twist-out with a middle part (dark brown hair). Makeup: red lip, winged liner, voluminous hair. Build: lean build, long limbs, narrow shoulders.",
+   "expected_anchors": [
+    "a twist-out with a middle part (dark brown hair)",
+    "round brown eyes",
+    "an ordinary jawline",
+    "a slightly crooked nose",
+    "cheekbones that read clearly",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "aisha",
+    "persona": "woman",
+    "race": "black-american",
+    "age": 21,
+    "age_cue": "a young face, early 20s",
+    "tone": "deep brown",
+    "undertone": "cool",
+    "hair": "a twist-out with a middle part (dark brown hair)",
+    "hair_style": "a twist-out with a middle part",
+    "hair_length": "medium",
+    "hair_color": "dark brown",
+    "texture": "coily",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "an ordinary jawline",
+    "nose": "a slightly crooked nose",
+    "mouth": "full lips",
+    "brows": "thick brows",
+    "eye_shape": "round",
+    "eye_color": "brown",
+    "cheekbones": "cheekbones that read clearly",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "lean build, long limbs, narrow shoulders",
+    "build_key": "lean",
+    "body_fat": 18.5,
+    "body_fat_band": 2,
+    "attr_score": 7.6,
+    "attr_band": "notable",
+    "attr_anchor": "a notably beautiful woman",
+    "beauty": "bombshell",
+    "beauty_phrase": "classic bombshell glamour",
+    "symmetry": "a very symmetrical, camera-ready face",
+    "expression": "a confident, glossy smile",
+    "makeup": "red lip, winged liner, voluminous hair"
+   }
+  },
+  {
+   "name": "emma-clean-girl",
+   "draw": {
+    "slug": "emma",
+    "persona": "woman",
+    "age": 19,
+    "race": "white-american",
+    "beauty": "clean_girl"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a relaxed, faint smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is fresh, clean-girl beauty; mildly asymmetric, natural face, an ordinary jawline, a slightly crooked nose, an even, medium mouth, thick brows, almond-shaped brown eyes, hollow cheeks and a sharply defined jawline. She is late teens, with light-olive skin and a golden undertone, normal skin with minor imperfections, a slightly broken, once-set nose, tribal braids (medium brown hair). Makeup: bare skin, brushed brows, clear gloss. Build: very thin build, narrow shoulders, fine-boned.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is fresh, clean-girl beauty; mildly asymmetric, natural face, an ordinary jawline, a slightly crooked nose, an even, medium mouth, thick brows, almond-shaped brown eyes, hollow cheeks and a sharply defined jawline. She is late teens, with light-olive skin and a golden undertone, normal skin with minor imperfections, a slightly broken, once-set nose, tribal braids (medium brown hair). Makeup: bare skin, brushed brows, clear gloss. Build: very thin build, narrow shoulders, fine-boned.",
+   "expected_anchors": [
+    "a slightly broken, once-set nose",
+    "tribal braids (medium brown hair)",
+    "almond-shaped brown eyes",
+    "an ordinary jawline",
+    "a slightly crooked nose",
+    "hollow cheeks and a sharply defined jawline",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "emma",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 19,
+    "age_cue": "late teens",
+    "tone": "light-olive",
+    "undertone": "golden",
+    "hair": "tribal braids (medium brown hair)",
+    "hair_style": "tribal braids",
+    "hair_length": "long",
+    "hair_color": "medium brown",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "an ordinary jawline",
+    "nose": "a slightly crooked nose",
+    "mouth": "an even, medium mouth",
+    "brows": "thick brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "brown",
+    "cheekbones": "hollow cheeks and a sharply defined jawline",
+    "skin": "normal skin with minor imperfections",
+    "mark": "a slightly broken, once-set nose",
+    "build": "very thin build, narrow shoulders, fine-boned",
+    "build_key": "very-thin",
+    "body_fat": 6.5,
+    "body_fat_band": 0,
+    "attr_score": 5.4,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "clean_girl",
+    "beauty_phrase": "fresh, clean-girl beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a relaxed, faint smile",
+    "makeup": "bare skin, brushed brows, clear gloss"
+   }
+  },
+  {
+   "name": "sofia-mediterranean",
+   "draw": {
+    "slug": "sofia",
+    "persona": "woman",
+    "age": 21,
+    "race": "middle-eastern",
+    "beauty": "mediterranean"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a heavy-lidded, confident look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Middle Eastern woman. The subject is smoldering Mediterranean beauty; noticeably asymmetric face, an ordinary jawline, a prominent nose, an even, medium mouth, sharply angled brows, round dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a warm undertone, normal skin with minor imperfections, wavy hair in a low ponytail (auburn hair). Makeup: olive-toned skin, strong brows, nude lip. Build: tall, long-limbed build, sloping shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Middle Eastern woman. The subject is smoldering Mediterranean beauty; noticeably asymmetric face, an ordinary jawline, a prominent nose, an even, medium mouth, sharply angled brows, round dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a warm undertone, normal skin with minor imperfections, wavy hair in a low ponytail (auburn hair). Makeup: olive-toned skin, strong brows, nude lip. Build: tall, long-limbed build, sloping shoulders.",
+   "expected_anchors": [
+    "wavy hair in a low ponytail (auburn hair)",
+    "round dark brown eyes",
+    "an ordinary jawline",
+    "a prominent nose",
+    "softened cheeks and a softer jaw",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "sofia",
+    "persona": "woman",
+    "race": "middle-eastern",
+    "age": 21,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "warm",
+    "hair": "wavy hair in a low ponytail (auburn hair)",
+    "hair_style": "wavy hair in a low ponytail",
+    "hair_length": "long",
+    "hair_color": "auburn",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "an ordinary jawline",
+    "nose": "a prominent nose",
+    "mouth": "an even, medium mouth",
+    "brows": "sharply angled brows",
+    "eye_shape": "round",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "tall, long-limbed build, sloping shoulders",
+    "build_key": "long-limbed",
+    "body_fat": 31.0,
+    "body_fat_band": 4,
+    "attr_score": 3.6,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "mediterranean",
+    "beauty_phrase": "smoldering Mediterranean beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a heavy-lidded, confident look",
+    "makeup": "olive-toned skin, strong brows, nude lip"
+   }
+  },
+  {
+   "name": "freya-nordic",
+   "draw": {
+    "slug": "freya",
+    "persona": "woman",
+    "age": 21,
+    "race": "white-american",
+    "beauty": "nordic"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a cool, level gaze, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is cool Nordic ice-queen beauty; near-perfect symmetry, pale and cool, a soft, rounded jawline, a prominent nose, an even, medium mouth, straight brows, close-set blue eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with light-olive skin and a warm undertone, faint blemishes, a wavy lob (dirty blond hair). Makeup: matte pale skin, minimal liner, bare lip. Build: stocky build, broad through the torso.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is cool Nordic ice-queen beauty; near-perfect symmetry, pale and cool, a soft, rounded jawline, a prominent nose, an even, medium mouth, straight brows, close-set blue eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with light-olive skin and a warm undertone, faint blemishes, a wavy lob (dirty blond hair). Makeup: matte pale skin, minimal liner, bare lip. Build: stocky build, broad through the torso.",
+   "expected_anchors": [
+    "a wavy lob (dirty blond hair)",
+    "close-set blue eyes",
+    "a soft, rounded jawline",
+    "a prominent nose",
+    "softened cheeks and a softer jaw",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "freya",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 21,
+    "age_cue": "a young face, early 20s",
+    "tone": "light-olive",
+    "undertone": "warm",
+    "hair": "a wavy lob (dirty blond hair)",
+    "hair_style": "a wavy lob",
+    "hair_length": "medium",
+    "hair_color": "dirty blond",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a prominent nose",
+    "mouth": "an even, medium mouth",
+    "brows": "straight brows",
+    "eye_shape": "close-set",
+    "eye_color": "blue",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "stocky build, broad through the torso",
+    "build_key": "stocky",
+    "body_fat": 31.0,
+    "body_fat_band": 4,
+    "attr_score": 7.2,
+    "attr_band": "notable",
+    "attr_anchor": "a notably beautiful woman",
+    "beauty": "nordic",
+    "beauty_phrase": "cool Nordic ice-queen beauty",
+    "symmetry": "near-perfect symmetry, pale and cool",
+    "expression": "a cool, level gaze",
+    "makeup": "matte pale skin, minimal liner, bare lip"
+   }
+  },
+  {
+   "name": "nia-black-american",
+   "draw": {
+    "slug": "nia",
+    "persona": "woman",
+    "age": 20,
+    "race": "black-american",
+    "beauty": "black_american"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a warm but self-possessed look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American woman. The subject is magnetic Black American beauty; mildly asymmetric, natural face, a soft, rounded jawline, a broad nose, an even, medium mouth, thick brows, hooded brown eyes, full cheeks and a soft jawline. She is a young face, early 20s, with deep brown skin and a warm undertone, normal skin with minor imperfections, a deep side part with soft waves (dark brown hair). Makeup: glossy skin, bold liner, deep nude lip. Build: soft build, a fuller waist and face.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American woman. The subject is magnetic Black American beauty; mildly asymmetric, natural face, a soft, rounded jawline, a broad nose, an even, medium mouth, thick brows, hooded brown eyes, full cheeks and a soft jawline. She is a young face, early 20s, with deep brown skin and a warm undertone, normal skin with minor imperfections, a deep side part with soft waves (dark brown hair). Makeup: glossy skin, bold liner, deep nude lip. Build: soft build, a fuller waist and face.",
+   "expected_anchors": [
+    "a deep side part with soft waves (dark brown hair)",
+    "hooded brown eyes",
+    "a soft, rounded jawline",
+    "a broad nose",
+    "full cheeks and a soft jawline",
+    "round face"
+   ],
+   "expected_fields": {
+    "slug": "nia",
+    "persona": "woman",
+    "race": "black-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "deep brown",
+    "undertone": "warm",
+    "hair": "a deep side part with soft waves (dark brown hair)",
+    "hair_style": "a deep side part with soft waves",
+    "hair_length": "short",
+    "hair_color": "dark brown",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "round",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a broad nose",
+    "mouth": "an even, medium mouth",
+    "brows": "thick brows",
+    "eye_shape": "hooded",
+    "eye_color": "brown",
+    "cheekbones": "full cheeks and a soft jawline",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "soft build, a fuller waist and face",
+    "build_key": "soft",
+    "body_fat": 35.5,
+    "body_fat_band": 5,
+    "attr_score": 5.7,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "black_american",
+    "beauty_phrase": "magnetic Black American beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a warm but self-possessed look",
+    "makeup": "glossy skin, bold liner, deep nude lip"
+   }
+  },
+  {
+   "name": "priya-south-asian",
+   "draw": {
+    "slug": "priya",
+    "persona": "woman",
+    "age": 20,
+    "race": "south-asian",
+    "beauty": "south_asian"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a calm, regal gaze, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional South Asian woman. The subject is regal South Asian beauty; noticeably asymmetric face, a strong, squared jawline, a prominent nose, full lips, arched brows, almond-shaped dark brown eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with medium tan skin and a neutral undertone, freckles, long hair in a loose braid (dark brown hair). Makeup: warm skin, kohl liner, full lip. Build: slim build, narrow shoulders, fine-boned.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional South Asian woman. The subject is regal South Asian beauty; noticeably asymmetric face, a strong, squared jawline, a prominent nose, full lips, arched brows, almond-shaped dark brown eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with medium tan skin and a neutral undertone, freckles, long hair in a loose braid (dark brown hair). Makeup: warm skin, kohl liner, full lip. Build: slim build, narrow shoulders, fine-boned.",
+   "expected_anchors": [
+    "long hair in a loose braid (dark brown hair)",
+    "almond-shaped dark brown eyes",
+    "a strong, squared jawline",
+    "a prominent nose",
+    "prominent cheekbones and a defined jaw",
+    "freckles",
+    "diamond face"
+   ],
+   "expected_fields": {
+    "slug": "priya",
+    "persona": "woman",
+    "race": "south-asian",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "neutral",
+    "hair": "long hair in a loose braid (dark brown hair)",
+    "hair_style": "long hair in a loose braid",
+    "hair_length": "long",
+    "hair_color": "dark brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "diamond",
+    "jaw": "a strong, squared jawline",
+    "nose": "a prominent nose",
+    "mouth": "full lips",
+    "brows": "arched brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "prominent cheekbones and a defined jaw",
+    "skin": "freckles",
+    "mark": null,
+    "build": "slim build, narrow shoulders, fine-boned",
+    "build_key": "slim",
+    "body_fat": 13.0,
+    "body_fat_band": 1,
+    "attr_score": 4.0,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "south_asian",
+    "beauty_phrase": "regal South Asian beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a calm, regal gaze",
+    "makeup": "warm skin, kohl liner, full lip"
+   }
+  },
+  {
+   "name": "sunny-sunlit",
+   "draw": {
+    "slug": "sunny",
+    "persona": "woman",
+    "age": 20,
+    "race": "east-asian",
+    "beauty": "sunlit"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a broad, sunlit smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional East Asian woman. The subject is sunlit, freckled California beauty; mildly asymmetric, natural face, an ordinary jawline, a low nasal bridge, an even, medium mouth, light brows, hooded dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a warm undertone, normal skin with minor imperfections, long curls in a loose braid (black hair). Makeup: bare freckled skin, tinted balm, sun-kissed cheeks. Build: stocky build, broad through the torso.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional East Asian woman. The subject is sunlit, freckled California beauty; mildly asymmetric, natural face, an ordinary jawline, a low nasal bridge, an even, medium mouth, light brows, hooded dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a warm undertone, normal skin with minor imperfections, long curls in a loose braid (black hair). Makeup: bare freckled skin, tinted balm, sun-kissed cheeks. Build: stocky build, broad through the torso.",
+   "expected_anchors": [
+    "long curls in a loose braid (black hair)",
+    "hooded dark brown eyes",
+    "an ordinary jawline",
+    "a low nasal bridge",
+    "softened cheeks and a softer jaw",
+    "square face"
+   ],
+   "expected_fields": {
+    "slug": "sunny",
+    "persona": "woman",
+    "race": "east-asian",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "warm",
+    "hair": "long curls in a loose braid (black hair)",
+    "hair_style": "long curls in a loose braid",
+    "hair_length": "long",
+    "hair_color": "black",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "square",
+    "jaw": "an ordinary jawline",
+    "nose": "a low nasal bridge",
+    "mouth": "an even, medium mouth",
+    "brows": "light brows",
+    "eye_shape": "hooded",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "stocky build, broad through the torso",
+    "build_key": "stocky",
+    "body_fat": 31.0,
+    "body_fat_band": 4,
+    "attr_score": 5.7,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "sunlit",
+    "beauty_phrase": "sunlit, freckled California beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a broad, sunlit smile",
+    "makeup": "bare freckled skin, tinted balm, sun-kissed cheeks"
+   }
+  },
+  {
+   "name": "roxy-quirky",
+   "draw": {
+    "slug": "roxy",
+    "persona": "woman",
+    "age": 20,
+    "race": "white-american",
+    "beauty": "quirky"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a wide, gap-toothed grin, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is striking, offbeat beauty with a gap-toothed smile; a charmingly uneven face, a soft, rounded jawline, a prominent nose, an even, medium mouth, straight brows, round hazel eyes, hollow cheeks and a sharply defined jawline. She is a young face, early 20s, with light skin and a warm undertone, normal skin with minor imperfections, a wavy updo for a formal night (light brown hair). Makeup: bare skin, freckles, tinted lip. Build: very thin build, narrow shoulders, fine-boned.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is striking, offbeat beauty with a gap-toothed smile; a charmingly uneven face, a soft, rounded jawline, a prominent nose, an even, medium mouth, straight brows, round hazel eyes, hollow cheeks and a sharply defined jawline. She is a young face, early 20s, with light skin and a warm undertone, normal skin with minor imperfections, a wavy updo for a formal night (light brown hair). Makeup: bare skin, freckles, tinted lip. Build: very thin build, narrow shoulders, fine-boned.",
+   "expected_anchors": [
+    "a wavy updo for a formal night (light brown hair)",
+    "round hazel eyes",
+    "a soft, rounded jawline",
+    "a prominent nose",
+    "hollow cheeks and a sharply defined jawline",
+    "round face"
+   ],
+   "expected_fields": {
+    "slug": "roxy",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "a wavy updo for a formal night (light brown hair)",
+    "hair_style": "a wavy updo for a formal night",
+    "hair_length": "long",
+    "hair_color": "light brown",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "round",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a prominent nose",
+    "mouth": "an even, medium mouth",
+    "brows": "straight brows",
+    "eye_shape": "round",
+    "eye_color": "hazel",
+    "cheekbones": "hollow cheeks and a sharply defined jawline",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "very thin build, narrow shoulders, fine-boned",
+    "build_key": "very-thin",
+    "body_fat": 6.5,
+    "body_fat_band": 0,
+    "attr_score": 10.0,
+    "attr_band": "model",
+    "attr_anchor": "an unbelievably model-like beautiful woman",
+    "beauty": "quirky",
+    "beauty_phrase": "striking, offbeat beauty with a gap-toothed smile",
+    "symmetry": "a charmingly uneven face",
+    "expression": "a wide, gap-toothed grin",
+    "makeup": "bare skin, freckles, tinted lip"
+   }
+  },
+  {
+   "name": "tess-tomboy",
+   "draw": {
+    "slug": "tess",
+    "persona": "woman",
+    "age": 20,
+    "race": "white-american",
+    "beauty": "tomboy_pretty"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a lopsided grin, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is easy, tomboy-pretty beauty; a natural, unaffected face, an ordinary jawline, a straight nose, full lips, thick brows, almond-shaped dark brown eyes, cheekbones that read clearly. She is a young face, early 20s, with medium tan skin and a warm undertone, clear, even skin, a birthmark on the jaw, a wrapped headscarf over shoulder-length hair (blond hair). Makeup: bare skin, brushed brows, no visible makeup. Build: lean build, long limbs, narrow shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is easy, tomboy-pretty beauty; a natural, unaffected face, an ordinary jawline, a straight nose, full lips, thick brows, almond-shaped dark brown eyes, cheekbones that read clearly. She is a young face, early 20s, with medium tan skin and a warm undertone, clear, even skin, a birthmark on the jaw, a wrapped headscarf over shoulder-length hair (blond hair). Makeup: bare skin, brushed brows, no visible makeup. Build: lean build, long limbs, narrow shoulders.",
+   "expected_anchors": [
+    "a birthmark on the jaw",
+    "a wrapped headscarf over shoulder-length hair (blond hair)",
+    "almond-shaped dark brown eyes",
+    "an ordinary jawline",
+    "a straight nose",
+    "cheekbones that read clearly",
+    "oblong face"
+   ],
+   "expected_fields": {
+    "slug": "tess",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "warm",
+    "hair": "a wrapped headscarf over shoulder-length hair (blond hair)",
+    "hair_style": "a wrapped headscarf over shoulder-length hair",
+    "hair_length": "long",
+    "hair_color": "blond",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oblong",
+    "jaw": "an ordinary jawline",
+    "nose": "a straight nose",
+    "mouth": "full lips",
+    "brows": "thick brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "cheekbones that read clearly",
+    "skin": "clear, even skin",
+    "mark": "a birthmark on the jaw",
+    "build": "lean build, long limbs, narrow shoulders",
+    "build_key": "lean",
+    "body_fat": 18.5,
+    "body_fat_band": 2,
+    "attr_score": 8.5,
+    "attr_band": "notable",
+    "attr_anchor": "a notably beautiful woman",
+    "beauty": "tomboy_pretty",
+    "beauty_phrase": "easy, tomboy-pretty beauty",
+    "symmetry": "a natural, unaffected face",
+    "expression": "a lopsided grin",
+    "makeup": "bare skin, brushed brows, no visible makeup"
+   }
+  },
+  {
+   "name": "gwen-regal",
+   "draw": {
+    "slug": "gwen",
+    "persona": "woman",
+    "age": 20,
+    "race": "white-american",
+    "beauty": "regal"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a composed, level look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is regal, classic beauty; mildly asymmetric, natural face, an ordinary jawline, a narrow nose, thin lips, light brows, round brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a neutral undertone, faint blemishes, a chin-length bob with side-swept bangs (dark brown hair). Makeup: satin skin, defined brow, muted lip. Build: average build, ordinary shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is regal, classic beauty; mildly asymmetric, natural face, an ordinary jawline, a narrow nose, thin lips, light brows, round brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a neutral undertone, faint blemishes, a chin-length bob with side-swept bangs (dark brown hair). Makeup: satin skin, defined brow, muted lip. Build: average build, ordinary shoulders.",
+   "expected_anchors": [
+    "a chin-length bob with side-swept bangs (dark brown hair)",
+    "round brown eyes",
+    "an ordinary jawline",
+    "a narrow nose",
+    "softened cheeks and a softer jaw",
+    "square face"
+   ],
+   "expected_fields": {
+    "slug": "gwen",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "neutral",
+    "hair": "a chin-length bob with side-swept bangs (dark brown hair)",
+    "hair_style": "a chin-length bob with side-swept bangs",
+    "hair_length": "medium",
+    "hair_color": "dark brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "square",
+    "jaw": "an ordinary jawline",
+    "nose": "a narrow nose",
+    "mouth": "thin lips",
+    "brows": "light brows",
+    "eye_shape": "round",
+    "eye_color": "brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "average build, ordinary shoulders",
+    "build_key": "average",
+    "body_fat": 29.0,
+    "body_fat_band": 4,
+    "attr_score": 6.8,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "regal",
+    "beauty_phrase": "regal, classic beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a composed, level look",
+    "makeup": "satin skin, defined brow, muted lip"
+   }
+  },
+  {
+   "name": "zoe-strong-boned",
+   "draw": {
+    "slug": "zoe",
+    "persona": "woman",
+    "age": 20,
+    "race": "white-american",
+    "beauty": "strong_boned"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a direct, unsmiling look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is sculptural, strong-boned beauty; noticeably asymmetric face, a strong, squared jawline, a narrow nose, full lips, straight brows, round dark brown eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with light-olive skin and a olive undertone, clear, even skin, a shoulder-length wavy bob (dark brown hair). Makeup: contoured matte skin, strong brow, bare lip. Build: slim build, narrow shoulders, fine-boned.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is sculptural, strong-boned beauty; noticeably asymmetric face, a strong, squared jawline, a narrow nose, full lips, straight brows, round dark brown eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with light-olive skin and a olive undertone, clear, even skin, a shoulder-length wavy bob (dark brown hair). Makeup: contoured matte skin, strong brow, bare lip. Build: slim build, narrow shoulders, fine-boned.",
+   "expected_anchors": [
+    "a shoulder-length wavy bob (dark brown hair)",
+    "round dark brown eyes",
+    "a strong, squared jawline",
+    "a narrow nose",
+    "prominent cheekbones and a defined jaw",
+    "heart-shaped face"
+   ],
+   "expected_fields": {
+    "slug": "zoe",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "light-olive",
+    "undertone": "olive",
+    "hair": "a shoulder-length wavy bob (dark brown hair)",
+    "hair_style": "a shoulder-length wavy bob",
+    "hair_length": "long",
+    "hair_color": "dark brown",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "heart-shaped",
+    "jaw": "a strong, squared jawline",
+    "nose": "a narrow nose",
+    "mouth": "full lips",
+    "brows": "straight brows",
+    "eye_shape": "round",
+    "eye_color": "dark brown",
+    "cheekbones": "prominent cheekbones and a defined jaw",
+    "skin": "clear, even skin",
+    "mark": null,
+    "build": "slim build, narrow shoulders, fine-boned",
+    "build_key": "slim",
+    "body_fat": 13.0,
+    "body_fat_band": 1,
+    "attr_score": 2.5,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "strong_boned",
+    "beauty_phrase": "sculptural, strong-boned beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a direct, unsmiling look",
+    "makeup": "contoured matte skin, strong brow, bare lip"
+   }
+  },
+  {
+   "name": "ava-doll",
+   "draw": {
+    "slug": "ava",
+    "persona": "woman",
+    "age": 20,
+    "race": "white-american",
+    "beauty": "doll"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a small, sweet closed-mouth smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is sweet, doll-like beauty; noticeably asymmetric face, a strong, squared jawline, a straight nose, a small mouth, thick brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium-deep brown skin and a neutral undertone, faint blemishes, a middle part with face-framing layers (medium brown hair). Makeup: dewy blush, high-shine lips, soft lashes. Build: average build, ordinary shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is sweet, doll-like beauty; noticeably asymmetric face, a strong, squared jawline, a straight nose, a small mouth, thick brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium-deep brown skin and a neutral undertone, faint blemishes, a middle part with face-framing layers (medium brown hair). Makeup: dewy blush, high-shine lips, soft lashes. Build: average build, ordinary shoulders.",
+   "expected_anchors": [
+    "a middle part with face-framing layers (medium brown hair)",
+    "almond-shaped dark brown eyes",
+    "a strong, squared jawline",
+    "a straight nose",
+    "softened cheeks and a softer jaw",
+    "oblong face"
+   ],
+   "expected_fields": {
+    "slug": "ava",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium-deep brown",
+    "undertone": "neutral",
+    "hair": "a middle part with face-framing layers (medium brown hair)",
+    "hair_style": "a middle part with face-framing layers",
+    "hair_length": "short",
+    "hair_color": "medium brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oblong",
+    "jaw": "a strong, squared jawline",
+    "nose": "a straight nose",
+    "mouth": "a small mouth",
+    "brows": "thick brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "average build, ordinary shoulders",
+    "build_key": "average",
+    "body_fat": 29.0,
+    "body_fat_band": 4,
+    "attr_score": 3.7,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "doll",
+    "beauty_phrase": "sweet, doll-like beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a small, sweet closed-mouth smile",
+    "makeup": "dewy blush, high-shine lips, soft lashes"
+   }
+  },
+  {
+   "name": "lupe-runway",
+   "draw": {
+    "slug": "lupe",
+    "persona": "woman",
+    "age": 20,
+    "race": "latino",
+    "beauty": "runway"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a flat, appraising stare, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Latino woman. The subject is cool, sharp runway beauty; noticeably asymmetric face, a soft, rounded jawline, an upturned nose, full lips, sharply angled brows, wide-set brown eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with deep brown skin and a cool undertone, faint blemishes, knotless braids (dark brown hair). Makeup: graphic liner, matte skin, nude lip. Build: slim build, narrow shoulders, fine-boned.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Latino woman. The subject is cool, sharp runway beauty; noticeably asymmetric face, a soft, rounded jawline, an upturned nose, full lips, sharply angled brows, wide-set brown eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with deep brown skin and a cool undertone, faint blemishes, knotless braids (dark brown hair). Makeup: graphic liner, matte skin, nude lip. Build: slim build, narrow shoulders, fine-boned.",
+   "expected_anchors": [
+    "knotless braids (dark brown hair)",
+    "wide-set brown eyes",
+    "a soft, rounded jawline",
+    "an upturned nose",
+    "prominent cheekbones and a defined jaw",
+    "heart-shaped face"
+   ],
+   "expected_fields": {
+    "slug": "lupe",
+    "persona": "woman",
+    "race": "latino",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "deep brown",
+    "undertone": "cool",
+    "hair": "knotless braids (dark brown hair)",
+    "hair_style": "knotless braids",
+    "hair_length": "long",
+    "hair_color": "dark brown",
+    "texture": "coily",
+    "facial": "clean-shaven",
+    "face_shape": "heart-shaped",
+    "jaw": "a soft, rounded jawline",
+    "nose": "an upturned nose",
+    "mouth": "full lips",
+    "brows": "sharply angled brows",
+    "eye_shape": "wide-set",
+    "eye_color": "brown",
+    "cheekbones": "prominent cheekbones and a defined jaw",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "slim build, narrow shoulders, fine-boned",
+    "build_key": "slim",
+    "body_fat": 13.0,
+    "body_fat_band": 1,
+    "attr_score": 4.3,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "runway",
+    "beauty_phrase": "cool, sharp runway beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a flat, appraising stare",
+    "makeup": "graphic liner, matte skin, nude lip"
+   }
+  },
+  {
+   "name": "mila-pinned",
+   "draw": {
+    "slug": "mila",
+    "persona": "woman",
+    "age": 20,
+    "race": "white-american",
+    "beauty": "sultry",
+    "pins": {
+     "hair_length": "long",
+     "hair_color": "auburn"
+    }
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a slow, knowing half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American woman. The subject is sultry, feline beauty; mildly asymmetric, natural face, a strong, squared jawline, a straight nose, a wide mouth, sparse brows, upturned dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a neutral undertone, normal skin with minor imperfections, wavy hair in a low ponytail (auburn hair). Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: average build, ordinary shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American woman. The subject is sultry, feline beauty; mildly asymmetric, natural face, a strong, squared jawline, a straight nose, a wide mouth, sparse brows, upturned dark brown eyes, softened cheeks and a softer jaw. She is a young face, early 20s, with medium tan skin and a neutral undertone, normal skin with minor imperfections, wavy hair in a low ponytail (auburn hair). Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: average build, ordinary shoulders.",
+   "expected_anchors": [
+    "wavy hair in a low ponytail (auburn hair)",
+    "upturned dark brown eyes",
+    "a strong, squared jawline",
+    "a straight nose",
+    "softened cheeks and a softer jaw",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "mila",
+    "persona": "woman",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium tan",
+    "undertone": "neutral",
+    "hair": "wavy hair in a low ponytail (auburn hair)",
+    "hair_style": "wavy hair in a low ponytail",
+    "hair_length": "long",
+    "hair_color": "auburn",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "a strong, squared jawline",
+    "nose": "a straight nose",
+    "mouth": "a wide mouth",
+    "brows": "sparse brows",
+    "eye_shape": "upturned",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "average build, ordinary shoulders",
+    "build_key": "average",
+    "body_fat": 29.0,
+    "body_fat_band": 4,
+    "attr_score": 4.9,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "sultry",
+    "beauty_phrase": "sultry, feline beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a slow, knowing half-smile",
+    "makeup": "smoked liner, glossy full lips, warm bronzed skin"
+   }
+  },
+  {
+   "name": "noah-beauty-man",
+   "draw": {
+    "slug": "noah",
+    "persona": "man",
+    "age": 30,
+    "race": "black-american",
+    "beauty": "sultry"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a slow, knowing half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American man. The subject is an average-looking man, approachable, not model-like; mildly asymmetric, natural face, an ordinary jawline, a prominent nose, full lips, sparse brows, almond-shaped dark brown eyes, a jawline that reads clearly. He is late 20s, a settled adult face, with medium-deep brown skin and a olive undertone, faint blemishes, a short curly crop (a copper tint hair). Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: athletic build, broad shoulders, a fit frame.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American man. The subject is an average-looking man, approachable, not model-like; mildly asymmetric, natural face, an ordinary jawline, a prominent nose, full lips, sparse brows, almond-shaped dark brown eyes, a jawline that reads clearly. He is late 20s, a settled adult face, with medium-deep brown skin and a olive undertone, faint blemishes, a short curly crop (a copper tint hair). Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: athletic build, broad shoulders, a fit frame.",
+   "expected_anchors": [
+    "a short curly crop (a copper tint hair)",
+    "almond-shaped dark brown eyes",
+    "an ordinary jawline",
+    "a prominent nose",
+    "a jawline that reads clearly",
+    "round face"
+   ],
+   "expected_fields": {
+    "slug": "noah",
+    "persona": "man",
+    "race": "black-american",
+    "age": 30,
+    "age_cue": "late 20s, a settled adult face",
+    "tone": "medium-deep brown",
+    "undertone": "olive",
+    "hair": "a short curly crop (a copper tint hair)",
+    "hair_style": "a short curly crop",
+    "hair_length": "short",
+    "hair_color": "a copper tint",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "round",
+    "jaw": "an ordinary jawline",
+    "nose": "a prominent nose",
+    "mouth": "full lips",
+    "brows": "sparse brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "a jawline that reads clearly",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "athletic build, broad shoulders, a fit frame",
+    "build_key": "athletic",
+    "body_fat": 16.5,
+    "body_fat_band": 3,
+    "attr_score": 4.9,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking man, approachable, not model-like",
+    "beauty": "sultry",
+    "beauty_phrase": "",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a slow, knowing half-smile",
+    "makeup": "smoked liner, glossy full lips, warm bronzed skin"
+   }
+  },
+  {
+   "name": "bodyfat",
+   "draw": {
+    "slug": "bri",
+    "persona": "woman",
+    "age": 21,
+    "race": "black-american",
+    "beauty": "bombshell",
+    "body_fat": 34.0,
+    "height_in": 66
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a confident, glossy smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American woman. The subject is classic bombshell glamour; mildly asymmetric, natural face, a strong, squared jawline, a prominent nose, a small mouth, straight brows, round brown eyes, full cheeks and a soft jawline. She is a young face, early 20s, with deep brown skin and a warm undertone, normal skin with minor imperfections, a wavy ponytail with a scarf (black hair). Makeup: red lip, winged liner, voluminous hair. Build: soft build, a fuller waist and face.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American woman. The subject is classic bombshell glamour; mildly asymmetric, natural face, a strong, squared jawline, a prominent nose, a small mouth, straight brows, round brown eyes, full cheeks and a soft jawline. She is a young face, early 20s, with deep brown skin and a warm undertone, normal skin with minor imperfections, a wavy ponytail with a scarf (black hair). Makeup: red lip, winged liner, voluminous hair. Build: soft build, a fuller waist and face.",
+   "expected_anchors": [
+    "a wavy ponytail with a scarf (black hair)",
+    "round brown eyes",
+    "a strong, squared jawline",
+    "a prominent nose",
+    "full cheeks and a soft jawline",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "bri",
+    "persona": "woman",
+    "race": "black-american",
+    "age": 21,
+    "age_cue": "a young face, early 20s",
+    "tone": "deep brown",
+    "undertone": "warm",
+    "hair": "a wavy ponytail with a scarf (black hair)",
+    "hair_style": "a wavy ponytail with a scarf",
+    "hair_length": "long",
+    "hair_color": "black",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "a strong, squared jawline",
+    "nose": "a prominent nose",
+    "mouth": "a small mouth",
+    "brows": "straight brows",
+    "eye_shape": "round",
+    "eye_color": "brown",
+    "cheekbones": "full cheeks and a soft jawline",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "soft build, a fuller waist and face",
+    "build_key": "soft",
+    "body_fat": 34.0,
+    "body_fat_band": 5,
+    "attr_score": 6.6,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "bombshell",
+    "beauty_phrase": "classic bombshell glamour",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a confident, glossy smile",
+    "makeup": "red lip, winged liner, voluminous hair"
+   }
+  },
+  {
+   "name": "crawford-jersey",
+   "draw": {
+    "slug": "crawford",
+    "persona": "man",
+    "age": 27
+   },
+   "prompt": {
+    "garment": "jersey",
+    "slots": {
+     "TEAM": "Panthers",
+     "PRIMARY": "Blue",
+     "PRIMARY_HEX": "#0085CA",
+     "SECONDARY": "Black",
+     "SECONDARY_HEX": "#101820"
+    },
+    "background": "white",
+    "framing": "headshot"
+   },
+   "expected_prompt": "Expression: a direct, unsmiling look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional man. The subject is a notably handsome man; very symmetrical face, a strong, squared jawline, a straight nose, thin lips, sparse brows, hooded hazel eyes, a jawline that reads clearly. He is late 20s, a settled adult face, with light skin and a warm undertone, faint blemishes, a taper fade with curls (black hair). Makeup: contoured matte skin, strong brow, bare lip. Build: athletic build, broad shoulders, a fit frame.\n\nThe subject wears the official Panthers home jersey in Blue (#0085CA) with Black (#101820) and white shoulder stripes and a ribbed v-neck collar, with realistic mesh texture and natural fabric folds. No helmet, hat, chains, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a perfectly seamless pure white (#FFFFFF) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional man. The subject is a notably handsome man; very symmetrical face, a strong, squared jawline, a straight nose, thin lips, sparse brows, hooded hazel eyes, a jawline that reads clearly. He is late 20s, a settled adult face, with light skin and a warm undertone, faint blemishes, a taper fade with curls (black hair). Makeup: contoured matte skin, strong brow, bare lip. Build: athletic build, broad shoulders, a fit frame.",
+   "expected_anchors": [
+    "a taper fade with curls (black hair)",
+    "hooded hazel eyes",
+    "a strong, squared jawline",
+    "a straight nose",
+    "a jawline that reads clearly",
+    "diamond face"
+   ],
+   "expected_fields": {
+    "slug": "crawford",
+    "persona": "man",
+    "race": null,
+    "age": 27,
+    "age_cue": "late 20s, a settled adult face",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "a taper fade with curls (black hair)",
+    "hair_style": "a taper fade with curls",
+    "hair_length": "cropped",
+    "hair_color": "black",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "diamond",
+    "jaw": "a strong, squared jawline",
+    "nose": "a straight nose",
+    "mouth": "thin lips",
+    "brows": "sparse brows",
+    "eye_shape": "hooded",
+    "eye_color": "hazel",
+    "cheekbones": "a jawline that reads clearly",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "athletic build, broad shoulders, a fit frame",
+    "build_key": "athletic",
+    "body_fat": 16.5,
+    "body_fat_band": 3,
+    "attr_score": 9.2,
+    "attr_band": "notable",
+    "attr_anchor": "a notably handsome man",
+    "beauty": "strong_boned",
+    "beauty_phrase": "",
+    "symmetry": "very symmetrical face",
+    "expression": "a direct, unsmiling look",
+    "makeup": "contoured matte skin, strong brow, bare lip"
+   }
+  },
+  {
+   "name": "woman-collarbone",
+   "draw": {
+    "slug": "baddie4_07",
+    "persona": "woman",
+    "age": 20,
+    "race": "latino",
+    "beauty": "latina"
+   },
+   "prompt": {
+    "framing": "collarbone",
+    "background": "transparent"
+   },
+   "expected_prompt": "Expression: a bright, confident smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Latino woman. The subject is warm, magnetic Latina beauty; noticeably asymmetric face, a soft, rounded jawline, a prominent nose, full lips, arched brows, almond-shaped brown eyes, a jawline that reads clearly. She is a young face, early 20s, with medium-deep brown skin and a neutral undertone, faint blemishes, a half-up half-down style (medium brown hair). Makeup: warm bronzer, glossed lips, soft liner. Build: athletic build, toned shoulders, a fit frame.\n\nFraming: head, neck and collarbone reference crop cut off cleanly just below the collarbone line, with the head filling about 60-65% of the frame height, centered, and a small amount of headroom. The neck and collarbones are visible; no shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Latino woman. The subject is warm, magnetic Latina beauty; noticeably asymmetric face, a soft, rounded jawline, a prominent nose, full lips, arched brows, almond-shaped brown eyes, a jawline that reads clearly. She is a young face, early 20s, with medium-deep brown skin and a neutral undertone, faint blemishes, a half-up half-down style (medium brown hair). Makeup: warm bronzer, glossed lips, soft liner. Build: athletic build, toned shoulders, a fit frame.",
+   "expected_anchors": [
+    "a half-up half-down style (medium brown hair)",
+    "almond-shaped brown eyes",
+    "a soft, rounded jawline",
+    "a prominent nose",
+    "a jawline that reads clearly",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "baddie4_07",
+    "persona": "woman",
+    "race": "latino",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium-deep brown",
+    "undertone": "neutral",
+    "hair": "a half-up half-down style (medium brown hair)",
+    "hair_style": "a half-up half-down style",
+    "hair_length": "medium",
+    "hair_color": "medium brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a prominent nose",
+    "mouth": "full lips",
+    "brows": "arched brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "brown",
+    "cheekbones": "a jawline that reads clearly",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "athletic build, toned shoulders, a fit frame",
+    "build_key": "athletic",
+    "body_fat": 23.5,
+    "body_fat_band": 3,
+    "attr_score": 3.7,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "latina",
+    "beauty_phrase": "warm, magnetic Latina beauty",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a bright, confident smile",
+    "makeup": "warm bronzer, glossed lips, soft liner"
+   }
+  },
+  {
+   "name": "woman-neck-reference",
+   "draw": {
+    "slug": "nadia",
+    "persona": "woman",
+    "age": 30,
+    "race": "latino",
+    "beauty": "soft_pretty"
+   },
+   "prompt": {
+    "framing": "neck",
+    "reference_labels": [
+     "image 1 is the subject's mother"
+    ]
+   },
+   "expected_prompt": "Expression: a warm, easy half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Latino woman. The subject is breathtakingly pretty in a soft, girl-next-door way; noticeably asymmetric face, a strong, squared jawline, an upturned nose, full lips, light brows, deep-set blue eyes, a jawline that reads clearly. She is late 20s, a settled adult face, with light skin and a warm undertone, normal skin with minor imperfections, a beauty mark beside the mouth, ear-length hair tucked behind the ears (black hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: athletic build, toned shoulders, a fit frame.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nReference images: image 1 is the subject's mother\n\nMust survive every generation: a beauty mark beside the mouth; ear-length hair tucked behind the ears (black hair); deep-set blue eyes; a strong, squared jawline; an upturned nose; a jawline that reads clearly; round face.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Latino woman. The subject is breathtakingly pretty in a soft, girl-next-door way; noticeably asymmetric face, a strong, squared jawline, an upturned nose, full lips, light brows, deep-set blue eyes, a jawline that reads clearly. She is late 20s, a settled adult face, with light skin and a warm undertone, normal skin with minor imperfections, a beauty mark beside the mouth, ear-length hair tucked behind the ears (black hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: athletic build, toned shoulders, a fit frame.",
+   "expected_anchors": [
+    "a beauty mark beside the mouth",
+    "ear-length hair tucked behind the ears (black hair)",
+    "deep-set blue eyes",
+    "a strong, squared jawline",
+    "an upturned nose",
+    "a jawline that reads clearly",
+    "round face"
+   ],
+   "expected_fields": {
+    "slug": "nadia",
+    "persona": "woman",
+    "race": "latino",
+    "age": 30,
+    "age_cue": "late 20s, a settled adult face",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "ear-length hair tucked behind the ears (black hair)",
+    "hair_style": "ear-length hair tucked behind the ears",
+    "hair_length": "short",
+    "hair_color": "black",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "round",
+    "jaw": "a strong, squared jawline",
+    "nose": "an upturned nose",
+    "mouth": "full lips",
+    "brows": "light brows",
+    "eye_shape": "deep-set",
+    "eye_color": "blue",
+    "cheekbones": "a jawline that reads clearly",
+    "skin": "normal skin with minor imperfections",
+    "mark": "a beauty mark beside the mouth",
+    "build": "athletic build, toned shoulders, a fit frame",
+    "build_key": "athletic",
+    "body_fat": 23.5,
+    "body_fat_band": 3,
+    "attr_score": 3.2,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking woman, not model-like",
+    "beauty": "soft_pretty",
+    "beauty_phrase": "breathtakingly pretty in a soft, girl-next-door way",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a warm, easy half-smile",
+    "makeup": "soft natural makeup, dewy skin, glossy nude lips"
+   }
+  },
+  {
+   "name": "man-tee-grey",
+   "draw": {
+    "slug": "marcus",
+    "persona": "man",
+    "age": 35,
+    "race": "middle-eastern",
+    "beauty": "regal"
+   },
+   "prompt": {
+    "garment": "tee-grey",
+    "background": "grey",
+    "role": "reporter"
+   },
+   "expected_prompt": "Expression: a composed, level look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Middle Eastern reporter. The subject is an average-looking man, approachable, not model-like; mildly asymmetric, natural face, a wide jaw, a slightly broad nose, an even, medium mouth, sharply angled brows, wide-set blue eyes, cheekbones that read clearly. He is mid-30s, visible smile lines, with medium tan skin and a neutral undertone, freckles, a beauty mark beside the mouth, a curly high-top fade (dark brown hair). Makeup: satin skin, defined brow, muted lip. Build: lean build, slim neck, narrow shoulders, a defined jaw.\n\nThe subject wears a plain heather-grey crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Middle Eastern reporter. The subject is an average-looking man, approachable, not model-like; mildly asymmetric, natural face, a wide jaw, a slightly broad nose, an even, medium mouth, sharply angled brows, wide-set blue eyes, cheekbones that read clearly. He is mid-30s, visible smile lines, with medium tan skin and a neutral undertone, freckles, a beauty mark beside the mouth, a curly high-top fade (dark brown hair). Makeup: satin skin, defined brow, muted lip. Build: lean build, slim neck, narrow shoulders, a defined jaw.",
+   "expected_anchors": [
+    "a beauty mark beside the mouth",
+    "a curly high-top fade (dark brown hair)",
+    "wide-set blue eyes",
+    "a wide jaw",
+    "a slightly broad nose",
+    "cheekbones that read clearly",
+    "freckles",
+    "square face"
+   ],
+   "expected_fields": {
+    "slug": "marcus",
+    "persona": "man",
+    "race": "middle-eastern",
+    "age": 35,
+    "age_cue": "mid-30s, visible smile lines",
+    "tone": "medium tan",
+    "undertone": "neutral",
+    "hair": "a curly high-top fade (dark brown hair)",
+    "hair_style": "a curly high-top fade",
+    "hair_length": "cropped",
+    "hair_color": "dark brown",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "square",
+    "jaw": "a wide jaw",
+    "nose": "a slightly broad nose",
+    "mouth": "an even, medium mouth",
+    "brows": "sharply angled brows",
+    "eye_shape": "wide-set",
+    "eye_color": "blue",
+    "cheekbones": "cheekbones that read clearly",
+    "skin": "freckles",
+    "mark": "a beauty mark beside the mouth",
+    "build": "lean build, slim neck, narrow shoulders, a defined jaw",
+    "build_key": "lean",
+    "body_fat": 12.0,
+    "body_fat_band": 2,
+    "attr_score": 6.2,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking man, approachable, not model-like",
+    "beauty": "regal",
+    "beauty_phrase": "",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a composed, level look",
+    "makeup": "satin skin, defined brow, muted lip"
+   }
+  },
+  {
+   "name": "seed-0",
+   "draw": {
+    "slug": "seed-0",
+    "persona": "woman",
+    "age": 18,
+    "race": "black-american"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a warm, easy half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Black American woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, an ordinary jawline, a slightly crooked nose, full lips, sharply angled brows, round hazel eyes, cheekbones that read clearly. She is late teens, with medium-deep brown skin and a neutral undertone, clear, even skin, a bantu knot-out (black hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: lean build, long limbs, narrow shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Black American woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, an ordinary jawline, a slightly crooked nose, full lips, sharply angled brows, round hazel eyes, cheekbones that read clearly. She is late teens, with medium-deep brown skin and a neutral undertone, clear, even skin, a bantu knot-out (black hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: lean build, long limbs, narrow shoulders.",
+   "expected_anchors": [
+    "a bantu knot-out (black hair)",
+    "round hazel eyes",
+    "an ordinary jawline",
+    "a slightly crooked nose",
+    "cheekbones that read clearly",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "seed-0",
+    "persona": "woman",
+    "race": "black-american",
+    "age": 18,
+    "age_cue": "late teens",
+    "tone": "medium-deep brown",
+    "undertone": "neutral",
+    "hair": "a bantu knot-out (black hair)",
+    "hair_style": "a bantu knot-out",
+    "hair_length": "short",
+    "hair_color": "black",
+    "texture": "coily",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "an ordinary jawline",
+    "nose": "a slightly crooked nose",
+    "mouth": "full lips",
+    "brows": "sharply angled brows",
+    "eye_shape": "round",
+    "eye_color": "hazel",
+    "cheekbones": "cheekbones that read clearly",
+    "skin": "clear, even skin",
+    "mark": null,
+    "build": "lean build, long limbs, narrow shoulders",
+    "build_key": "lean",
+    "body_fat": 18.5,
+    "body_fat_band": 2,
+    "attr_score": 6.6,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "soft_pretty",
+    "beauty_phrase": "breathtakingly pretty in a soft, girl-next-door way",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a warm, easy half-smile",
+    "makeup": "soft natural makeup, dewy skin, glossy nude lips"
+   }
+  },
+  {
+   "name": "seed-1",
+   "draw": {
+    "slug": "seed-1",
+    "persona": "man",
+    "age": 20,
+    "race": "white-american"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a small, sweet closed-mouth smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional white American man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, a soft, rounded jawline, a slightly broad nose, an even, medium mouth, heavy brows, wide-set hazel eyes, a jawline that reads clearly. He is a young face, early 20s, with light skin and a cool undertone, slightly uneven tone, a taper fade (blond hair), and a short trimmed beard. Makeup: dewy blush, high-shine lips, soft lashes. Build: athletic build, broad shoulders, a fit frame.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional white American man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, a soft, rounded jawline, a slightly broad nose, an even, medium mouth, heavy brows, wide-set hazel eyes, a jawline that reads clearly. He is a young face, early 20s, with light skin and a cool undertone, slightly uneven tone, a taper fade (blond hair), and a short trimmed beard. Makeup: dewy blush, high-shine lips, soft lashes. Build: athletic build, broad shoulders, a fit frame.",
+   "expected_anchors": [
+    "a taper fade (blond hair)",
+    "wide-set hazel eyes",
+    "a soft, rounded jawline",
+    "a slightly broad nose",
+    "a jawline that reads clearly",
+    "slightly uneven tone",
+    "heart-shaped face"
+   ],
+   "expected_fields": {
+    "slug": "seed-1",
+    "persona": "man",
+    "race": "white-american",
+    "age": 20,
+    "age_cue": "a young face, early 20s",
+    "tone": "light",
+    "undertone": "cool",
+    "hair": "a taper fade (blond hair)",
+    "hair_style": "a taper fade",
+    "hair_length": "cropped",
+    "hair_color": "blond",
+    "texture": "straight",
+    "facial": "a short trimmed beard",
+    "face_shape": "heart-shaped",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a slightly broad nose",
+    "mouth": "an even, medium mouth",
+    "brows": "heavy brows",
+    "eye_shape": "wide-set",
+    "eye_color": "hazel",
+    "cheekbones": "a jawline that reads clearly",
+    "skin": "slightly uneven tone",
+    "mark": null,
+    "build": "athletic build, broad shoulders, a fit frame",
+    "build_key": "athletic",
+    "body_fat": 16.5,
+    "body_fat_band": 3,
+    "attr_score": 2.9,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking man, not model-like",
+    "beauty": "doll",
+    "beauty_phrase": "",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a small, sweet closed-mouth smile",
+    "makeup": "dewy blush, high-shine lips, soft lashes"
+   }
+  },
+  {
+   "name": "seed-2",
+   "draw": {
+    "slug": "seed-2",
+    "persona": "woman",
+    "age": 22,
+    "race": "latino"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a quiet, soft smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Latino woman. The subject is delicate East Asian beauty; a soft, very symmetrical face, a wide jaw, a slightly crooked nose, full lips, straight brows, almond-shaped hazel eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with medium-deep brown skin and a olive undertone, freckles, a high ponytail (medium brown hair). Makeup: porcelain skin, straight brows, peach lip. Build: slim build, narrow shoulders, fine-boned.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Latino woman. The subject is delicate East Asian beauty; a soft, very symmetrical face, a wide jaw, a slightly crooked nose, full lips, straight brows, almond-shaped hazel eyes, prominent cheekbones and a defined jaw. She is a young face, early 20s, with medium-deep brown skin and a olive undertone, freckles, a high ponytail (medium brown hair). Makeup: porcelain skin, straight brows, peach lip. Build: slim build, narrow shoulders, fine-boned.",
+   "expected_anchors": [
+    "a high ponytail (medium brown hair)",
+    "almond-shaped hazel eyes",
+    "a wide jaw",
+    "a slightly crooked nose",
+    "prominent cheekbones and a defined jaw",
+    "freckles",
+    "diamond face"
+   ],
+   "expected_fields": {
+    "slug": "seed-2",
+    "persona": "woman",
+    "race": "latino",
+    "age": 22,
+    "age_cue": "a young face, early 20s",
+    "tone": "medium-deep brown",
+    "undertone": "olive",
+    "hair": "a high ponytail (medium brown hair)",
+    "hair_style": "a high ponytail",
+    "hair_length": "long",
+    "hair_color": "medium brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "diamond",
+    "jaw": "a wide jaw",
+    "nose": "a slightly crooked nose",
+    "mouth": "full lips",
+    "brows": "straight brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "hazel",
+    "cheekbones": "prominent cheekbones and a defined jaw",
+    "skin": "freckles",
+    "mark": null,
+    "build": "slim build, narrow shoulders, fine-boned",
+    "build_key": "slim",
+    "body_fat": 13.0,
+    "body_fat_band": 1,
+    "attr_score": 7.0,
+    "attr_band": "notable",
+    "attr_anchor": "a notably beautiful woman",
+    "beauty": "east_asian",
+    "beauty_phrase": "delicate East Asian beauty",
+    "symmetry": "a soft, very symmetrical face",
+    "expression": "a quiet, soft smile",
+    "makeup": "porcelain skin, straight brows, peach lip"
+   }
+  },
+  {
+   "name": "seed-3",
+   "draw": {
+    "slug": "seed-3",
+    "persona": "man",
+    "age": 24,
+    "race": "east-asian"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a broad, sunlit smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional East Asian man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, an ordinary jawline, a low nasal bridge, an even, medium mouth, straight brows, hooded green eyes, softened cheeks and a softer jaw. He is mid-20s, with light skin and a neutral undertone, normal skin with minor imperfections, short slicked-back hair (black hair), and light stubble. Makeup: bare freckled skin, tinted balm, sun-kissed cheeks. Build: stocky build, broad and thick through the torso.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional East Asian man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, an ordinary jawline, a low nasal bridge, an even, medium mouth, straight brows, hooded green eyes, softened cheeks and a softer jaw. He is mid-20s, with light skin and a neutral undertone, normal skin with minor imperfections, short slicked-back hair (black hair), and light stubble. Makeup: bare freckled skin, tinted balm, sun-kissed cheeks. Build: stocky build, broad and thick through the torso.",
+   "expected_anchors": [
+    "short slicked-back hair (black hair)",
+    "hooded green eyes",
+    "an ordinary jawline",
+    "a low nasal bridge",
+    "softened cheeks and a softer jaw",
+    "square face"
+   ],
+   "expected_fields": {
+    "slug": "seed-3",
+    "persona": "man",
+    "race": "east-asian",
+    "age": 24,
+    "age_cue": "mid-20s",
+    "tone": "light",
+    "undertone": "neutral",
+    "hair": "short slicked-back hair (black hair)",
+    "hair_style": "short slicked-back hair",
+    "hair_length": "short",
+    "hair_color": "black",
+    "texture": "straight",
+    "facial": "light stubble",
+    "face_shape": "square",
+    "jaw": "an ordinary jawline",
+    "nose": "a low nasal bridge",
+    "mouth": "an even, medium mouth",
+    "brows": "straight brows",
+    "eye_shape": "hooded",
+    "eye_color": "green",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "stocky build, broad and thick through the torso",
+    "build_key": "stocky",
+    "body_fat": 20.0,
+    "body_fat_band": 4,
+    "attr_score": 4.1,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking man, not model-like",
+    "beauty": "sunlit",
+    "beauty_phrase": "",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a broad, sunlit smile",
+    "makeup": "bare freckled skin, tinted balm, sun-kissed cheeks"
+   }
+  },
+  {
+   "name": "seed-4",
+   "draw": {
+    "slug": "seed-4",
+    "persona": "woman",
+    "age": 26,
+    "race": "south-asian"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a warm but self-possessed look, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional South Asian woman. The subject is magnetic Black American beauty; mildly asymmetric, natural face, an ordinary jawline, a straight nose, a wide mouth, straight brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is mid-20s, with medium-deep brown skin and a warm undertone, normal skin with minor imperfections, a slightly broken, once-set nose, a half-up half-down style (dark brown hair). Makeup: glossy skin, bold liner, deep nude lip. Build: average build, ordinary shoulders.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional South Asian woman. The subject is magnetic Black American beauty; mildly asymmetric, natural face, an ordinary jawline, a straight nose, a wide mouth, straight brows, almond-shaped dark brown eyes, softened cheeks and a softer jaw. She is mid-20s, with medium-deep brown skin and a warm undertone, normal skin with minor imperfections, a slightly broken, once-set nose, a half-up half-down style (dark brown hair). Makeup: glossy skin, bold liner, deep nude lip. Build: average build, ordinary shoulders.",
+   "expected_anchors": [
+    "a slightly broken, once-set nose",
+    "a half-up half-down style (dark brown hair)",
+    "almond-shaped dark brown eyes",
+    "an ordinary jawline",
+    "a straight nose",
+    "softened cheeks and a softer jaw",
+    "oblong face"
+   ],
+   "expected_fields": {
+    "slug": "seed-4",
+    "persona": "woman",
+    "race": "south-asian",
+    "age": 26,
+    "age_cue": "mid-20s",
+    "tone": "medium-deep brown",
+    "undertone": "warm",
+    "hair": "a half-up half-down style (dark brown hair)",
+    "hair_style": "a half-up half-down style",
+    "hair_length": "medium",
+    "hair_color": "dark brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oblong",
+    "jaw": "an ordinary jawline",
+    "nose": "a straight nose",
+    "mouth": "a wide mouth",
+    "brows": "straight brows",
+    "eye_shape": "almond-shaped",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "normal skin with minor imperfections",
+    "mark": "a slightly broken, once-set nose",
+    "build": "average build, ordinary shoulders",
+    "build_key": "average",
+    "body_fat": 29.0,
+    "body_fat_band": 4,
+    "attr_score": 4.8,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "black_american",
+    "beauty_phrase": "magnetic Black American beauty",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a warm but self-possessed look",
+    "makeup": "glossy skin, bold liner, deep nude lip"
+   }
+  },
+  {
+   "name": "seed-5",
+   "draw": {
+    "slug": "seed-5",
+    "persona": "man",
+    "age": 28,
+    "race": "middle-eastern"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a wide, gap-toothed grin, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Middle Eastern man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, an ordinary jawline, a narrow nose, a wide mouth, sparse brows, hooded dark brown eyes, softened cheeks and a softer jaw. He is late 20s, a settled adult face, with light skin and a warm undertone, normal skin with minor imperfections, a wavy man bun (black hair). Makeup: bare skin, freckles, tinted lip. Build: average build, ordinary shoulders.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Middle Eastern man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, an ordinary jawline, a narrow nose, a wide mouth, sparse brows, hooded dark brown eyes, softened cheeks and a softer jaw. He is late 20s, a settled adult face, with light skin and a warm undertone, normal skin with minor imperfections, a wavy man bun (black hair). Makeup: bare skin, freckles, tinted lip. Build: average build, ordinary shoulders.",
+   "expected_anchors": [
+    "a wavy man bun (black hair)",
+    "hooded dark brown eyes",
+    "an ordinary jawline",
+    "a narrow nose",
+    "softened cheeks and a softer jaw",
+    "long face"
+   ],
+   "expected_fields": {
+    "slug": "seed-5",
+    "persona": "man",
+    "race": "middle-eastern",
+    "age": 28,
+    "age_cue": "late 20s, a settled adult face",
+    "tone": "light",
+    "undertone": "warm",
+    "hair": "a wavy man bun (black hair)",
+    "hair_style": "a wavy man bun",
+    "hair_length": "long",
+    "hair_color": "black",
+    "texture": "wavy",
+    "facial": "clean-shaven",
+    "face_shape": "long",
+    "jaw": "an ordinary jawline",
+    "nose": "a narrow nose",
+    "mouth": "a wide mouth",
+    "brows": "sparse brows",
+    "eye_shape": "hooded",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "normal skin with minor imperfections",
+    "mark": null,
+    "build": "average build, ordinary shoulders",
+    "build_key": "average",
+    "body_fat": 22.0,
+    "body_fat_band": 4,
+    "attr_score": 4.0,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking man, not model-like",
+    "beauty": "quirky",
+    "beauty_phrase": "",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a wide, gap-toothed grin",
+    "makeup": "bare skin, freckles, tinted lip"
+   }
+  },
+  {
+   "name": "seed-6",
+   "draw": {
+    "slug": "seed-6",
+    "persona": "woman",
+    "age": 30,
+    "race": "southeast-asian"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a flat, appraising stare, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Southeast Asian woman. The subject is cool, sharp runway beauty; a strong, asymmetric face, an ordinary jawline, a slightly broad nose, a wide mouth, thick brows, hooded hazel eyes, a full face with heavy cheeks. She is late 20s, a settled adult face, with medium tan skin and a cool undertone, freckles, tribal braids (black hair). Makeup: graphic liner, matte skin, nude lip. Build: heavy build, a large frame, a full face.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Southeast Asian woman. The subject is cool, sharp runway beauty; a strong, asymmetric face, an ordinary jawline, a slightly broad nose, a wide mouth, thick brows, hooded hazel eyes, a full face with heavy cheeks. She is late 20s, a settled adult face, with medium tan skin and a cool undertone, freckles, tribal braids (black hair). Makeup: graphic liner, matte skin, nude lip. Build: heavy build, a large frame, a full face.",
+   "expected_anchors": [
+    "tribal braids (black hair)",
+    "hooded hazel eyes",
+    "an ordinary jawline",
+    "a slightly broad nose",
+    "a full face with heavy cheeks",
+    "freckles",
+    "rectangular face"
+   ],
+   "expected_fields": {
+    "slug": "seed-6",
+    "persona": "woman",
+    "race": "southeast-asian",
+    "age": 30,
+    "age_cue": "late 20s, a settled adult face",
+    "tone": "medium tan",
+    "undertone": "cool",
+    "hair": "tribal braids (black hair)",
+    "hair_style": "tribal braids",
+    "hair_length": "long",
+    "hair_color": "black",
+    "texture": "curly",
+    "facial": "clean-shaven",
+    "face_shape": "rectangular",
+    "jaw": "an ordinary jawline",
+    "nose": "a slightly broad nose",
+    "mouth": "a wide mouth",
+    "brows": "thick brows",
+    "eye_shape": "hooded",
+    "eye_color": "hazel",
+    "cheekbones": "a full face with heavy cheeks",
+    "skin": "freckles",
+    "mark": null,
+    "build": "heavy build, a large frame, a full face",
+    "build_key": "heavy",
+    "body_fat": 42.5,
+    "body_fat_band": 6,
+    "attr_score": 8.7,
+    "attr_band": "notable",
+    "attr_anchor": "a notably beautiful woman",
+    "beauty": "runway",
+    "beauty_phrase": "cool, sharp runway beauty",
+    "symmetry": "a strong, asymmetric face",
+    "expression": "a flat, appraising stare",
+    "makeup": "graphic liner, matte skin, nude lip"
+   }
+  },
+  {
+   "name": "seed-7",
+   "draw": {
+    "slug": "seed-7",
+    "persona": "man",
+    "age": 32,
+    "race": "pacific-islander"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a flat, appraising stare, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Pacific Islander man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, a wide jaw, a prominent nose, a small mouth, sharply angled brows, deep-set dark brown eyes, softened cheeks and a softer jaw. He is early 30s, faint fine lines around the eyes, with medium tan skin and a olive undertone, faint blemishes, curly twists (dark brown hair), a slightly receding hairline, and a full beard. Makeup: graphic liner, matte skin, nude lip. Build: stocky build, broad and thick through the torso.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Pacific Islander man. The subject is an ordinary, plain-looking man, not model-like; noticeably asymmetric face, a wide jaw, a prominent nose, a small mouth, sharply angled brows, deep-set dark brown eyes, softened cheeks and a softer jaw. He is early 30s, faint fine lines around the eyes, with medium tan skin and a olive undertone, faint blemishes, curly twists (dark brown hair), a slightly receding hairline, and a full beard. Makeup: graphic liner, matte skin, nude lip. Build: stocky build, broad and thick through the torso.",
+   "expected_anchors": [
+    "curly twists (dark brown hair), a slightly receding hairline",
+    "deep-set dark brown eyes",
+    "a wide jaw",
+    "a prominent nose",
+    "softened cheeks and a softer jaw",
+    "round face"
+   ],
+   "expected_fields": {
+    "slug": "seed-7",
+    "persona": "man",
+    "race": "pacific-islander",
+    "age": 32,
+    "age_cue": "early 30s, faint fine lines around the eyes",
+    "tone": "medium tan",
+    "undertone": "olive",
+    "hair": "curly twists (dark brown hair), a slightly receding hairline",
+    "hair_style": "curly twists",
+    "hair_length": "medium",
+    "hair_color": "dark brown",
+    "texture": "curly",
+    "facial": "a full beard",
+    "face_shape": "round",
+    "jaw": "a wide jaw",
+    "nose": "a prominent nose",
+    "mouth": "a small mouth",
+    "brows": "sharply angled brows",
+    "eye_shape": "deep-set",
+    "eye_color": "dark brown",
+    "cheekbones": "softened cheeks and a softer jaw",
+    "skin": "faint blemishes",
+    "mark": null,
+    "build": "stocky build, broad and thick through the torso",
+    "build_key": "stocky",
+    "body_fat": 20.0,
+    "body_fat_band": 4,
+    "attr_score": 3.8,
+    "attr_band": "plain",
+    "attr_anchor": "an ordinary, plain-looking man, not model-like",
+    "beauty": "runway",
+    "beauty_phrase": "",
+    "symmetry": "noticeably asymmetric face",
+    "expression": "a flat, appraising stare",
+    "makeup": "graphic liner, matte skin, nude lip"
+   }
+  },
+  {
+   "name": "seed-8",
+   "draw": {
+    "slug": "seed-8",
+    "persona": "woman",
+    "age": 34,
+    "race": "native-american"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a warm, easy half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Native American woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, an ordinary jawline, a prominent nose, full lips, thick brows, round dark brown eyes, a full face with heavy cheeks. She is early 30s, faint fine lines around the eyes, with light-olive skin and a neutral undertone, slightly uneven tone, a dimple in one cheek, ear-length hair tucked behind the ears (dark brown hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: heavy build, a large frame, a full face.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Native American woman. The subject is breathtakingly pretty in a soft, girl-next-door way; mildly asymmetric, natural face, an ordinary jawline, a prominent nose, full lips, thick brows, round dark brown eyes, a full face with heavy cheeks. She is early 30s, faint fine lines around the eyes, with light-olive skin and a neutral undertone, slightly uneven tone, a dimple in one cheek, ear-length hair tucked behind the ears (dark brown hair). Makeup: soft natural makeup, dewy skin, glossy nude lips. Build: heavy build, a large frame, a full face.",
+   "expected_anchors": [
+    "a dimple in one cheek",
+    "ear-length hair tucked behind the ears (dark brown hair)",
+    "round dark brown eyes",
+    "an ordinary jawline",
+    "a prominent nose",
+    "a full face with heavy cheeks",
+    "slightly uneven tone",
+    "oval face"
+   ],
+   "expected_fields": {
+    "slug": "seed-8",
+    "persona": "woman",
+    "race": "native-american",
+    "age": 34,
+    "age_cue": "early 30s, faint fine lines around the eyes",
+    "tone": "light-olive",
+    "undertone": "neutral",
+    "hair": "ear-length hair tucked behind the ears (dark brown hair)",
+    "hair_style": "ear-length hair tucked behind the ears",
+    "hair_length": "short",
+    "hair_color": "dark brown",
+    "texture": "straight",
+    "facial": "clean-shaven",
+    "face_shape": "oval",
+    "jaw": "an ordinary jawline",
+    "nose": "a prominent nose",
+    "mouth": "full lips",
+    "brows": "thick brows",
+    "eye_shape": "round",
+    "eye_color": "dark brown",
+    "cheekbones": "a full face with heavy cheeks",
+    "skin": "slightly uneven tone",
+    "mark": "a dimple in one cheek",
+    "build": "heavy build, a large frame, a full face",
+    "build_key": "heavy",
+    "body_fat": 42.5,
+    "body_fat_band": 6,
+    "attr_score": 4.6,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking woman, approachable, not model-like",
+    "beauty": "soft_pretty",
+    "beauty_phrase": "breathtakingly pretty in a soft, girl-next-door way",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a warm, easy half-smile",
+    "makeup": "soft natural makeup, dewy skin, glossy nude lips"
+   }
+  },
+  {
+   "name": "seed-9",
+   "draw": {
+    "slug": "seed-9",
+    "persona": "man",
+    "age": 36,
+    "race": "asian-american"
+   },
+   "prompt": {},
+   "expected_prompt": "Expression: a slow, knowing half-smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nCreate a photorealistic professional media-day headshot of a fictional Asian American man. The subject is an average-looking man, approachable, not model-like; mildly asymmetric, natural face, a soft, rounded jawline, a narrow nose, full lips, thick brows, monolid brown eyes, a full face with heavy cheeks. He is mid-30s, visible smile lines, with light-olive skin and a cool undertone, freckles, a man bun (dark brown hair), and a full beard. Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: heavy build, a large frame, a full round face.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible.",
+   "expected_subject": "Create a photorealistic professional media-day headshot of a fictional Asian American man. The subject is an average-looking man, approachable, not model-like; mildly asymmetric, natural face, a soft, rounded jawline, a narrow nose, full lips, thick brows, monolid brown eyes, a full face with heavy cheeks. He is mid-30s, visible smile lines, with light-olive skin and a cool undertone, freckles, a man bun (dark brown hair), and a full beard. Makeup: smoked liner, glossy full lips, warm bronzed skin. Build: heavy build, a large frame, a full round face.",
+   "expected_anchors": [
+    "a man bun (dark brown hair)",
+    "monolid brown eyes",
+    "a soft, rounded jawline",
+    "a narrow nose",
+    "a full face with heavy cheeks",
+    "freckles",
+    "heart-shaped face"
+   ],
+   "expected_fields": {
+    "slug": "seed-9",
+    "persona": "man",
+    "race": "asian-american",
+    "age": 36,
+    "age_cue": "mid-30s, visible smile lines",
+    "tone": "light-olive",
+    "undertone": "cool",
+    "hair": "a man bun (dark brown hair)",
+    "hair_style": "a man bun",
+    "hair_length": "long",
+    "hair_color": "dark brown",
+    "texture": "straight",
+    "facial": "a full beard",
+    "face_shape": "heart-shaped",
+    "jaw": "a soft, rounded jawline",
+    "nose": "a narrow nose",
+    "mouth": "full lips",
+    "brows": "thick brows",
+    "eye_shape": "monolid",
+    "eye_color": "brown",
+    "cheekbones": "a full face with heavy cheeks",
+    "skin": "freckles",
+    "mark": null,
+    "build": "heavy build, a large frame, a full round face",
+    "build_key": "heavy",
+    "body_fat": 34.5,
+    "body_fat_band": 6,
+    "attr_score": 6.0,
+    "attr_band": "average",
+    "attr_anchor": "an average-looking man, approachable, not model-like",
+    "beauty": "sultry",
+    "beauty_phrase": "",
+    "symmetry": "mildly asymmetric, natural face",
+    "expression": "a slow, knowing half-smile",
+    "makeup": "smoked liner, glossy full lips, warm bronzed skin"
+   }
+  }
+ ],
+ "style_cases": [
+  {
+   "name": "tee-default",
+   "kwargs": {},
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "tee-explicit",
+   "kwargs": {
+    "garment": "tee"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "tee-grey",
+   "kwargs": {
+    "garment": "tee-grey"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain heather-grey crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "jersey",
+   "kwargs": {
+    "garment": "jersey",
+    "slots": {
+     "TEAM": "Panthers",
+     "PRIMARY": "Blue",
+     "PRIMARY_HEX": "#0085CA",
+     "SECONDARY": "Black",
+     "SECONDARY_HEX": "#101820"
+    }
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears the official Panthers home jersey in Blue (#0085CA) with Black (#101820) and white shoulder stripes and a ribbed v-neck collar, with realistic mesh texture and natural fabric folds. No helmet, hat, chains, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "neck",
+   "kwargs": {
+    "framing": "neck"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "collarbone",
+   "kwargs": {
+    "framing": "collarbone"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nFraming: head, neck and collarbone reference crop cut off cleanly just below the collarbone line, with the head filling about 60-65% of the frame height, centered, and a small amount of headroom. The neck and collarbones are visible; no shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "headshot",
+   "kwargs": {
+    "framing": "headshot"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "white-bg",
+   "kwargs": {
+    "background": "white"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a perfectly seamless pure white (#FFFFFF) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "grey-bg",
+   "kwargs": {
+    "background": "grey"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is a flat, seamless medium grey (#B4B4B4) studio backdrop with no gradient, vignette, floor, or wall visible.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "transparent-bg",
+   "kwargs": {
+    "background": "transparent"
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "expression",
+   "kwargs": {
+    "expression": "a bright smile"
+   },
+   "subject": "A fictional person.",
+   "expected": "Expression: a bright smile, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nA fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "references",
+   "kwargs": {
+    "references": [
+     "image 1 is the subject's mother"
+    ],
+    "survive": [
+     "auburn hair",
+     "green eyes"
+    ]
+   },
+   "subject": "A fictional person.",
+   "expected": "A fictional person.\n\nThe subject wears a plain white crew-neck t-shirt with a simple ribbed collar, natural cotton texture and a few soft fabric folds. No logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or other accessories.\n\nFraming: head-and-shoulders crop cut off just below the collar, head filling about 55-60% of the frame height, centered, with a small amount of headroom.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nReference images: image 1 is the subject's mother\n\nMust survive every generation: auburn hair; green eyes.\n\nMake it look as realistic as possible."
+  },
+  {
+   "name": "refs-and-expression",
+   "kwargs": {
+    "framing": "neck",
+    "references": [
+     "image 1 is the subject's mother"
+    ],
+    "survive": [
+     "auburn hair"
+    ],
+    "expression": "a soft grin"
+   },
+   "subject": "A fictional person.",
+   "expected": "Expression: a soft grin, looking straight into the camera, head level, shoulders squared with a very slight turn.\n\nA fictional person.\n\nFraming: head-and-neck crop cut off cleanly at the base of the neck, with the head filling about 70-75% of the frame height, centered, and a small amount of headroom. No shoulders, no chest, no arms are in frame.\n\nThe background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.\n\nLighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for hair separation from the white background. Gentle shadow under the chin, no harsh highlights.\n\nPhotographic style: shot on a full-frame camera with an 85mm lens at f/5.6, sharp focus on the eyes, neutral color grading, accurate skin tones, commercial sports-media quality.\n\nDo not include any text, watermark, caption, name overlay, extra logos, scenery, or hands. It must look like a real photograph, not an illustration or 3D render.\n\nNo clothing, collar, shoulders, chest or arms appear in the image.\n\nReference images: image 1 is the subject's mother\n\nMust survive every generation: auburn hair.\n\nMake it look as realistic as possible."
+  }
+ ],
+ "beauty_types": {
+  "soft_pretty": {
+   "weight": 12,
+   "phrase": "breathtakingly pretty in a soft, girl-next-door way",
+   "symmetry": "a very symmetrical, gentle face",
+   "expression": "a warm, easy half-smile",
+   "makeup": "soft natural makeup, dewy skin, glossy nude lips",
+   "bias": {
+    "face_shape": {
+     "oval": 2,
+     "round": 3,
+     "heart-shaped": 1.5
+    },
+    "jaw": {
+     "soft rounded": 3,
+     "ordinary": 1.5
+    },
+    "nose": {
+     "button": 3,
+     "upturned": 2,
+     "narrow": 1.2
+    },
+    "mouth": {
+     "full lips": 2,
+     "small": 2
+    },
+    "brows": {
+     "straight": 1.5,
+     "thick": 1.5
+    },
+    "eye_shape": {
+     "round": 2,
+     "doe": 3
+    },
+    "cheekbones": {
+     "soft": 2,
+     "prominent": 1.5
+    }
+   }
+  },
+  "editorial": {
+   "weight": 10,
+   "phrase": "striking, high-fashion editorial beauty",
+   "symmetry": "near-perfect facial symmetry with a cool, closed expression",
+   "expression": "a cool, unsmiling editorial stare",
+   "makeup": "matte editorial makeup, sculpted contour, bare lips",
+   "bias": {
+    "face_shape": {
+     "long": 3,
+     "oval": 2,
+     "rectangular": 2
+    },
+    "jaw": {
+     "tapered": 2,
+     "wide": 2
+    },
+    "nose": {
+     "narrow": 3,
+     "straight": 2
+    },
+    "mouth": {
+     "thin": 2,
+     "even, medium": 2
+    },
+    "brows": {
+     "straight": 3,
+     "heavy": 1.5
+    },
+    "eye_shape": {
+     "hooded": 3,
+     "siren": 2
+    },
+    "cheekbones": {
+     "high": 3,
+     "sculpted": 2
+    }
+   }
+  },
+  "sultry": {
+   "weight": 9,
+   "phrase": "sultry, feline beauty",
+   "symmetry": "a slightly asymmetric, knowing face",
+   "expression": "a slow, knowing half-smile",
+   "makeup": "smoked liner, glossy full lips, warm bronzed skin",
+   "bias": {
+    "face_shape": {
+     "oval": 2,
+     "heart-shaped": 2,
+     "diamond": 1.5
+    },
+    "jaw": {
+     "tapered": 2,
+     "ordinary": 1.5
+    },
+    "nose": {
+     "narrow": 2,
+     "upturned": 2
+    },
+    "mouth": {
+     "full lips": 3,
+     "wide": 1.5
+    },
+    "brows": {
+     "arched": 3,
+     "thick": 1.5
+    },
+    "eye_shape": {
+     "siren": 4,
+     "almond-shaped": 2
+    },
+    "cheekbones": {
+     "prominent": 2,
+     "high": 2
+    }
+   }
+  },
+  "doll": {
+   "weight": 7,
+   "phrase": "sweet, doll-like beauty",
+   "symmetry": "near-perfect symmetry with a soft, rounded face",
+   "expression": "a small, sweet closed-mouth smile",
+   "makeup": "dewy blush, high-shine lips, soft lashes",
+   "bias": {
+    "face_shape": {
+     "round": 3,
+     "heart-shaped": 2
+    },
+    "jaw": {
+     "soft rounded": 3
+    },
+    "nose": {
+     "button": 4,
+     "upturned": 2
+    },
+    "mouth": {
+     "full lips": 2,
+     "small": 2
+    },
+    "brows": {
+     "straight": 1.5,
+     "arched": 1.5
+    },
+    "eye_shape": {
+     "doe": 4,
+     "round": 3
+    },
+    "cheekbones": {
+     "soft": 3,
+     "prominent": 1.2
+    }
+   }
+  },
+  "clean_girl": {
+   "weight": 8,
+   "phrase": "fresh, clean-girl beauty",
+   "symmetry": "a very symmetrical, calm face",
+   "expression": "a relaxed, faint smile",
+   "makeup": "bare skin, brushed brows, clear gloss",
+   "bias": {
+    "face_shape": {
+     "oval": 3,
+     "rectangular": 1.2
+    },
+    "jaw": {
+     "ordinary": 2,
+     "soft rounded": 1.5
+    },
+    "nose": {
+     "straight": 2,
+     "narrow": 1.5
+    },
+    "mouth": {
+     "even, medium": 2,
+     "full lips": 1.5
+    },
+    "brows": {
+     "straight": 2
+    },
+    "eye_shape": {
+     "almond-shaped": 2,
+     "doe": 1.5
+    },
+    "cheekbones": {
+     "soft": 1.5,
+     "prominent": 1.5
+    }
+   }
+  },
+  "bombshell": {
+   "weight": 7,
+   "phrase": "classic bombshell glamour",
+   "symmetry": "a very symmetrical, camera-ready face",
+   "expression": "a confident, glossy smile",
+   "makeup": "red lip, winged liner, voluminous hair",
+   "bias": {
+    "face_shape": {
+     "heart-shaped": 3,
+     "oval": 2
+    },
+    "jaw": {
+     "soft rounded": 1.5,
+     "ordinary": 1.5
+    },
+    "nose": {
+     "narrow": 2,
+     "straight": 1.5
+    },
+    "mouth": {
+     "full lips": 3,
+     "wide": 1.5
+    },
+    "brows": {
+     "arched": 3,
+     "thick": 1.5
+    },
+    "eye_shape": {
+     "almond-shaped": 2,
+     "siren": 2,
+     "round": 1.5
+    },
+    "cheekbones": {
+     "sculpted": 2,
+     "prominent": 2
+    }
+   }
+  },
+  "runway": {
+   "weight": 6,
+   "phrase": "cool, sharp runway beauty",
+   "symmetry": "a strong, asymmetric face",
+   "expression": "a flat, appraising stare",
+   "makeup": "graphic liner, matte skin, nude lip",
+   "bias": {
+    "face_shape": {
+     "long": 3,
+     "rectangular": 3,
+     "square": 2
+    },
+    "jaw": {
+     "wide": 3,
+     "tapered": 1.5
+    },
+    "nose": {
+     "narrow": 2,
+     "straight": 2,
+     "slightly broad": 1.5
+    },
+    "mouth": {
+     "wide": 2,
+     "thin": 2
+    },
+    "brows": {
+     "heavy": 2,
+     "straight": 2
+    },
+    "eye_shape": {
+     "hooded": 3,
+     "siren": 2
+    },
+    "cheekbones": {
+     "high": 2,
+     "flat": 1.5
+    }
+   }
+  },
+  "sunlit": {
+   "weight": 7,
+   "phrase": "sunlit, freckled California beauty",
+   "symmetry": "a natural, slightly uneven smile",
+   "expression": "a broad, sunlit smile",
+   "makeup": "bare freckled skin, tinted balm, sun-kissed cheeks",
+   "bias": {
+    "face_shape": {
+     "oval": 2,
+     "round": 2
+    },
+    "jaw": {
+     "ordinary": 2,
+     "soft rounded": 2
+    },
+    "nose": {
+     "upturned": 3,
+     "button": 2
+    },
+    "mouth": {
+     "wide": 3,
+     "full lips": 1.5
+    },
+    "brows": {
+     "straight": 2,
+     "light": 1.5
+    },
+    "eye_shape": {
+     "round": 3,
+     "doe": 2
+    },
+    "cheekbones": {
+     "prominent": 2,
+     "soft": 1.5
+    },
+    "mark": {
+     "freckles across the nose and cheekbones": 4
+    }
+   }
+  },
+  "mediterranean": {
+   "weight": 6,
+   "phrase": "smoldering Mediterranean beauty",
+   "symmetry": "a strong, subtly asymmetric face",
+   "expression": "a heavy-lidded, confident look",
+   "makeup": "olive-toned skin, strong brows, nude lip",
+   "bias": {
+    "face_shape": {
+     "oval": 3,
+     "diamond": 2
+    },
+    "jaw": {
+     "ordinary": 2,
+     "wide": 1.5
+    },
+    "nose": {
+     "straight": 1.5,
+     "slightly broad": 1.5,
+     "narrow": 2
+    },
+    "mouth": {
+     "full lips": 2.5,
+     "wide": 1.5
+    },
+    "brows": {
+     "heavy": 3,
+     "thick": 2
+    },
+    "eye_shape": {
+     "siren": 2,
+     "almond-shaped": 2,
+     "hooded": 1.5
+    },
+    "cheekbones": {
+     "prominent": 3,
+     "high": 2
+    }
+   }
+  },
+  "nordic": {
+   "weight": 5,
+   "phrase": "cool Nordic ice-queen beauty",
+   "symmetry": "near-perfect symmetry, pale and cool",
+   "expression": "a cool, level gaze",
+   "makeup": "matte pale skin, minimal liner, bare lip",
+   "bias": {
+    "face_shape": {
+     "long": 2,
+     "oval": 2,
+     "rectangular": 2
+    },
+    "jaw": {
+     "tapered": 2,
+     "ordinary": 1.5
+    },
+    "nose": {
+     "narrow": 3,
+     "straight": 2
+    },
+    "mouth": {
+     "thin": 2,
+     "even, medium": 1.5
+    },
+    "brows": {
+     "straight": 2,
+     "light": 1.5
+    },
+    "eye_shape": {
+     "hooded": 2,
+     "almond-shaped": 1.5
+    },
+    "cheekbones": {
+     "high": 3,
+     "flat": 1.5
+    }
+   }
+  },
+  "black_american": {
+   "weight": 7,
+   "phrase": "magnetic Black American beauty",
+   "symmetry": "a striking, slightly asymmetric face",
+   "expression": "a warm but self-possessed look",
+   "makeup": "glossy skin, bold liner, deep nude lip",
+   "bias": {
+    "face_shape": {
+     "oval": 2,
+     "round": 2,
+     "diamond": 1.5
+    },
+    "jaw": {
+     "ordinary": 2,
+     "wide": 1.5,
+     "soft rounded": 1.5
+    },
+    "nose": {
+     "slightly broad": 2,
+     "upturned": 2,
+     "narrow": 1.5
+    },
+    "mouth": {
+     "full lips": 3,
+     "wide": 1.5
+    },
+    "brows": {
+     "thick": 3,
+     "heavy": 1.5
+    },
+    "eye_shape": {
+     "hooded": 2,
+     "almond-shaped": 2,
+     "siren": 1.5
+    },
+    "cheekbones": {
+     "prominent": 3,
+     "high": 2
+    }
+   }
+  },
+  "east_asian": {
+   "weight": 6,
+   "phrase": "delicate East Asian beauty",
+   "symmetry": "a soft, very symmetrical face",
+   "expression": "a quiet, soft smile",
+   "makeup": "porcelain skin, straight brows, peach lip",
+   "bias": {
+    "face_shape": {
+     "oval": 3,
+     "round": 2
+    },
+    "jaw": {
+     "soft rounded": 3,
+     "ordinary": 1.5
+    },
+    "nose": {
+     "small isn't a nose": 0,
+     "straight": 2,
+     "button": 2
+    },
+    "mouth": {
+     "small": 2.5,
+     "full lips": 1.5
+    },
+    "brows": {
+     "straight": 3
+    },
+    "eye_shape": {
+     "almond-shaped": 3,
+     "round": 1.5,
+     "hooded": 1.5
+    },
+    "cheekbones": {
+     "soft": 2,
+     "prominent": 1.5
+    }
+   }
+  },
+  "south_asian": {
+   "weight": 5,
+   "phrase": "regal South Asian beauty",
+   "symmetry": "a strong, symmetrical face",
+   "expression": "a calm, regal gaze",
+   "makeup": "warm skin, kohl liner, full lip",
+   "bias": {
+    "face_shape": {
+     "oval": 3,
+     "heart-shaped": 2
+    },
+    "jaw": {
+     "ordinary": 2,
+     "tapered": 1.5
+    },
+    "nose": {
+     "narrow": 2,
+     "straight": 2,
+     "upturned": 1.5
+    },
+    "mouth": {
+     "full lips": 3,
+     "wide": 1.5
+    },
+    "brows": {
+     "heavy": 2,
+     "thick": 2
+    },
+    "eye_shape": {
+     "almond-shaped": 4,
+     "doe": 1.5
+    },
+    "cheekbones": {
+     "high": 2,
+     "prominent": 2
+    }
+   }
+  },
+  "latina": {
+   "weight": 6,
+   "phrase": "warm, magnetic Latina beauty",
+   "symmetry": "a natural, lively asymmetry",
+   "expression": "a bright, confident smile",
+   "makeup": "warm bronzer, glossed lips, soft liner",
+   "bias": {
+    "face_shape": {
+     "oval": 2,
+     "round": 2
+    },
+    "jaw": {
+     "ordinary": 2,
+     "soft rounded": 1.5
+    },
+    "nose": {
+     "upturned": 2,
+     "narrow": 1.5,
+     "straight": 1.5
+    },
+    "mouth": {
+     "full lips": 3,
+     "wide": 1.5
+    },
+    "brows": {
+     "arched": 3,
+     "thick": 1.5
+    },
+    "eye_shape": {
+     "almond-shaped": 3,
+     "doe": 1.5
+    },
+    "cheekbones": {
+     "prominent": 2,
+     "sculpted": 1.5
+    }
+   }
+  },
+  "quirky": {
+   "weight": 5,
+   "phrase": "striking, offbeat beauty with a gap-toothed smile",
+   "symmetry": "a charmingly uneven face",
+   "expression": "a wide, gap-toothed grin",
+   "makeup": "bare skin, freckles, tinted lip",
+   "bias": {
+    "face_shape": {
+     "round": 3,
+     "oval": 2
+    },
+    "jaw": {
+     "soft rounded": 2,
+     "ordinary": 1.5
+    },
+    "nose": {
+     "upturned": 3,
+     "slightly broad": 2
+    },
+    "mouth": {
+     "wide": 4,
+     "full lips": 1.5
+    },
+    "brows": {
+     "thick": 2,
+     "straight": 1.5
+    },
+    "eye_shape": {
+     "round": 3,
+     "doe": 2
+    },
+    "cheekbones": {
+     "prominent": 2,
+     "soft": 1.5
+    },
+    "mark": {
+     "freckles across the nose and cheekbones": 3
+    }
+   }
+  },
+  "strong_boned": {
+   "weight": 5,
+   "phrase": "sculptural, strong-boned beauty",
+   "symmetry": "a bold, asymmetric face",
+   "expression": "a direct, unsmiling look",
+   "makeup": "contoured matte skin, strong brow, bare lip",
+   "bias": {
+    "face_shape": {
+     "square": 3,
+     "diamond": 3,
+     "rectangular": 2
+    },
+    "jaw": {
+     "wide": 4
+    },
+    "nose": {
+     "straight": 2,
+     "slightly broad": 1.5,
+     "narrow": 1.5
+    },
+    "mouth": {
+     "wide": 2.5,
+     "thin": 1.5
+    },
+    "brows": {
+     "heavy": 2,
+     "straight": 2
+    },
+    "eye_shape": {
+     "hooded": 2,
+     "siren": 1.5
+    },
+    "cheekbones": {
+     "sculpted": 3,
+     "high": 2,
+     "flat": 1.5
+    }
+   }
+  },
+  "regal": {
+   "weight": 5,
+   "phrase": "regal, classic beauty",
+   "symmetry": "a very symmetrical, composed face",
+   "expression": "a composed, level look",
+   "makeup": "satin skin, defined brow, muted lip",
+   "bias": {
+    "face_shape": {
+     "oval": 4,
+     "long": 1.5
+    },
+    "jaw": {
+     "ordinary": 2,
+     "soft rounded": 1.5
+    },
+    "nose": {
+     "straight": 3,
+     "narrow": 2
+    },
+    "mouth": {
+     "even, medium": 2,
+     "full lips": 1.5
+    },
+    "brows": {
+     "arched": 2,
+     "straight": 1.5
+    },
+    "eye_shape": {
+     "almond-shaped": 2,
+     "hooded": 1.5
+    },
+    "cheekbones": {
+     "high": 2,
+     "prominent": 1.5
+    }
+   }
+  },
+  "tomboy_pretty": {
+   "weight": 4,
+   "phrase": "easy, tomboy-pretty beauty",
+   "symmetry": "a natural, unaffected face",
+   "expression": "a lopsided grin",
+   "makeup": "bare skin, brushed brows, no visible makeup",
+   "bias": {
+    "face_shape": {
+     "square": 2,
+     "rectangular": 2,
+     "oval": 1.5
+    },
+    "jaw": {
+     "wide": 2,
+     "ordinary": 2
+    },
+    "nose": {
+     "straight": 2,
+     "slightly broad": 1.5
+    },
+    "mouth": {
+     "wide": 3,
+     "even, medium": 1.5
+    },
+    "brows": {
+     "straight": 3,
+     "thick": 1.5
+    },
+    "eye_shape": {
+     "almond-shaped": 2,
+     "hooded": 1.5
+    },
+    "cheekbones": {
+     "prominent": 2,
+     "flat": 1.5
+    }
+   }
+  }
+ },
+ "hair_styles": {
+  "straight": {
+   "man": [
+    "a buzz cut",
+    "closely cropped hair",
+    "a short crew cut",
+    "a military high-and-tight",
+    "an ivy league cut",
+    "a short side part",
+    "a short textured crop",
+    "short slicked-back hair",
+    "medium-length swept-back hair",
+    "an undercut with a longer top swept to the side",
+    "a flat top",
+    "messy short hair with a forward fringe",
+    "short spiky hair",
+    "a shaved bald head",
+    "a low fade",
+    "a taper fade",
+    "a comb-over",
+    "a man bun"
+   ],
+   "woman": [
+    "ear-length hair tucked behind the ears",
+    "shoulder-length straight hair worn loose",
+    "shoulder-length hair pulled into a low bun",
+    "a blunt chin-length bob",
+    "a long centre-parted style",
+    "a sleek low ponytail",
+    "a high ponytail",
+    "a French braid over one shoulder",
+    "long hair in a loose braid",
+    "a short pixie cut",
+    "a chin-length bob with side-swept bangs",
+    "hair pulled back into a low twist",
+    "a middle part with face-framing layers",
+    "curtain bangs with long hair",
+    "a claw-clip updo",
+    "a sleek bob with a middle part",
+    "long hair with a side part and soft layers",
+    "a wrapped headscarf over shoulder-length hair",
+    "a half-up half-down style",
+    "a shoulder-length blowout"
+   ]
+  },
+  "wavy": {
+   "man": [
+    "short wavy hair",
+    "tapered sides with a wavy top",
+    "a low fade with a wavy top",
+    "a short wavy side part",
+    "medium-length wavy hair swept back",
+    "messy medium-length waves",
+    "slicked-back waves",
+    "wavy hair pushed off the forehead",
+    "shoulder-length wavy hair",
+    "a buzz cut",
+    "a shaved bald head",
+    "a textured taper fade",
+    "a side part with loose waves",
+    "a wavy undercut",
+    "a wavy mullet",
+    "a wavy man bun"
+   ],
+   "woman": [
+    "short wavy hair tucked behind the ears",
+    "a shoulder-length wavy bob",
+    "loose beachy waves worn long",
+    "wavy hair in a low ponytail",
+    "wavy hair in a messy bun",
+    "a deep side part with soft waves",
+    "long waves with a few face-framing strands",
+    "shoulder-length waves pulled back with a clip",
+    "a wavy lob",
+    "a wavy high ponytail",
+    "half-up with a wavy top",
+    "long waves in a loose braid",
+    "a claw-clip updo with face-framing waves",
+    "wavy bangs with the rest pulled back",
+    "a wavy ponytail with a scarf",
+    "a tousled pixie",
+    "a wavy shoulder-length cut with layers",
+    "a wavy updo for a formal night"
+   ]
+  },
+  "curly": {
+   "man": [
+    "short tight curls",
+    "a low fade with defined curls on top",
+    "a curly undercut",
+    "a medium-length curly top with faded sides",
+    "a curly mop",
+    "loose curls swept back",
+    "a short curly crop",
+    "a buzz cut",
+    "a clean-shaved bald head",
+    "a curly high-top fade",
+    "a taper fade with curls",
+    "a curly side part",
+    "shoulder-length curls",
+    "curly twists",
+    "a curly man bun"
+   ],
+   "woman": [
+    "short curls worn loose",
+    "a shoulder-length curly bob",
+    "a curly high ponytail",
+    "curls defined and worn long",
+    "a curly puff",
+    "curls piled into a loose updo",
+    "a curly undercut with a longer top",
+    "ringlets framing the face",
+    "a curly lob",
+    "wash-and-go curls",
+    "a curly half-up style",
+    "twists worn long",
+    "a curly bun with a middle part",
+    "a curly pixie",
+    "finger-coiled curls",
+    "a curly weave with a side part",
+    "long curls in a loose braid",
+    "a curly bob with bangs",
+    "box braids to the shoulder",
+    "long box braids",
+    "jumbo box braids",
+    "knotless braids",
+    "knotless braids into a bun",
+    "tribal braids",
+    "stitch braids",
+    "lemonade braids",
+    "goddess braids",
+    "fulani braids",
+    "two-strand twists",
+    "passion twists",
+    "chunky twists",
+    "a twist-out",
+    "a defined twist-out",
+    "a twist-out with a middle part",
+    "a twist-out puff",
+    "flat twists into a bun",
+    "flat twists into a high ponytail",
+    "cornrows into a high ponytail",
+    "a bantu knot-out"
+   ]
+  },
+  "coily": {
+   "man": [
+    "a low fade with short curls",
+    "a short natural afro",
+    "a high-top fade",
+    "a tapered afro",
+    "low-cut waves",
+    "short twists",
+    "faded sides with a twisted top",
+    "short locs",
+    "locs pulled back",
+    "freeform locs",
+    "cornrows",
+    "a buzz cut",
+    "a clean-shaved bald head",
+    "a skin fade with a sponge-twist top",
+    "starter locs",
+    "braids into a bun"
+   ],
+   "woman": [
+    "a short natural afro",
+    "a medium afro",
+    "a tapered afro",
+    "cornrows",
+    "box braids to the shoulder",
+    "long box braids",
+    "shoulder-length locs",
+    "locs pulled back into a bun",
+    "a high puff",
+    "twists worn long",
+    "a twist-out",
+    "finger waves",
+    "a low bun of braids",
+    "knotless braids",
+    "a sew-in with a side part",
+    "a wig with a middle part",
+    "a TWA",
+    "flat twists into a bun",
+    "a braided updo",
+    "a wrapped headwrap",
+    "a bantu knot-out",
+    "a silk press",
+    "a short bob with a lace front",
+    "cornrows into a high ponytail",
+    "jumbo box braids",
+    "waist-length box braids",
+    "knotless braids into a bun",
+    "tribal braids",
+    "stitch braids",
+    "lemonade braids",
+    "goddess braids",
+    "fulani braids",
+    "two-strand twists",
+    "passion twists",
+    "chunky twists",
+    "twists pulled back into a low bun",
+    "a defined twist-out",
+    "a twist-out with a middle part",
+    "a twist-out puff",
+    "a twist-out updo",
+    "flat twists into a high ponytail",
+    "short locs",
+    "freeform locs",
+    "starter locs",
+    "locs pulled back",
+    "locs into a high bun"
+   ]
+  }
+ },
+ "hair_age_gate": {
+  "a military high-and-tight": [
+   17,
+   60
+  ],
+  "an ivy league cut": [
+   16,
+   90
+  ],
+  "a flat top": [
+   10,
+   60
+  ],
+  "short spiky hair": [
+   8,
+   45
+  ],
+  "a comb-over": [
+   45,
+   95
+  ],
+  "a man bun": [
+   18,
+   60
+  ],
+  "a wavy mullet": [
+   16,
+   45
+  ],
+  "a wavy man bun": [
+   18,
+   60
+  ],
+  "a curly man bun": [
+   18,
+   60
+  ],
+  "a low fade": [
+   10,
+   80
+  ],
+  "a taper fade": [
+   10,
+   80
+  ],
+  "a textured taper fade": [
+   14,
+   80
+  ],
+  "a skin fade with a sponge-twist top": [
+   14,
+   60
+  ],
+  "a curly high-top fade": [
+   12,
+   60
+  ],
+  "starter locs": [
+   14,
+   70
+  ],
+  "a blunt chin-length bob": [
+   14,
+   90
+  ],
+  "a sleek bob with a middle part": [
+   16,
+   90
+  ],
+  "a shoulder-length blowout": [
+   18,
+   95
+  ],
+  "a claw-clip updo": [
+   16,
+   95
+  ],
+  "a wrapped headscarf over shoulder-length hair": [
+   5,
+   100
+  ],
+  "curtain bangs with long hair": [
+   12,
+   60
+  ],
+  "a middle part with face-framing layers": [
+   12,
+   90
+  ],
+  "a wavy updo for a formal night": [
+   14,
+   100
+  ],
+  "a tousled pixie": [
+   16,
+   80
+  ],
+  "a curly pixie": [
+   16,
+   80
+  ],
+  "a short pixie cut": [
+   12,
+   80
+  ],
+  "a TWA": [
+   3,
+   90
+  ],
+  "a sew-in with a side part": [
+   14,
+   90
+  ],
+  "a silk press": [
+   12,
+   90
+  ],
+  "a short bob with a lace front": [
+   16,
+   90
+  ],
+  "a wig with a middle part": [
+   14,
+   95
+  ],
+  "a braided updo": [
+   10,
+   100
+  ],
+  "a bantu knot-out": [
+   8,
+   90
+  ],
+  "a high puff": [
+   4,
+   90
+  ],
+  "a wrapped headwrap": [
+   5,
+   100
+  ]
+ },
+ "bald_styles": [
+  "a buzz cut",
+  "a clean-shaved bald head",
+  "a shaved bald head",
+  "closely cropped hair"
+ ],
+ "settings_line": "model=gpt-image-2.5-sunburst quality=max size=auto complexity=high"
+}
