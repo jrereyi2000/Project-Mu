@@ -4,6 +4,8 @@ import json
 import os
 
 import pytest
+import requests
+from requests.adapters import HTTPAdapter
 
 from newsroom import local_decision as LD
 from newsroom import local_triage as LT
@@ -110,6 +112,22 @@ def test_load_labelled_claims_fixture_and_eval_metrics():
     assert mock_report["tp"] == 6 and mock_report["fp"] == 2 and mock_report["fn"] == 0
     assert mock_report["precision_on_flagged"] == 0.75
     assert mock_report["recall_end_to_end"] == 1.0
+    # always-CONTRADICTED clears precision/recall but fails the specificity bar
+    assert mock_report["bars"]["passed"] is False
+    assert "specificity_on_decided>=0.5" in mock_report["bars"]["failed"]
+    assert mock_report["baselines"]["always_contradicted"]["specificity_on_decided"] == 0.0
+
+    by_claim = {c["claim"]: c["verdict"] for c in cases}
+
+    def truth_answer(state, opts, policy):
+        for claim, verdict in by_claim.items():
+            if f"CLAIM: {claim}" in state:
+                return verdict
+        return "__abstain__"
+
+    perfect = LT.eval_triage(cases, CaptureBackend(answer=truth_answer))
+    assert perfect["bars"]["passed"] is True and perfect["bars"]["failed"] == []
+    assert perfect["specificity_on_decided"] == 1.0
 
     # A scripted backend exercising tp/fn/fp/tn on four controlled claims.
     controlled = [
@@ -211,28 +229,24 @@ def test_dimension_filter_report_and_inspect_league_memory_read_only():
 
 def test_ollama_embedder_wires_local_backend_only(monkeypatch):
     calls = []
+    from newsroom import local_embeddings
 
-    class Resp:
-        status_code = 200
+    def fake_embed_texts(texts, model=None, base_url=None, timeout=None):
+        calls.append({"texts": list(texts), "model": model, "base_url": base_url,
+                      "timeout": timeout})
+        return [[1.0, 0.0] for _ in texts]
 
-        def json(self):
-            return {"embeddings": [[1.0, 0.0] for _ in calls[-1]["input"]]}
-
-        def raise_for_status(self):
-            pass
-
-    def fake_post(url, json=None, timeout=None, **kwargs):
-        calls.append({"url": url, "input": json["input"], "model": json["model"]})
-        return Resp()
-
+    monkeypatch.setattr(local_embeddings, "embed_texts", fake_embed_texts)
     monkeypatch.setenv("OLLAMA_HOST", "http://localhost:11434")
-    from unittest import mock
-    with mock.patch("newsroom.local_embeddings.requests.post", side_effect=fake_post):
-        fn = LT.ollama_embedder("qwen3-embedding:0.6b")
-        vecs = fn(["hello", "world"])
+    fn = LT.ollama_embedder("qwen3-embedding:0.6b")
+    vecs = fn(["hello", "world"])
     assert vecs == [[1.0, 0.0], [1.0, 0.0]]
-    assert calls[0]["url"] == "http://localhost:11434/api/embed"
-    assert calls[0]["model"] == "qwen3-embedding:0.6b"
+    assert calls == [{"texts": ["hello", "world"], "model": "qwen3-embedding:0.6b",
+                      "base_url": None, "timeout": None}]
+    with pytest.raises(local_embeddings.LocalEmbeddingError):
+        LT.ollama_embedder("qwen3-embedding:0.6b", base_url="http://evil.example:11434")
+    with pytest.raises(local_embeddings.LocalEmbeddingError):
+        LT.ollama_embedder("x:cloud", base_url="http://localhost:11434")
 
 
 # ----------------------------------------------------------------------------- extraction + CLI ---
@@ -246,35 +260,69 @@ class ExtractCursor:
 
     def __init__(self):
         self._last = None
+        self._prior = []
         self.executed = []
 
     def execute(self, sql, params=None):
-        self.executed.append(sql)
-        if "FROM press_hands" in sql:
+        self.executed.append(" ".join(sql.split()))
+        low = " ".join(sql.split())
+        if "current_database()" in low:
+            self._last = "db"
+        elif "FROM press_hands h" in low:
             self._last = "hands"
-        elif "WHERE t.speaker = 'REPORTER'" in sql:
+        elif "FROM press_turns t" in low:
             self._last = "reporters"
-        elif "FROM press_turns WHERE conference_id" in sql:
+        elif "FROM press_turns WHERE conference_id" in low:
             self._last = "prior"
-        elif "FROM news_feed WHERE fact_gate" in sql:
+            conf, seq = str(params[0]), int(params[1])
+            if conf == "127" and seq == 4:
+                # ORDER BY seq DESC as the real query returns; extractor reverses to ascending
+                self._prior = [
+                    (54, "SUBJECT", "ANSWER", None, 53, "A prior answer", "AGENT"),
+                    (53, "REPORTER", "QUESTION", "Bears_Beat_2", None, "A prior question", "AGENT"),
+                ]
+            elif conf == "127" and seq == 5:
+                self._prior = [
+                    (54, "SUBJECT", "ANSWER", None, 53, "A prior answer", "AGENT"),
+                    (53, "REPORTER", "QUESTION", "Bears_Beat_2", None, "A prior question", "AGENT"),
+                ]
+            else:
+                self._prior = [
+                    (54, "SUBJECT", "ANSWER", None, 53, "A prior answer", "AGENT"),
+                    (53, "REPORTER", "QUESTION", "Bears_Beat_2", None, "A prior question", "AGENT"),
+                ]
+        elif "FROM news_feed WHERE fact_gate" in low:
             self._last = "fg"
         else:
             self._last = "unknown"
 
     def fetchall(self):
+        if self._last == "db":
+            return [("madden_mu2026",)]
         if self._last == "hands":
             return [
-                (127, 1, 2026, 3, "Ben Johnson", 6, ["Bears_Beat_1", "Bears_Beat_2"], "Bears_Beat_1", "AGENT"),
-                (128, 1, 2026, 3, "Nick Sirianni", 26, ["Eagles_Beat_1"], "Eagles_Beat_1", "AGENT"),
-                (47, 1, 2026, 1, "Dave Canales", 5, ["Beat_1", "Beat_2"], "Beat_1", "USER"),
+                (127, 1, "Bears_Beat_1", True, "AGENT", 2026, 3, "Ben Johnson", 6, 25,
+                 "Bears_Beat_1", "BEAT", None, "Tom Davis", "@TDavisCHI"),
+                (127, 1, "Bears_Beat_2", False, None, 2026, 3, "Ben Johnson", 6, 25,
+                 "Bears_Beat_2", "BEAT", None, "Chris Smith", "@ChrisSmithNFL"),
+                (128, 1, "Eagles_Beat_1", True, "AGENT", 2026, 3, "Nick Sirianni", 26, 13,
+                 "Eagles_Beat_1", "BEAT", None, "Lauren Mercer", "@LaurenMercerPHI"),
+                (47, 1, "Beat_1", True, "USER", 2026, 1, "Dave Canales", 5, 10,
+                 "Beat_1", "BEAT", None, "Beat One", "@BeatOne"),
+                (47, 1, "Beat_2", False, None, 2026, 1, "Dave Canales", 5, 10,
+                 "Beat_2", "BEAT", None, "Beat Two", "@BeatTwo"),
             ]
         if self._last == "reporters":
-            return [(55, 127, 4, "Bears_Beat_2", "FOLLOW_UP", 2026, 3, "Ben Johnson"),
-                    (56, 127, 5, "ESPN", "QUESTION", 2026, 3, "Ben Johnson"),
-                    (57, 127, 6, "ESPN", "REACT", 2026, 3, "Ben Johnson")]
+            return [
+                (55, 127, 4, "Bears_Beat_2", "FOLLOW_UP", 53, 2026, 3, "Ben Johnson", 6, 25,
+                 "Bears_Beat_2", "BEAT", None, "Chris Smith", "@ChrisSmithNFL"),
+                (56, 127, 5, "ESPN", "QUESTION", None, 2026, 3, "Ben Johnson", 6, 25,
+                 "ESPN", "NATIONAL", "NATIONAL", "Nina", "@ESPN"),
+                (57, 127, 6, "ESPN", "REACT", None, 2026, 3, "Ben Johnson", 6, 25,
+                 "ESPN", "NATIONAL", "NATIONAL", "Nina", "@ESPN"),
+            ]
         if self._last == "prior":
-            return [("SUBJECT", "ANSWER", None, "A prior answer"),
-                    ("REPORTER", "QUESTION", "Bears_Beat_1", "A prior question")]
+            return list(self._prior)
         if self._last == "fg":
             return [
                 (2, 2026, 2, "flagged", {"claims": [
@@ -285,12 +333,13 @@ class ExtractCursor:
         return []
 
     def fetchone(self):
-        return None
+        rows = self.fetchall()
+        return rows[0] if rows else None
 
 
 def test_extract_archived_is_read_only_and_maps_cases():
     cur = ExtractCursor()
-    # call the extraction path with a fake connection
+
     class FakeConn:
         def __init__(self):
             self.closed = False
@@ -302,20 +351,34 @@ def test_extract_archived_is_read_only_and_maps_cases():
             self.closed = True
 
     conn = FakeConn()
-    # connect_read_only is not used when conn is injected; extract_archived accepts conn kwarg
     data = SPIKES.extract_archived("madden_mu2026", conn=conn)
     assert data["read_only"] is True
+    assert data["db"] == "madden_mu2026" and data["current_database"] == "madden_mu2026"
     assert data["summary"]["decision_cases"] == 4
     assert data["summary"]["decision_cases_by_kind"] == {"coach_pick": 1, "reporter_action": 3}
     assert data["summary"]["skipped"] == {"coach_pick_single_option": 1, "coach_pick_user_round": 1}
     assert data["summary"]["fact_gate_claims"] == 2
     assert data["summary"]["fact_gate_published"] == 1 and data["summary"]["fact_gate_draft_first"] == 1
     by_id = {c["id"]: c for c in data["decision_cases"]}
-    assert by_id["coach_pick:127:1"]["target"] == "Bears_Beat_1"
+    coach = by_id["coach_pick:127:1"]
+    assert coach["target"] == "Bears_Beat_1"
+    assert "THE RAISED HANDS" in coach["state"] and "Tom Davis" in coach["state"]
+    assert all(o["label"] and o["description"] for o in coach["options"])
     assert by_id["reporter_action:55"]["target"] == "FOLLOW_UP"
+    assert by_id["reporter_action:55"]["state"].startswith("Reporter Chris Smith")
+    assert "RECENT TRANSCRIPT" in by_id["reporter_action:55"]["state"]
+    assert [o["key"] for o in by_id["reporter_action:55"]["options"]] == [
+        "ASK", "FOLLOW_UP", "REACT", "PASS"]
     assert by_id["reporter_action:56"]["target"] == "ASK"
+    assert "FOLLOW_UP" not in [o["key"] for o in by_id["reporter_action:56"]["options"]]
     assert by_id["reporter_action:57"]["target"] == "REACT"
-    assert by_id["reporter_action:55"]["state"]["transcript"][-1]["text"] == "A prior answer"
+    reporter_sql = [q for q in cur.executed if "FROM press_turns t" in q]
+    prior_sql = [q for q in cur.executed if "FROM press_turns WHERE conference_id" in q]
+    hands_sql = [q for q in cur.executed if "FROM press_hands h" in q]
+    assert reporter_sql and "t.on_record = TRUE" in reporter_sql[0]
+    assert "t.source = 'AGENT'" in reporter_sql[0] and "c.status = 'CLOSED'" in reporter_sql[0]
+    assert prior_sql and all("on_record = TRUE" in q for q in prior_sql)
+    assert hands_sql and "c.status = 'CLOSED'" in hands_sql[0]
     for sql in cur.executed:
         upper = sql.upper()
         for write in ("INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "TRUNCATE "):
@@ -329,11 +392,13 @@ def test_cli_mock_smoke_marks_reports_mock(capsys):
     assert out["mock"] is True and out["n"] == 36
     assert out["by_kind"]["coach_pick"]["n"] == 15
     assert out["by_kind"]["reporter_action"]["n"] == 21
+    assert out["bars"]["passed"] is False
 
     assert SPIKES.main(["triage-eval", "--backend", "mock"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["mock"] is True and out["n"] == 8
     assert out["tp"] == 6 and out["fp"] == 2
+    assert out["bars"]["passed"] is False
 
     assert SPIKES.main(["embedding-eval", "--backend", "mock"]) == 0
     out = json.loads(capsys.readouterr().out)
@@ -349,3 +414,163 @@ def test_no_paid_api_or_db_writes_in_triage_module():
     )
     for token in forbidden:
         assert token not in source
+
+
+# ------------------------------------------------------------------------------------ M-5796 fixes ---
+
+def _response(status=200, payload=None, headers=None):
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = json.dumps(payload or {}).encode("utf-8")
+    resp.headers.update(headers or {})
+    return resp
+
+
+def _patch_send(monkeypatch, sent, responder):
+    def fake_send(self, request, **kwargs):
+        sent.append({"url": request.url, "proxies": dict(kwargs.get("proxies") or {}),
+                     "body": request.body})
+        response = responder(request)
+        response.request = request
+        response.url = request.url
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, "send", fake_send)
+
+
+def test_embedder_local_only_rejects_remote_odd_endpoints_userinfo_cloud_and_no_llm(monkeypatch):
+    from newsroom import local_embeddings
+
+    sent = []
+    _patch_send(monkeypatch, sent, lambda request: _response(
+        200, {"embeddings": [[1.0, 0.0]]}))
+    for bad in ("http://evil.example:80", "http://134744072:11434",
+                "http://0x8080808:11434", "http://8.8.2056:11434",
+                "http://user:key@localhost:11434", "ftp://localhost:11434"):
+        with pytest.raises(local_embeddings.LocalEmbeddingError):
+            LT.ollama_embedder("qwen3-embedding:0.6b", base_url=bad)
+    monkeypatch.setenv("OLLAMA_HOST", "http://evil.example:11434")
+    with pytest.raises(local_embeddings.LocalEmbeddingError):
+        LT.ollama_embedder("qwen3-embedding:0.6b")
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    for cloud in ("gpt-oss:120b-cloud", "x:cloud"):
+        with pytest.raises(local_embeddings.LocalEmbeddingError):
+            LT.ollama_embedder(cloud, base_url="http://localhost:11434")
+    assert sent == []
+
+    for base in ("http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434"):
+        sent.clear()
+        fn = LT.ollama_embedder("qwen3-embedding:0.6b", base_url=base)
+        assert fn(["x"]) == [[1.0, 0.0]]
+        assert len(sent) == 1 and sent[0]["proxies"] == {}
+
+    sent.clear()
+    redirect = _response(307, {}, {"Location": "http://redirect.example/api/embed"})
+    _patch_send(monkeypatch, sent, lambda request: redirect)
+    with pytest.raises(local_embeddings.LocalEmbeddingError):
+        LT.ollama_embedder("qwen3-embedding:0.6b", base_url="http://localhost:11434")(["SECRET"])
+    assert len(sent) == 1
+
+    sent.clear()
+    _patch_send(monkeypatch, sent, lambda request: _response(
+        200, {"embeddings": [[1.0, 0.0]]}))
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    assert LT.ollama_embedder("qwen3-embedding:0.6b", base_url="http://localhost:11434")(["x"]) \
+        == [[1.0, 0.0]]
+    assert len(sent) == 1 and sent[0]["proxies"] == {}
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+
+    sent.clear()
+    monkeypatch.setenv("MU_NO_LLM", "1")
+    with pytest.raises(local_embeddings.LocalEmbeddingError):
+        LT.ollama_embedder("qwen3-embedding:0.6b", base_url="http://localhost:11434")(["SECRET"])
+    assert sent == []
+    monkeypatch.delenv("MU_NO_LLM", raising=False)
+
+
+def test_load_labelled_claims_accepts_jsonl_and_checker_flag_only_when_asked(tmp_path, capsys):
+    jsonl = tmp_path / "claims.jsonl"
+    jsonl.write_text(
+        json.dumps({"id": "a", "claim": "c1", "evidence": "e", "verdict": "CONTRADICTED"}) + "\n" +
+        json.dumps({"id": "b", "claim": "c2", "evidence": "e", "label": "CLEAR"}) + "\n",
+        encoding="utf-8",
+    )
+    loaded = LT.load_labelled_claims(str(jsonl))
+    assert [r["verdict"] for r in loaded] == ["CONTRADICTED", "CLEAR"]
+
+    checker = tmp_path / "stored.jsonl"
+    rows = [
+        {"id": "s1", "claim": "c1", "evidence": "e", "checker_verdict": "CONTRADICTED"},
+        {"id": "s2", "claim": "c2", "evidence": "e", "checker_verdict": "CLEAR"},
+    ]
+    checker.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        LT.load_labelled_claims(str(checker))
+    mapped = LT.load_labelled_claims(str(checker), allow_checker_verdict=True)
+    assert len(mapped) == 2
+    assert mapped[0]["label_source"] == "checker_verdict"
+    assert mapped[0]["verdict"] == "CONTRADICTED" and mapped[1]["verdict"] == "CLEAR"
+    assert "checker verdict agreement proxy" in mapped[0]["note"]
+
+    as_list = tmp_path / "stored.json"
+    as_list.write_text(json.dumps([
+        {"id": "s1", "claim": "c1", "evidence": "e", "checker_verdict": "CONTRADICTED"}]), encoding="utf-8")
+    with pytest.raises(ValueError):
+        LT.load_labelled_claims(str(as_list))
+    assert len(LT.load_labelled_claims(str(as_list), allow_checker_verdict=True)) == 1
+
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text("{bad json\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        LT.load_labelled_claims(str(bad))
+    assert SPIKES.main(["triage-eval", "--cases", str(checker), "--backend", "mock",
+                        "--checker-agreement"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["n"] == 2 and out["mock"] is True
+
+
+def test_validate_retrieval_rejects_bad_vectors_duplicates_missing_and_query_dim():
+    vectors = {"d1": [1.0, 0.0], "d2": [0.9, 0.1], "d3": [0.0, 1.0],
+               "q": [1.0, 0.0], "z": [0.0, 0.0], "n": [float("nan"), 0.0],
+               "q3": [1.0, 0.0, 0.0]}
+
+    def embed(texts):
+        return [vectors[t] for t in texts]
+
+    corpus = [{"id": i, "text": i} for i in ("d1", "d2", "d3")]
+    duplicate = LT.validate_retrieval(
+        corpus, [{"query": "q", "expected": ["d2", "d2", "d3"]}], embed, top_k=2)
+    assert duplicate["rows"][0]["expected"] == ["d2", "d3"]
+    assert duplicate["recall_at_k"] == 0.5
+    with pytest.raises(ValueError):
+        LT.validate_retrieval(corpus, [{"query": "z", "expected": ["d1"]}], embed, top_k=1)
+    with pytest.raises(ValueError):
+        LT.validate_retrieval(corpus, [{"query": "n", "expected": ["d1"]}], embed, top_k=1)
+    with pytest.raises(ValueError):
+        LT.validate_retrieval(corpus, [{"query": "q", "expected": ["typo"]}], embed)
+    with pytest.raises(ValueError):
+        LT.validate_retrieval(corpus, [{"query": "q3", "expected": ["d1"]}], embed)
+    with pytest.raises(ValueError):
+        LT.validate_retrieval(
+            [{"id": "z1", "text": "z1"}], [{"query": "z1", "expected": ["z1"]}],
+            lambda texts: [[0.0, 0.0] for _ in texts])
+
+
+def test_extract_archived_fails_when_current_database_differs():
+    class MismatchCursor(ExtractCursor):
+        def fetchall(self):
+            if self._last == "db":
+                return [("other_db",)]
+            return super().fetchall()
+
+    class FakeConn:
+        def cursor(self):
+            return MismatchCursor()
+
+        def close(self):
+            pass
+
+    with pytest.raises(RuntimeError):
+        SPIKES.extract_archived("madden_mu2026", conn=FakeConn())

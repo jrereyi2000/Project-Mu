@@ -41,6 +41,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from newsroom import local_http
+
 DEFAULT_ABSTAIN_KEY = "__abstain__"
 ABSTAIN_LABEL = "abstain"
 ABSTAIN_DESCRIPTION = (
@@ -58,6 +60,39 @@ DECISION_SOURCE_MODEL = "DECISION_MODEL"
 DECISION_SOURCE_ABSTAIN = "ABSTAIN"
 DECISION_SOURCE_UNAVAILABLE = "UNAVAILABLE"
 DECISION_SOURCE_INVALID = "INVALID"
+
+# engines.agent_loops.base.SOURCES is ("POLICY", "MODEL", "MODEL_REJECTED").  Callers that
+# store an agent_loop_choice_decision() result map this module's source with the table (or use
+# the returned ``loop_source`` field) before writing an agent_loop_decisions row.
+AGENT_LOOP_SOURCE_MAP = {
+    DECISION_SOURCE_MODEL: "MODEL",
+    DECISION_SOURCE_ABSTAIN: "POLICY",
+    DECISION_SOURCE_INVALID: "POLICY",
+    DECISION_SOURCE_UNAVAILABLE: "POLICY",
+    "POLICY": "POLICY",
+}
+
+COACH_PICK_INSTRUCTIONS = (
+    "Choose which raised hand the head coach should call on next at his postgame press "
+    "conference. Pick the person (the option key is the agent id), not the question."
+)
+REPORTER_ACTION_INSTRUCTIONS = (
+    "Choose the reporter's next action at this press conference. Pick one of the offered "
+    "action keys. The question's wording is written by a separate text model; choose only the "
+    "action."
+)
+
+# Coded offline evaluation bars (M-5796 M4): a backend must clear the usefulness bar and beat
+# the constant / simple-rule baselines on the same cases.  These are not live model claims.
+DECISION_BARS = {
+    "min_accuracy_end_to_end": 0.85,
+    "max_abstain_rate": 0.15,
+}
+TRIAGE_BARS = {
+    "min_recall_end_to_end": 0.95,
+    "min_precision_on_flagged": 0.60,
+    "min_specificity_on_decided": 0.50,
+}
 
 
 # ------------------------------------------------------------------------------------------- values ---
@@ -87,6 +122,17 @@ class DecisionPolicy:
     min_confidence: float = 0.0
     min_margin: float = 0.0
     timeout_s: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        for name in ("min_confidence", "min_margin"):
+            raw = getattr(self, name)
+            try:
+                value = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{name} must be a finite number >= 0") from exc
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be a finite number >= 0, got {raw!r}")
+            object.__setattr__(self, name, value)
 
 
 @dataclass
@@ -131,10 +177,11 @@ class DecisionResult:
 
 def _base_url(base_url: Optional[str] = None) -> str:
     if base_url:
-        base = str(base_url).rstrip("/")
+        raw = str(base_url)
     else:
         from engines.llm_provider import get_ollama_base_url
-        base = get_ollama_base_url().rstrip("/")
+        raw = get_ollama_base_url()
+    base = local_http.validate_local_base_url(raw)
     if base.endswith("/v1"):
         base = base[:-3]
     return base
@@ -210,18 +257,32 @@ def _entropy_confidence(probabilities: Dict[str, float]) -> Optional[float]:
     return max(0.0, min(1.0, 1.0 - entropy / math.log(n)))
 
 
-def _coerce_probabilities(raw: Any) -> Dict[str, float]:
+def _coerce_probabilities(raw: Any, allowed_keys: Optional[Iterable[str]] = None
+                          ) -> tuple[Dict[str, float], Optional[str]]:
+    """Validate offered-key probabilities, normalise to sum 1, or return an error string."""
+    if raw is None or not isinstance(raw, dict):
+        return {}, None
+    allowed = set(str(k) for k in allowed_keys) if allowed_keys is not None else None
     out: Dict[str, float] = {}
-    if not isinstance(raw, dict):
-        return out
     for key, value in raw.items():
+        name = str(key)
+        if allowed is not None and name not in allowed:
+            continue
+        if isinstance(value, bool):
+            return {}, "probabilities must be finite numbers >= 0"
         try:
             number = float(value)
-        except (TypeError, ValueError):
-            continue
-        if math.isfinite(number):
-            out[str(key)] = number
-    return out
+        except (TypeError, ValueError, OverflowError):
+            return {}, "probabilities must be finite numbers >= 0"
+        if not math.isfinite(number) or number < 0:
+            return {}, "probabilities must be finite numbers >= 0"
+        out[name] = number
+    if not out:
+        return {}, None
+    total = sum(out.values())
+    if total <= 0:
+        return {}, "probabilities must sum to a positive number"
+    return {k: v / total for k, v in out.items()}, None
 
 
 def _finalize(
@@ -240,10 +301,10 @@ def _finalize(
     unavailable: bool = True,
 ) -> DecisionResult:
     """Turn a backend's raw answer into a validated DecisionResult (abstain / invalid / model)."""
-    probs = _coerce_probabilities(probabilities)
     valid_keys = [o.key for o in options]
     abstain_key = policy.abstain_key if policy.add_abstain_option else None
     allowed = set(valid_keys) | ({abstain_key} if abstain_key else set())
+    probs, prob_error = _coerce_probabilities(probabilities, allowed)
     candidate = raw_choice if isinstance(raw_choice, str) and raw_choice in allowed else None
 
     def abstain(source: str, why: Optional[str], conf: Optional[float] = None,
@@ -259,13 +320,15 @@ def _finalize(
     if not isinstance(raw_choice, str) or raw_choice not in allowed:
         return abstain(DECISION_SOURCE_INVALID,
                        f"choice {raw_choice!r} is not one of the offered options")
+    if prob_error:
+        return abstain(DECISION_SOURCE_INVALID, prob_error)
     if abstain_key is not None and raw_choice == abstain_key:
         return abstain(DECISION_SOURCE_ABSTAIN, "model chose the abstain/decision-sink option",
                        _coerce_confidence(confidence, probs),
-                       _margin(probs))
+                       _margin(probs, raw_choice))
 
     conf = _coerce_confidence(confidence, probs)
-    margin = _margin(probs)
+    margin = _margin(probs, raw_choice)
     if policy.min_confidence and policy.min_confidence > 0:
         if conf is None or conf < float(policy.min_confidence):
             return abstain(DECISION_SOURCE_ABSTAIN,
@@ -286,18 +349,23 @@ def _coerce_confidence(confidence: Any, probabilities: Dict[str, float]) -> Opti
         return _entropy_confidence(probabilities)
     try:
         value = float(confidence)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return _entropy_confidence(probabilities)
     if not math.isfinite(value):
         return _entropy_confidence(probabilities)
     return max(0.0, min(1.0, value))
 
 
-def _margin(probabilities: Dict[str, float]) -> Optional[float]:
+def _margin(probabilities: Dict[str, float], choice: Optional[str] = None) -> Optional[float]:
     if len(probabilities) < 2:
         return None
+    if choice is not None and choice in probabilities:
+        others = [float(v) for k, v in probabilities.items() if k != choice]
+        if not others:
+            return None
+        return probabilities[choice] - max(others)
     ordered = sorted((float(v) for v in probabilities.values()), reverse=True)
-    return max(0.0, ordered[0] - ordered[1])
+    return ordered[0] - ordered[1]
 
 
 def _usage_from_response(data: Any) -> Dict[str, Any]:
@@ -346,9 +414,8 @@ class SystemOneBackend:
 
     def __init__(self, model: str, base_url: Optional[str] = None,
                  timeout_s: Optional[float] = None, post: Optional[Callable[..., Any]] = None):
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("SystemOneBackend needs a local decision model tag")
-        self.model = model.strip()
+        self.model = local_http.validate_local_model(
+            model, kind="SystemOneBackend local decision model")
         self.base_url = _base_url(base_url)
         self.timeout_s = timeout_s
         self._post = post
@@ -364,6 +431,10 @@ class SystemOneBackend:
         policy = policy or DecisionPolicy()
         opts = normalize_options(options)
         criteria = _criteria(opts, policy)
+        if local_http.llm_disabled():
+            return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
+                             latency_ms=0.0, options=opts, policy=policy,
+                             error="model calls are disabled (MU_NO_LLM)")
         payload = {
             "model": self.model,
             "state": state,
@@ -379,13 +450,17 @@ class SystemOneBackend:
         url = f"{self.base_url}{SYSTEMONE_PATH}"
         started = time.perf_counter()
         try:
-            resp = self._post_fn()(url, json=payload, timeout=timeout)
+            resp = local_http.local_post(url, json=payload, timeout=timeout, post=self._post)
         except Exception as exc:  # noqa: BLE001 - fail open to the caller's fallback
             elapsed = (time.perf_counter() - started) * 1000.0
             return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
                              latency_ms=elapsed, options=opts, policy=policy,
                              error=f"{type(exc).__name__}: {str(exc)[:200]}")
         elapsed = (time.perf_counter() - started) * 1000.0
+        if 300 <= _status(resp) < 400:
+            return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
+                             latency_ms=elapsed, options=opts, policy=policy,
+                             error=f"HTTP redirect {_status(resp)} refused (loopback only)")
         if _status(resp) >= 400:
             return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
                              latency_ms=elapsed, options=opts, policy=policy,
@@ -434,9 +509,8 @@ class OllamaChatBackend:
                  timeout_s: Optional[float] = None, post: Optional[Callable[..., Any]] = None,
                  think: Optional[bool] = False, num_ctx: Optional[int] = None,
                  temperature: float = 0.0):
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("OllamaChatBackend needs a local model tag")
-        self.model = model.strip()
+        self.model = local_http.validate_local_model(
+            model, kind="OllamaChatBackend local model")
         self.base_url = _base_url(base_url)
         self.timeout_s = timeout_s
         self._post = post
@@ -464,6 +538,10 @@ class OllamaChatBackend:
         policy = policy or DecisionPolicy()
         opts = normalize_options(options)
         criteria = _criteria(opts, policy)
+        if local_http.llm_disabled():
+            return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
+                             latency_ms=0.0, options=opts, policy=policy,
+                             error="model calls are disabled (MU_NO_LLM)")
         lines = [
             "You answer one closed choice question. Reply with exactly one JSON object "
             '{"choice": "<option key>"} and nothing else.',
@@ -501,13 +579,17 @@ class OllamaChatBackend:
         url = f"{self.base_url}{OLLAMA_CHAT_PATH}"
         started = time.perf_counter()
         try:
-            resp = self._post_fn()(url, json=payload, timeout=timeout)
+            resp = local_http.local_post(url, json=payload, timeout=timeout, post=self._post)
         except Exception as exc:  # noqa: BLE001
             elapsed = (time.perf_counter() - started) * 1000.0
             return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
                              latency_ms=elapsed, options=opts, policy=policy,
                              error=f"{type(exc).__name__}: {str(exc)[:200]}")
         elapsed = (time.perf_counter() - started) * 1000.0
+        if 300 <= _status(resp) < 400:
+            return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
+                             latency_ms=elapsed, options=opts, policy=policy,
+                             error=f"HTTP redirect {_status(resp)} refused (loopback only)")
         if _status(resp) >= 400:
             return _finalize(None, {}, None, model=self.model, backend=self.backend_name,
                              latency_ms=elapsed, options=opts, policy=policy,
@@ -584,13 +666,13 @@ class MockDecisionBackend:
         spec = self.answer
         if callable(spec):
             spec = spec(state, opts, policy)
-        probs = dict(self.probabilities or {})
+        probs: Any = dict(self.probabilities or {})
         conf = self.confidence
         if spec is None:
             choice = opts[0].key
         elif isinstance(spec, dict):
             choice = spec.get("choice")
-            probs = _coerce_probabilities(spec.get("probabilities") or probs)
+            probs = spec.get("probabilities") or probs
             conf = spec.get("confidence", conf)
         else:
             choice = spec
@@ -674,7 +756,12 @@ def _press():
 
 def coach_pick_state(subject: Dict[str, Any], hands: Sequence[Dict[str, Any]],
                      state: Optional[Dict[str, Any]] = None, coach_views: Any = None) -> str:
-    """The coach_pick state for a decision model: the same hands, history and guidance, compact."""
+    """The coach_pick state for a decision model: the same hands, history and guidance, compact.
+
+    Mirrors ``press_agents._pick_prompt``: when a hand has no history record in
+    ``state['skip_history']`` and ``state['cur']`` is supplied, it reads the season history with
+    ``press_agents.skip_history`` (zeros when the cursor/table is unavailable).
+    """
     pa = _press()
     state = state or {}
     valid = [h for h in (hands or []) if isinstance(h, dict) and h.get("agent_id")]
@@ -685,15 +772,21 @@ def coach_pick_state(subject: Dict[str, Any], hands: Sequence[Dict[str, Any]],
         *[pa._hand_line(h) for h in valid],
     ]
     history = pa._get(state, "skip_history") or {}
-    if history:
-        hist_lines = []
-        for hand in valid:
-            rec = history.get(hand.get("person_key") or hand.get("agent_id")) or \
-                history.get(hand["agent_id"]) or {}
-            hist_lines.append(
-                f"- {hand.get('display_name') or hand['agent_id']}: hands up "
-                f"{int(rec.get('hands') or 0)}, picked {int(rec.get('picked') or 0)}"
-            )
+    cur = pa._get(state, "cur")
+    coach_id = (subject or {}).get("id")
+    season = pa._get(state, "season")
+    hist_lines = []
+    for hand in valid:
+        key = hand.get("person_key") or hand.get("agent_id")
+        rec = history.get(key) or history.get(hand["agent_id"])
+        if rec is None and cur is not None and coach_id is not None and season is not None:
+            rec = pa.skip_history(cur, key, coach_id, int(season))
+        rec = rec or {}
+        hist_lines.append(
+            f"- {hand.get('display_name') or hand['agent_id']}: hands up "
+            f"{int(rec.get('hands') or 0)}, picked {int(rec.get('picked') or 0)}"
+        )
+    if hist_lines:
         lines += ["YOUR PICK AND SKIP HISTORY WITH THESE REPORTERS THIS SEASON:", *hist_lines]
     lines.append(
         "GUIDANCE: a coach usually lets the local beat open the questioning, takes a fair spread of "
@@ -738,7 +831,12 @@ def coach_pick_decision(
     and the raw ``decision`` record.  Empty hands make no model call, matching ``coach_pick``.
     """
     pa = _press()
-    valid_hands = [h for h in (hands or []) if isinstance(h, dict) and h.get("agent_id")]
+    valid_hands: List[Dict[str, Any]] = []
+    seen_hands = set()
+    for h in hands or []:
+        if isinstance(h, dict) and h.get("agent_id") and h["agent_id"] not in seen_hands:
+            seen_hands.add(h["agent_id"])
+            valid_hands.append(h)
     if not valid_hands:
         fallback = pa.fallback_pick([], state)
         result = DecisionResult(choice=None, abstained=True, source=DECISION_SOURCE_ABSTAIN,
@@ -752,11 +850,7 @@ def coach_pick_decision(
                 "retries": 0, "decision": result.as_dict(), "model_attempted": False}
     opts = _handout_options(valid_hands)
     state_text = coach_pick_state(subject, valid_hands, state, coach_views)
-    instructions = (
-        "Choose which raised hand the head coach should call on next at his postgame press "
-        "conference. Pick the person (the option key is the agent id), not the question."
-    )
-    result = backend.decide(state_text, instructions, opts, policy or DecisionPolicy())
+    result = backend.decide(state_text, COACH_PICK_INSTRUCTIONS, opts, policy or DecisionPolicy())
     fallback = pa.fallback_pick(valid_hands, state)
     if sink is not None:
         sink.record(result, kind="coach_pick",
@@ -833,8 +927,10 @@ def reporter_action_decision(
     Engine-stopped turns (25-question cap, two passes in a row) return PASS with ``source=ENGINE``
     and make no model call, matching ``press_agents.reporter_turn``.  On abstain the wrapper calls
     ``text_fallback`` when supplied (e.g. ``lambda: press_agents.reporter_turn(attendee, state, llm)``)
-    and returns its result with ``abstained=True, fallback_used=True, source="TEXT_FALLBACK"``;
-    with no fallback it returns ``action=None, source="ABSTAIN", fallback_required=True``.
+    and returns its result with ``abstained=True`` and ``fallback_used=True``; the fallback's own
+    ``source`` is preserved (for example ``AGENT``), and a result with no source gets
+    ``TEXT_FALLBACK``.  With no fallback it returns ``action=None, source="ABSTAIN",
+    fallback_required=True``.
     """
     pa = _press()
     state = state or {}
@@ -851,12 +947,8 @@ def reporter_action_decision(
     opts = [DecisionOption(key=a, label=a, description=REPORTER_ACTION_DESCRIPTIONS.get(a, ""))
             for a in actions]
     state_text = reporter_action_state(attendee, state)
-    instructions = (
-        "Choose the reporter's next action at this press conference. Pick one of the offered "
-        "action keys. The question's wording is written by a separate text model; choose only the "
-        "action."
-    )
-    result = backend.decide(state_text, instructions, opts, policy or DecisionPolicy())
+    result = backend.decide(state_text, REPORTER_ACTION_INSTRUCTIONS, opts,
+                            policy or DecisionPolicy())
     if sink is not None:
         sink.record(result, kind="reporter_action",
                     metadata={"options": actions, "agent_id": agent_id})
@@ -886,17 +978,27 @@ def agent_loop_choice_decision(
     sink: Optional[DecisionSink] = None,
 ) -> Dict[str, Any]:
     """Closed option choice for agent loops.  ``policy_key`` is the seeded policy's choice and the
-    authority on abstain: an abstaining/invalid decision returns it with ``source="POLICY"``."""
-    rows = []
+    authority on abstain: an abstaining/invalid decision returns it with ``source="POLICY"``.
+
+    Accepts real ``engines.agent_loops.base.Option`` objects as well as option dicts and bare
+    keys/``DecisionOption``.  The model sees only ``label or action`` (never the hidden ``detail``,
+    matching ``base.build_prompt``).  ``loop_source`` maps ``source`` into
+    ``engines.agent_loops.base.SOURCES`` (``DECISION_MODEL`` -> ``MODEL``; POLICY/ABSTAIN/INVALID/
+    UNAVAILABLE -> ``POLICY``) for storing an ``agent_loop_decisions`` row.
+    """
+    from engines.agent_loops import base as loop_base
+
+    rows: List[DecisionOption] = []
     for item in options or []:
         if isinstance(item, DecisionOption):
-            rows.append(item)
-        elif isinstance(item, dict):
-            key = str(item.get("key") or "").strip()
-            label = str(item.get("label") or item.get("action") or key)
-            detail = item.get("detail")
-            desc = label + (f" — {json.dumps(detail, sort_keys=True, default=str)}" if detail else "")
-            rows.append(DecisionOption(key=key, label=label, description=desc))
+            key = str(item.key or "").strip()
+            visible = str(item.label or key)
+            rows.append(DecisionOption(key=key, label=visible))
+        elif isinstance(item, loop_base.Option) or isinstance(item, dict):
+            row = loop_base.option_dicts([item])[0]
+            key = str(row.get("key") or "").strip()
+            visible = str(row.get("label") or row.get("action") or key)
+            rows.append(DecisionOption(key=key, label=visible))
         else:
             rows.append(DecisionOption(key=str(item)))
     opts = normalize_options(rows)
@@ -914,10 +1016,12 @@ def agent_loop_choice_decision(
         sink.record(result, kind="agent_loop_choice",
                     metadata={"options": [o.key for o in opts], "policy_key": policy_key})
     if not result.abstained and result.choice:
-        return {"key": result.choice, "source": "DECISION_MODEL", "abstained": False,
+        return {"key": result.choice, "source": "DECISION_MODEL",
+                "loop_source": AGENT_LOOP_SOURCE_MAP["DECISION_MODEL"], "abstained": False,
                 "fallback_used": False, "fallback_key": None, "decision": result.as_dict()}
-    return {"key": policy_key, "source": "POLICY", "abstained": True, "fallback_used": True,
-            "fallback_key": policy_key, "decision": result.as_dict()}
+    return {"key": policy_key, "source": "POLICY",
+            "loop_source": AGENT_LOOP_SOURCE_MAP["POLICY"], "abstained": True,
+            "fallback_used": True, "fallback_key": policy_key, "decision": result.as_dict()}
 
 
 # ------------------------------------------------------------------------------------ evaluation ---
@@ -960,11 +1064,18 @@ def evaluate_decision_cases(
         opts = normalize_options(case.get("options") or [])
         target = case.get("target")
         kind = str(case.get("kind") or "unknown")
+        meta = case.get("meta") or {}
         result = backend.decide(case.get("state"), str(case.get("instructions") or ""), opts, policy)
         row = result.as_dict()
         if sink is not None:
             sink.record(result, kind=kind, case_id=case_id, metadata={"target": target})
         rows.append(row)
+        follow_allowed = meta.get("follow_up_allowed")
+        if follow_allowed is None and isinstance(case.get("state"), str):
+            if "FOLLOW_UP allowed now: yes" in case["state"]:
+                follow_allowed = True
+            elif "FOLLOW_UP allowed now: no" in case["state"]:
+                follow_allowed = False
         per_case.append({
             "id": case_id,
             "kind": kind,
@@ -977,15 +1088,34 @@ def evaluate_decision_cases(
             "margin": row.get("margin"),
             "latency_ms": row.get("latency_ms"),
             "options": [o.key for o in opts],
+            "first_option": opts[0].key,
+            "conference_id": meta.get("conference_id"),
+            "follow_up_allowed": follow_allowed,
             "candidate": result.candidate,
             "error": result.error,
-            "meta": case.get("meta") or {},
+            "meta": meta,
         })
     summary = _decision_metrics(per_case)
     by_kind: Dict[str, Any] = {}
+    by_kind_baselines: Dict[str, Any] = {}
+    by_kind_bars: Dict[str, Any] = {}
     for kind in sorted({r["kind"] for r in per_case}):
-        by_kind[kind] = _decision_metrics([r for r in per_case if r["kind"] == kind])
+        rows_k = [r for r in per_case if r["kind"] == kind]
+        by_kind[kind] = _decision_metrics(rows_k)
+        by_kind_baselines[kind] = _decision_baselines(rows_k)
+        by_kind_bars[kind] = (_decision_bars_result(by_kind[kind], by_kind_baselines[kind])
+                              if by_kind[kind].get("labelled") else {"passed": True,
+                                                                     "note": "no labelled cases"})
+    overall_baselines = _decision_baselines(per_case)
+    overall_bars = _decision_bars_result(summary, overall_baselines)
     summary["by_kind"] = by_kind
+    summary["baselines"] = {"overall": overall_baselines, "by_kind": by_kind_baselines}
+    summary["bars"] = {
+        "coded": dict(DECISION_BARS),
+        "overall": overall_bars,
+        "by_kind": by_kind_bars,
+        "passed": bool(overall_bars["passed"] and all(b.get("passed") for b in by_kind_bars.values())),
+    }
     summary["cases"] = per_case
     summary["backend"] = getattr(backend, "backend_name", type(backend).__name__)
     summary["model"] = getattr(backend, "model", "")
@@ -1022,6 +1152,88 @@ def _decision_metrics(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _decision_baselines(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Constant / first-option / simple-rule baselines over one group of labelled rows."""
+    labelled = [r for r in rows if r.get("target") is not None]
+    n = len(labelled)
+    if not n:
+        return {}
+
+    def score(predict: Callable[[Dict[str, Any]], Optional[str]]) -> Dict[str, Any]:
+        correct = sum(1 for r in labelled if predict(r) == r.get("target"))
+        return {"n": n, "correct": correct, "accuracy_end_to_end": round(correct / n, 4)}
+
+    counts: Dict[str, int] = {}
+    for r in labelled:
+        target = str(r.get("target"))
+        counts[target] = counts.get(target, 0) + 1
+    majority = max(counts, key=lambda k: counts[k])
+    const = score(lambda r: majority)
+    const["choice"] = majority
+    first = score(lambda r: r.get("first_option") or (r.get("options") or [None])[0])
+    baselines: Dict[str, Any] = {"constant": const, "first_option": first}
+
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for r in labelled:
+        cid = r.get("conference_id")
+        if cid is not None:
+            groups.setdefault(str(cid), []).append(r)
+    if groups:
+        choices = {}
+        for cid, group in groups.items():
+            group_counts: Dict[str, int] = {}
+            for r in group:
+                target = str(r.get("target"))
+                group_counts[target] = group_counts.get(target, 0) + 1
+            choices[cid] = max(group_counts, key=lambda k: group_counts[k])
+        baselines["constant_by_conference"] = score(
+            lambda r: choices.get(str(r.get("conference_id")), majority))
+
+    rule_rows = [r for r in labelled
+                 if r.get("kind") == "reporter_action" and r.get("follow_up_allowed") is not None]
+    if rule_rows:
+        def rule_choice(row: Dict[str, Any]) -> Optional[str]:
+            offered = list(row.get("options") or [])
+            want = "FOLLOW_UP" if (row.get("follow_up_allowed") and "FOLLOW_UP" in offered) else "ASK"
+            if want not in offered:
+                want = offered[0] if offered else None
+            return want
+
+        correct = sum(1 for r in rule_rows if rule_choice(r) == r.get("target"))
+        baselines["simple_rule"] = {
+            "n": len(rule_rows),
+            "correct": correct,
+            "accuracy_end_to_end": round(correct / len(rule_rows), 4),
+            "rule": "FOLLOW_UP if allowed (I asked last) else ASK",
+        }
+    return baselines
+
+
+def _decision_bars_result(metrics: Dict[str, Any], baselines: Dict[str, Any]) -> Dict[str, Any]:
+    accuracy = metrics.get("accuracy_end_to_end")
+    abstain_rate = float(metrics.get("abstain_rate") or 0.0)
+    checks: Dict[str, bool] = {
+        f"accuracy_end_to_end>={DECISION_BARS['min_accuracy_end_to_end']}":
+            accuracy is not None and accuracy >= float(DECISION_BARS["min_accuracy_end_to_end"]),
+        f"abstain_rate<={DECISION_BARS['max_abstain_rate']}":
+            abstain_rate <= float(DECISION_BARS["max_abstain_rate"]),
+    }
+    baseline_accuracies: Dict[str, Optional[float]] = {}
+    for name, base in (baselines or {}).items():
+        if isinstance(base, dict) and base.get("accuracy_end_to_end") is not None:
+            value = float(base["accuracy_end_to_end"])
+            baseline_accuracies[name] = value
+            checks[f"beats_{name}"] = accuracy is not None and accuracy > value
+    failed = [name for name, ok in checks.items() if not ok]
+    return {
+        "passed": not failed,
+        "checks": checks,
+        "failed": failed,
+        "coded": dict(DECISION_BARS),
+        "baselines": baseline_accuracies,
+    }
+
+
 def summarize_thresholds(
     case_rows: Sequence[Dict[str, Any]],
     thresholds: Sequence[float] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5),
@@ -1031,24 +1243,62 @@ def summarize_thresholds(
     """Offline sweep of a confidence threshold over recorded results (no new model calls).
 
     Uses each row's ``candidate`` (the raw model top choice), ``confidence`` and ``target``.
+    At threshold 0 rows with no confidence are counted as decided, matching ``_finalize`` (a
+    backend with no confidence gate uses its choice); above 0 they abstain.  A sweep where no
+    row carries a confidence is flagged ``confidence_available: false``.
     """
+    checked_thresholds: List[float] = []
+    for raw in thresholds:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"threshold must be finite and >= 0, got {raw!r}") from exc
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"threshold must be finite and >= 0, got {raw!r}")
+        checked_thresholds.append(value)
+    any_confidence = False
+    missing_confidence = 0
+    for row in case_rows:
+        if row.get("target") is None:
+            continue
+        cand = row.get("candidate")
+        if cand is None or cand == abstain_key:
+            continue
+        conf = row.get("confidence")
+        if conf is None:
+            missing_confidence += 1
+        else:
+            try:
+                number = float(conf)
+            except (TypeError, ValueError, OverflowError):
+                number = None
+            if number is not None and math.isfinite(number):
+                any_confidence = True
     out: List[Dict[str, Any]] = []
-    for thr in sorted(float(t) for t in thresholds):
+    for thr in sorted(checked_thresholds):
         examined = decided = correct = 0
         for row in case_rows:
             if row.get("target") is None:
                 continue
             examined += 1
             cand = row.get("candidate")
+            if cand is None or cand == abstain_key:
+                continue
             conf = row.get("confidence")
-            if cand is None or cand == abstain_key or conf is None:
-                continue
-            if float(conf) < thr:
-                continue
+            if conf is None:
+                if thr > 0:
+                    continue
+            else:
+                try:
+                    number = float(conf)
+                except (TypeError, ValueError, OverflowError):
+                    number = None
+                if number is None or not math.isfinite(number) or number < thr:
+                    continue
             decided += 1
             if cand == row.get("target"):
                 correct += 1
-        out.append({
+        entry = {
             "min_confidence": thr,
             "n": examined,
             "decided": decided,
@@ -1056,5 +1306,11 @@ def summarize_thresholds(
             "coverage": round(decided / examined, 4) if examined else 0.0,
             "accuracy_on_decided": round(correct / decided, 4) if decided else None,
             "accuracy_end_to_end": round(correct / examined, 4) if examined else None,
-        })
+            "confidence_available": any_confidence,
+            "rows_without_confidence": missing_confidence,
+        }
+        if not any_confidence:
+            entry["note"] = ("no confidence available: rows carry no confidence; threshold 0 "
+                             "counts choices as decided, thresholds above 0 abstain on all")
+        out.append(entry)
     return out

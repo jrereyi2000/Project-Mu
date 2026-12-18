@@ -38,6 +38,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from newsroom import local_decision as LD  # noqa: E402
+from newsroom import local_http as LH  # noqa: E402
 from newsroom import local_triage as LT  # noqa: E402
 
 DEFAULT_FIXTURES = os.path.join(ROOT, "tests", "fixtures", "local_spikes")
@@ -83,23 +84,98 @@ def _emit(report: Dict[str, Any], *, out: Optional[str], full: bool) -> None:
 
 # ------------------------------------------------------------------------------- read-only DB ---
 
+def _conn_conninfo(db: str, *, host: str, port: int, user: str, password: str,
+                   dsn: Optional[str] = None) -> str:
+    """Build the connection string: an explicit db name always wins over DATABASE_URL.
+
+    DATABASE_URL (or an explicit dsn) supplies host/credentials, but ``dbname`` is always
+    overridden with ``db`` so the report cannot name a database it did not open.
+    """
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    base = dsn if dsn is not None else os.environ.get("DATABASE_URL")
+    if base:
+        params = conninfo_to_dict(base)
+        params["dbname"] = db
+        return make_conninfo(**params)
+    return (f"host={host} port={port} dbname={db} user={user} password={password} "
+            f"connect_timeout=5")
+
+
+def _actual_database(conn: Any) -> Optional[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT current_database()")
+        row = cur.fetchone()
+    if row is None:
+        return None
+    return str(row[0])
+
+
 def connect_read_only(db: str, *, host: str = "localhost", port: int = 5432,
                       user: str = "postgres", password: str = "postgres",
                       dsn: Optional[str] = None):
     import psycopg
-    if dsn is None:
-        dsn = os.environ.get("DATABASE_URL") or (
-            f"host={host} port={port} dbname={db} user={user} password={password} connect_timeout=5")
-    conn = psycopg.connect(dsn, options="-c default_transaction_read_only=on")
+
+    conninfo = _conn_conninfo(db, host=host, port=port, user=user, password=password, dsn=dsn)
+    conn = psycopg.connect(conninfo, options="-c default_transaction_read_only=on")
     try:
         conn.read_only = True
     except Exception:  # noqa: BLE001 - the session option above is the enforcing guard
         pass
+    try:
+        actual = _actual_database(conn)
+    except Exception:
+        conn.close()
+        raise
+    if actual is not None and actual != db:
+        conn.close()
+        raise RuntimeError(f"connected database {actual!r} did not match requested {db!r}")
     return conn
 
 
+def _is_picked(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in ("t", "true", "1", "yes")
+    return bool(value)
+
+
+def _follow_ups_in_a_row(transcript: List[Dict[str, Any]]) -> int:
+    """Consecutive FOLLOW_UP reporter turns ending at the question the last answer replied to."""
+    answer = None
+    for turn in reversed(transcript):
+        if turn.get("speaker") == "SUBJECT" and str(turn.get("kind") or "").upper() in (
+                "ANSWER", "NO_COMMENT"):
+            answer = turn
+            break
+    if answer is None:
+        return 0
+    reply_to = answer.get("reply_to")
+    question_index = None
+    for idx, turn in enumerate(transcript):
+        if turn.get("id") == reply_to or turn.get("turn_id") == reply_to:
+            question_index = idx
+            break
+    if question_index is None:
+        return 0
+    count = 0
+    for turn in reversed(transcript[:question_index + 1]):
+        if turn.get("speaker") != "REPORTER":
+            continue
+        if str(turn.get("kind") or "").upper() == "FOLLOW_UP":
+            count += 1
+        else:
+            break
+    return count
+
+
 def extract_archived(db: str = "madden_mu2026", *, conn=None) -> Dict[str, Any]:
-    """Read-only extraction of archived closed-call cases and stored fact-gate claims."""
+    """Read-only extraction of archived closed-call cases and stored fact-gate claims.
+
+    Closed-call cases are built through the adapters' own state and option builders from stored
+    attendee/hand data.  Off-record turns (``on_record = FALSE``) and non-AGENT reporter turns
+    are excluded from targets and prior transcripts; only CLOSED conferences are read.  The
+    database actually connected is verified against ``db`` and recorded in the output.
+    """
     own = conn is None
     if conn is None:
         conn = connect_read_only(db)
@@ -107,77 +183,168 @@ def extract_archived(db: str = "madden_mu2026", *, conn=None) -> Dict[str, Any]:
     skipped: Dict[str, int] = {"coach_pick_single_option": 0, "coach_pick_user_round": 0}
     fact_gate_claims: List[Dict[str, Any]] = []
     try:
+        actual_db = _actual_database(conn)
+        if actual_db is not None and actual_db != db:
+            raise RuntimeError(f"connected database {actual_db!r} did not match requested {db!r}")
+        db_name = actual_db or db
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT h.conference_id, h.round, c.season, c.week, c.subject_name, c.team_id,
-                       array_agg(h.agent_id ORDER BY h.agent_id) AS hands,
-                       max(CASE WHEN h.picked THEN h.agent_id END) AS picked,
-                       max(h.pick_source) FILTER (WHERE h.picked) AS pick_source
-                FROM press_hands h JOIN press_conferences c ON c.id = h.conference_id
-                GROUP BY 1, 2, 3, 4, 5, 6
-                ORDER BY 1, 2
+                SELECT h.conference_id, h.round, h.agent_id, h.picked, h.pick_source,
+                       c.season, c.week, c.subject_name, c.team_id, c.subject_id,
+                       pa.person_key, pa.role, pa.pool_tier,
+                       COALESCE(am.display_name, pa.agent_id, h.agent_id) AS display_name,
+                       COALESCE(am.handle, '@' || COALESCE(pa.agent_id, h.agent_id)) AS handle
+                FROM press_hands h
+                JOIN press_conferences c ON c.id = h.conference_id
+                LEFT JOIN press_attendees pa
+                       ON pa.conference_id = h.conference_id AND pa.agent_id = h.agent_id
+                LEFT JOIN agent_memories am ON am.agent_id = h.agent_id
+                WHERE c.status = 'CLOSED'
+                ORDER BY h.conference_id, h.round, h.agent_id
             """)
             hand_rows = cur.fetchall() or []
-            for (conf_id, rnd, season, week, subject_name, team_id, hands,
-                 picked, pick_source) in hand_rows:
-                hands = list(hands or [])
-                if pick_source != "AGENT" or not picked:
-                    skipped["coach_pick_user_round"] += 1
-                    continue
-                if len(hands) < 2:
-                    skipped["coach_pick_single_option"] += 1
-                    continue
-                state = {
-                    "conference_id": conf_id, "round": rnd, "season": season, "week": week,
-                    "subject_name": subject_name, "team_id": team_id, "hands": hands,
+            grouped: Dict[Any, Dict[int, List[Any]]] = {}
+            conf_meta: Dict[Any, Dict[str, Any]] = {}
+            for row in hand_rows:
+                (conf_id, rnd, agent_id, picked, pick_source, season, week, subject_name,
+                 team_id, subject_id, person_key, role, pool_tier, display_name, handle) = row
+                grouped.setdefault(conf_id, {}).setdefault(int(rnd), []).append(row)
+                conf_meta[conf_id] = {
+                    "season": season, "week": week, "subject_name": subject_name,
+                    "team_id": team_id, "subject_id": subject_id,
                 }
-                decision_cases.append(LD.build_case(
-                    "coach_pick", state,
-                    "Choose which raised hand the head coach should call on next at his postgame "
-                    "press conference. Pick the person (the option key is the agent id), not the question.",
-                    hands, picked,
-                    case_id=f"coach_pick:{conf_id}:{rnd}",
-                    meta={"source": f"{db}:press_hands", "conference_id": conf_id, "round": rnd,
-                          "season": season, "week": week, "subject_name": subject_name,
-                          "pick_source": pick_source},
-                ))
+            for conf_id in sorted(grouped, key=lambda x: str(x)):
+                meta = conf_meta[conf_id]
+                picks: Dict[str, int] = {}
+                hand_counts: Dict[str, int] = {}
+                for rnd in sorted(grouped[conf_id]):
+                    rows = grouped[conf_id][rnd]
+                    hands: List[Dict[str, Any]] = []
+                    picked_agent = None
+                    pick_source = None
+                    for (row_conf, row_rnd, agent_id, picked, source, season, week,
+                         subject_name, team_id, subject_id, person_key, role, pool_tier,
+                         display_name, handle) in rows:
+                        hands.append({
+                            "agent_id": agent_id,
+                            "person_key": person_key or agent_id,
+                            "role": role or "NATIONAL",
+                            "pool_tier": pool_tier,
+                            "display_name": display_name or agent_id,
+                            "handle": handle or "",
+                            "follow_up": False,
+                            "picked_so_far": int(picks.get(agent_id, 0)),
+                        })
+                        if _is_picked(picked):
+                            picked_agent = agent_id
+                            pick_source = source
+                    if pick_source != "AGENT" or not picked_agent:
+                        skipped["coach_pick_user_round"] += 1
+                    elif len(hands) < 2:
+                        skipped["coach_pick_single_option"] += 1
+                    else:
+                        subject = {
+                            "id": meta["subject_id"],
+                            "name": meta["subject_name"],
+                            "team_id": meta["team_id"],
+                        }
+                        state = {
+                            "conference_id": conf_id, "round": rnd,
+                            "season": meta["season"], "week": meta["week"],
+                            "subject": subject, "sheet": {}, "hands": hands,
+                            "picks": dict(picks), "hand_counts": dict(hand_counts),
+                            "last_answer": None, "last_asker": None,
+                            "questions_asked": 0, "follow_ups_in_a_row": 0,
+                            "passes_in_a_row": {}, "done": [], "skip_history": {},
+                            "controller": "AGENT",
+                        }
+                        opts = LD._handout_options(hands)
+                        state_text = LD.coach_pick_state(subject, hands, state)
+                        decision_cases.append(LD.build_case(
+                            "coach_pick", state_text, LD.COACH_PICK_INSTRUCTIONS, opts,
+                            picked_agent,
+                            case_id=f"coach_pick:{conf_id}:{rnd}",
+                            meta={"source": f"{db_name}:press_hands", "conference_id": conf_id,
+                                  "round": rnd, "season": meta["season"],
+                                  "week": meta["week"], "subject_name": meta["subject_name"],
+                                  "pick_source": pick_source},
+                        ))
+                    for agent_id in (h["agent_id"] for h in hands):
+                        hand_counts[agent_id] = hand_counts.get(agent_id, 0) + 1
+                    if picked_agent:
+                        picks[picked_agent] = picks.get(picked_agent, 0) + 1
 
             cur.execute("""
-                SELECT t.id, t.conference_id, t.seq, t.agent_id, t.kind, c.season, c.week,
-                       c.subject_name
-                FROM press_turns t JOIN press_conferences c ON c.id = t.conference_id
-                WHERE t.speaker = 'REPORTER' AND t.kind IN ('QUESTION', 'FOLLOW_UP', 'REACT')
+                SELECT t.id, t.conference_id, t.seq, t.agent_id, t.kind, t.reply_to,
+                       c.season, c.week, c.subject_name, c.team_id, c.subject_id,
+                       pa.person_key, pa.role, pa.pool_tier,
+                       COALESCE(am.display_name, pa.agent_id, t.agent_id) AS display_name,
+                       COALESCE(am.handle, '@' || COALESCE(pa.agent_id, t.agent_id)) AS handle
+                FROM press_turns t
+                JOIN press_conferences c ON c.id = t.conference_id
+                LEFT JOIN press_attendees pa
+                       ON pa.conference_id = t.conference_id AND pa.agent_id = t.agent_id
+                LEFT JOIN agent_memories am ON am.agent_id = t.agent_id
+                WHERE t.speaker = 'REPORTER'
+                  AND t.kind IN ('QUESTION', 'FOLLOW_UP', 'REACT')
+                  AND t.on_record = TRUE
+                  AND t.source = 'AGENT'
+                  AND c.status = 'CLOSED'
                 ORDER BY t.id
             """)
             kinds = {"QUESTION": "ASK", "FOLLOW_UP": "FOLLOW_UP", "REACT": "REACT"}
-            for (turn_id, conf_id, seq, agent_id, kind, season, week, subject_name) in (cur.fetchall() or []):
+            for (turn_id, conf_id, seq, agent_id, kind, reply_to, season, week, subject_name,
+                 team_id, subject_id, person_key, role, pool_tier, display_name, handle) in (
+                    cur.fetchall() or []):
                 target = kinds.get(str(kind).upper())
                 if not target:
                     continue
                 cur.execute("""
-                    SELECT speaker, kind, agent_id, left(coalesce(text, ''), 220)
-                    FROM press_turns WHERE conference_id = %s AND seq < %s
+                    SELECT id, speaker, kind, agent_id, reply_to, left(coalesce(text, ''), 220), source
+                    FROM press_turns
+                    WHERE conference_id = %s AND seq < %s AND on_record = TRUE
                     ORDER BY seq DESC LIMIT 5
                 """, (conf_id, seq))
                 prior = list(reversed(cur.fetchall() or []))
                 transcript = [
-                    {"speaker": p[0], "kind": p[1], "agent_id": p[2], "text": p[3]}
+                    {"id": p[0], "turn_id": p[0], "speaker": p[1], "kind": p[2],
+                     "agent_id": p[3], "reply_to": p[4], "text": p[5], "source": p[6]}
                     for p in prior
                 ]
+                attendee = {
+                    "agent_id": agent_id, "person_key": person_key or agent_id,
+                    "role": role or "NATIONAL", "pool_tier": pool_tier,
+                    "display_name": display_name or agent_id, "handle": handle or "",
+                }
+                subject = {"id": subject_id, "name": subject_name, "team_id": team_id}
                 state = {
                     "conference_id": conf_id, "turn_id": turn_id, "seq": seq,
                     "agent_id": agent_id, "season": season, "week": week,
-                    "subject_name": subject_name, "transcript": transcript,
-                    "prior_turns": len(prior),
+                    "subject": subject, "sheet": {}, "transcript": transcript,
+                    "turns": transcript, "hands": [], "picks": {}, "hand_counts": {},
+                    "last_answer": None, "last_asker": None,
+                    "questions_asked": sum(1 for t in transcript
+                                           if t.get("speaker") == "REPORTER"),
+                    "follow_ups_in_a_row": _follow_ups_in_a_row(transcript),
+                    "passes_in_a_row": {}, "done": [], "skip_history": {},
+                    "controller": "AGENT",
                 }
+                actions = LD.reporter_allowed_actions(attendee, state)
+                if target not in actions:
+                    continue
+                opts = [LD.DecisionOption(key=a, label=a,
+                                          description=LD.REPORTER_ACTION_DESCRIPTIONS.get(a, ""))
+                        for a in actions]
+                state_text = LD.reporter_action_state(attendee, state)
                 decision_cases.append(LD.build_case(
-                    "reporter_action", state,
-                    "Choose the reporter's next action at this press conference (ASK, FOLLOW_UP, REACT, or PASS).",
-                    ["ASK", "FOLLOW_UP", "REACT", "PASS"], target,
+                    "reporter_action", state_text, LD.REPORTER_ACTION_INSTRUCTIONS, opts,
+                    target,
                     case_id=f"reporter_action:{turn_id}",
-                    meta={"source": f"{db}:press_turns", "conference_id": conf_id,
+                    meta={"source": f"{db_name}:press_turns", "conference_id": conf_id,
                           "turn_id": turn_id, "seq": seq, "season": season, "week": week,
-                          "agent_id": agent_id, "recorded_kind": kind},
+                          "agent_id": agent_id, "recorded_kind": kind,
+                          "display_name": attendee["display_name"],
+                          "follow_up_allowed": "FOLLOW_UP" in actions},
                 ))
 
             cur.execute("""
@@ -204,7 +371,7 @@ def extract_archived(db: str = "madden_mu2026", *, conn=None) -> Dict[str, Any]:
                             "claim": claim,
                             "evidence": str(item.get("evidence") or "").strip(),
                             "checker_verdict": str(item.get("verdict") or "CONTRADICTED").upper(),
-                            "source": f"{db}:news_feed.fact_gate",
+                            "source": f"{db_name}:news_feed.fact_gate",
                             "note": "stored checker verdict (not hand-verified ground truth)",
                         })
     finally:
@@ -215,7 +382,8 @@ def extract_archived(db: str = "madden_mu2026", *, conn=None) -> Dict[str, Any]:
         k = f"{c['kind']}"
         by_source[k] = by_source.get(k, 0) + 1
     return {
-        "db": db,
+        "db": db_name,
+        "current_database": db_name,
         "read_only": True,
         "decision_cases": decision_cases,
         "fact_gate_claims": fact_gate_claims,
@@ -270,7 +438,8 @@ def cmd_decision_eval(args) -> int:
 
 def cmd_triage_eval(args) -> int:
     cases_path = args.cases or os.path.join(DEFAULT_FIXTURES, "labelled_claims.json")
-    cases = LT.load_labelled_claims(cases_path)
+    cases = LT.load_labelled_claims(cases_path,
+                                    allow_checker_verdict=bool(getattr(args, "checker_agreement", False)))
     backend = _make_backend(args.backend, args.model, args.base_url)
     policy = LD.DecisionPolicy(min_confidence=float(args.min_confidence),
                                min_margin=float(args.min_margin))
@@ -360,16 +529,17 @@ def _pc_lease_status() -> Dict[str, Any]:
 
 
 def cmd_status(args) -> int:
-    import requests
     from engines.llm_provider import get_ollama_base_url
-    base = get_ollama_base_url().rstrip("/")
-    out: Dict[str, Any] = {"ollama_base_url": base, "model_downloads": False,
+    out: Dict[str, Any] = {"ollama_base_url": None, "model_downloads": False,
                            "paid_api": False, "pc_leases": _pc_lease_status()}
     try:
-        ver = requests.get(f"{base}/api/version", timeout=3)
-        out["ollama_version"] = ver.json().get("version") if ver.status_code < 400 else None
-        tags = requests.get(f"{base}/api/tags", timeout=3)
-        data = tags.json() if tags.status_code < 400 else {}
+        base = LH.validate_local_base_url(get_ollama_base_url())
+        out["ollama_base_url"] = base
+        ver = LH.local_get(f"{base}/api/version", timeout=3)
+        out["ollama_version"] = (ver.json().get("version")
+                                 if 200 <= int(getattr(ver, "status_code", 500)) < 300 else None)
+        tags = LH.local_get(f"{base}/api/tags", timeout=3)
+        data = tags.json() if 200 <= int(getattr(tags, "status_code", 500)) < 300 else {}
         out["ollama_models"] = [m.get("name") for m in (data.get("models") or [])]
     except Exception as exc:  # noqa: BLE001
         out["ollama_error"] = f"{type(exc).__name__}: {str(exc)[:160]}"
@@ -402,6 +572,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--sink")
         p.add_argument("--out")
         p.add_argument("--json", action="store_true", help="print per-case rows too")
+        if name == "triage-eval":
+            p.add_argument("--checker-agreement", action="store_true",
+                           help="map stored checker_verdict as a checker-agreement proxy "
+                                "(not hand-verified ground truth)")
         p.set_defaults(func=fn)
 
     p = sub.add_parser("embedding-eval", help="validate local embedding retrieval")

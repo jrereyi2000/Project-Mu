@@ -27,6 +27,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 import requests
 
+from newsroom import local_http
+
 DEFAULT_MODEL = "qwen3-embedding:0.6b"
 MODEL_ENV_VARS = ("LEAGUE_MEMORY_MODEL", "LOCAL_EMBED_MODEL", "OLLAMA_MODEL_LEAGUE_MEMORY")
 
@@ -71,11 +73,24 @@ def embedding_timeout(timeout: Optional[float] = None) -> float:
     return DEFAULT_TIMEOUT_S
 
 
+def validate_local_model(model: str) -> str:
+    """Validate a local embedding model tag (refuses blank and :cloud/-cloud tags)."""
+    try:
+        return local_http.validate_local_model(model, kind="local embedding model")
+    except local_http.LocalEndpointError as exc:
+        raise LocalEmbeddingError(f"local embedding unavailable: {exc}") from exc
+
+
 def _base_url(base_url: Optional[str]) -> str:
     if base_url:
-        return str(base_url).rstrip("/")
-    from engines.llm_provider import get_ollama_base_url
-    return get_ollama_base_url().rstrip("/")
+        raw = str(base_url)
+    else:
+        from engines.llm_provider import get_ollama_base_url
+        raw = get_ollama_base_url()
+    try:
+        return local_http.validate_local_base_url(raw)
+    except local_http.LocalEndpointError as exc:
+        raise LocalEmbeddingError(f"local embedding unavailable: {exc}") from exc
 
 
 def _error_detail(resp: Any) -> str:
@@ -117,9 +132,8 @@ def _is_endpoint_missing(resp: Any) -> bool:
 
 
 def _post_json(url: str, payload: Dict[str, Any], timeout: float, post: Optional[PostFn]) -> Any:
-    poster = post or requests.post
     try:
-        return poster(url, json=payload, timeout=timeout)
+        resp = local_http.local_post(url, json=payload, timeout=timeout, post=post)
     except requests.exceptions.Timeout as exc:
         raise LocalEmbeddingError(
             f"local embedding unavailable: timed out after {timeout:g}s calling {url} "
@@ -130,6 +144,14 @@ def _post_json(url: str, payload: Dict[str, Any], timeout: float, post: Optional
             f"local embedding unavailable: could not reach Ollama at {url} ({exc}); "
             f"is local Ollama running (OLLAMA_HOST) with model '{payload.get('model')}' installed?"
         ) from exc
+    except local_http.LocalEndpointError as exc:
+        raise LocalEmbeddingError(f"local embedding unavailable: {exc}") from exc
+    if 300 <= _status_code(resp) < 400:
+        raise LocalEmbeddingError(
+            f"local embedding unavailable: HTTP {_status_code(resp)} redirect from {url} "
+            f"refused (loopback only)"
+        )
+    return resp
 
 
 def _raise_http_error(resp: Any, url: str, model: str) -> None:
@@ -240,8 +262,11 @@ def embed_texts(
     if not text_list:
         return []
 
-    effective_model = (model or "").strip() or default_model()
+    effective_model = validate_local_model((model or "").strip() or default_model())
     base = _base_url(base_url)
+    if local_http.llm_disabled():
+        raise LocalEmbeddingError(
+            "local embedding unavailable: model calls are disabled (MU_NO_LLM)")
     t_out = embedding_timeout(timeout)
     try:
         b_size = int(batch_size) if batch_size is not None else DEFAULT_BATCH_SIZE

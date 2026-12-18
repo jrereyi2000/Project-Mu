@@ -4,6 +4,8 @@ import json
 import os
 
 import pytest
+import requests
+from requests.adapters import HTTPAdapter
 
 from newsroom import local_decision as LD
 from newsroom import press_agents
@@ -391,6 +393,7 @@ def test_agent_loop_choice_decision_falls_back_to_policy_key():
     res2 = LD.agent_loop_choice_decision("persona", {"facts": 1}, opts, [], abstain, policy_key="APPROVE")
     assert res2["key"] == "APPROVE" and res2["source"] == "POLICY"
     assert res2["abstained"] is True and res2["fallback_used"] is True
+    assert res2["loop_source"] == "POLICY"
     with pytest.raises(ValueError):
         LD.agent_loop_choice_decision("p", {}, opts, [], backend, policy_key="NOPE")
 
@@ -439,3 +442,280 @@ def test_no_paid_api_or_hosted_client_references():
         assert token not in source
     assert os.path.exists(os.path.join(os.path.dirname(__file__), "fixtures", "local_spikes",
                                        "decision_cases.jsonl"))
+
+
+# ------------------------------------------------------------------------------------ M-5796 fixes ---
+
+def _response(status=200, payload=None, headers=None):
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = json.dumps(payload or {}).encode("utf-8")
+    resp.headers.update(headers or {})
+    return resp
+
+
+def _patch_send(monkeypatch, sent, responder):
+    def fake_send(self, request, **kwargs):
+        sent.append({
+            "url": request.url,
+            "proxies": dict(kwargs.get("proxies") or {}),
+            "auth": request.headers.get("Authorization"),
+            "body": request.body,
+        })
+        response = responder(request)
+        response.request = request
+        response.url = request.url
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, "send", fake_send)
+
+
+SYSTEMONE_OK = {"answers": {"decision": {"type": "choice", "choice": "a"}}}
+CHAT_OK = {"message": {"content": '{"choice": "a"}'}}
+
+
+@pytest.mark.parametrize("backend_cls,ok_payload", [
+    (LD.SystemOneBackend, SYSTEMONE_OK),
+    (LD.OllamaChatBackend, CHAT_OK),
+])
+def test_local_only_rejects_remote_odd_endpoints_userinfo_and_cloud_tags(
+        monkeypatch, backend_cls, ok_payload):
+    sent = []
+    _patch_send(monkeypatch, sent, lambda request: _response(200, ok_payload))
+    bad_urls = [
+        "http://evil.example:80",
+        "http://134744072:11434",
+        "http://0x8080808:11434",
+        "http://8.8.2056:11434",
+        "http://user:key@localhost:11434",
+        "ftp://localhost:11434",
+        "http://localhost:11434/v1?x=1",
+    ]
+    for bad in bad_urls:
+        with pytest.raises(ValueError):
+            backend_cls("m", base_url=bad)
+    for env_host in ("evil.example", "http://evil.example:11434", "http://134744072:11434"):
+        monkeypatch.setenv("OLLAMA_HOST", env_host)
+        with pytest.raises(ValueError):
+            backend_cls("m")
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    for cloud in ("gpt-oss:120b-cloud", "x:cloud", "thing-CLOUD"):
+        with pytest.raises(ValueError):
+            backend_cls(cloud, base_url="http://localhost:11434")
+    assert sent == []
+
+
+@pytest.mark.parametrize("backend_cls,ok_payload", [
+    (LD.SystemOneBackend, SYSTEMONE_OK),
+    (LD.OllamaChatBackend, CHAT_OK),
+])
+@pytest.mark.parametrize("base_url", [
+    "http://localhost:11434",
+    "http://127.0.0.1:11434",
+    "http://[::1]:11434",
+])
+def test_local_only_loopback_hosts_still_work(monkeypatch, backend_cls, ok_payload, base_url):
+    sent = []
+    _patch_send(monkeypatch, sent, lambda request: _response(200, ok_payload))
+    result = backend_cls("m", base_url=base_url).decide("state", "Pick.", ["a", "b"])
+    assert result.choice == "a" and result.abstained is False
+    assert len(sent) == 1
+    assert sent[0]["proxies"] == {}
+    assert "SECRET PRESS TEXT" in str(sent[0]["body"]) or sent[0]["url"].startswith(base_url)
+
+
+@pytest.mark.parametrize("backend_cls,ok_payload", [
+    (LD.SystemOneBackend, SYSTEMONE_OK),
+    (LD.OllamaChatBackend, CHAT_OK),
+])
+def test_local_only_refuses_redirect_proxy_and_mu_no_llm(monkeypatch, backend_cls, ok_payload):
+    sent = []
+    redirect = _response(307, {}, {"Location": "http://redirect.example/v1/systemone"})
+    _patch_send(monkeypatch, sent, lambda request: redirect)
+    result = backend_cls("m", base_url="http://localhost:11434").decide(
+        "SECRET PRESS TEXT", "Pick.", ["a", "b"])
+    assert result.abstained is True and result.source == LD.DECISION_SOURCE_UNAVAILABLE
+    assert len(sent) == 1
+
+    sent.clear()
+    _patch_send(monkeypatch, sent, lambda request: _response(200, ok_payload))
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    ok = backend_cls("m", base_url="http://localhost:11434").decide("s", "P", ["a", "b"])
+    assert ok.choice == "a"
+    assert len(sent) == 1 and sent[0]["proxies"] == {}
+    monkeypatch.delenv("HTTP_PROXY", raising=False)
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+
+    sent.clear()
+    monkeypatch.setenv("MU_NO_LLM", "1")
+    disabled = backend_cls("m", base_url="http://localhost:11434").decide("s", "P", ["a", "b"])
+    assert disabled.abstained is True and disabled.source == LD.DECISION_SOURCE_UNAVAILABLE
+    assert "MU_NO_LLM" in (disabled.error or "")
+    assert sent == []
+    monkeypatch.delenv("MU_NO_LLM", raising=False)
+
+
+def test_agent_loop_accepts_real_options_hides_detail_and_maps_source():
+    from engines.agent_loops import base as loop_base
+
+    options = [
+        loop_base.Option("ACCEPT", "ACCEPT", {"reservation": 123}, "Accept"),
+        loop_base.Option("REJECT", "REJECT", {"reservation": 999}, "Turn down"),
+    ]
+    policy_key = loop_base.policy_choice(
+        options, {}, {"ACCEPT": 1}, loop_base.rng_for(2036, 1, "CONTRACT", "p:1"))
+    fallback = LD.agent_loop_choice_decision(
+        "persona", {}, options, [], LD.MockDecisionBackend("__abstain__"), policy_key=policy_key)
+    assert fallback["key"] == policy_key and fallback["source"] == "POLICY"
+    assert fallback["loop_source"] == "POLICY"
+    assert fallback["loop_source"] in loop_base.SOURCES
+
+    payloads = []
+
+    def fake_post(url, json=None, timeout=None):
+        payloads.append(json)
+        return FakeResp(200, {"answers": {"decision": {
+            "type": "choice", "choice": "ACCEPT"}}})
+
+    backend = LD.SystemOneBackend("nimble", base_url="http://localhost:11434", post=fake_post)
+    decided = LD.agent_loop_choice_decision(
+        "persona", {"facts": 1}, options, [], backend, policy_key="REJECT")
+    assert decided["key"] == "ACCEPT" and decided["source"] == "DECISION_MODEL"
+    assert decided["loop_source"] == "MODEL"
+    assert decided["loop_source"] in loop_base.SOURCES
+    payload_text = json.dumps(payloads[0])
+    assert "123" not in payload_text and "999" not in payload_text
+    assert "reservation" not in payload_text
+    criteria = payloads[0]["questions"]["decision"]["criteria"]
+    assert criteria["ACCEPT"] == "Accept" and criteria["REJECT"] == "Turn down"
+
+
+def test_probability_validation_margin_threshold_and_overflow():
+    def decide(answer, policy=None, options=("a", "b")):
+        backend = LD.SystemOneBackend(
+            "nimble", base_url="http://localhost:11434",
+            post=lambda *a, **k: FakeResp(200, {"answers": {"decision": answer}}))
+        return backend.decide("s", "P", list(options), policy)
+
+    normalized = decide({"type": "choice", "choice": "a",
+                         "probabilities": {"a": 1.4, "b": 0.6}})
+    assert normalized.probabilities == pytest.approx({"a": 0.7, "b": 0.3})
+    assert normalized.margin == pytest.approx(0.4)
+    assert decide({"type": "choice", "choice": "a",
+                   "probabilities": {"a": 1.4, "b": 0.6}},
+                  LD.DecisionPolicy(min_margin=0.5)).abstained is True
+
+    negative = decide({"type": "choice", "choice": "a",
+                       "probabilities": {"a": 0.2, "b": -0.9}}, LD.DecisionPolicy(min_margin=0.5))
+    assert negative.abstained is True and negative.source == LD.DECISION_SOURCE_INVALID
+    assert "probabilities" in (negative.error or "")
+
+    not_argmax = decide({"type": "choice", "choice": "a",
+                         "probabilities": {"a": 0.05, "b": 0.95}, "confidence": 0.7},
+                        LD.DecisionPolicy(min_confidence=0.5, min_margin=0.5))
+    assert not_argmax.abstained is True
+    assert not_argmax.margin == pytest.approx(-0.9)
+    assert "min_margin" in (not_argmax.error or "")
+
+    unknown = decide({"type": "choice", "choice": "a", "probabilities": {"zzz": 0.99, "y": 0.01}},
+                     LD.DecisionPolicy(min_confidence=0.5, min_margin=0.5))
+    assert unknown.abstained is True and unknown.probabilities == {}
+
+    def raw_decide(text):
+        class RawResp(FakeResp):
+            def json(self):
+                return json.loads(self.text)
+
+        backend = LD.SystemOneBackend(
+            "nimble", base_url="http://localhost:11434",
+            post=lambda *a, **k: RawResp(200, text=text))
+        return backend.decide("s", "P", ["a", "b"])
+
+    nan_probs = raw_decide('{"answers":{"decision":{"choice":"a",'
+                           '"probabilities":{"a":NaN,"b":NaN}}}}')
+    assert nan_probs.source == LD.DECISION_SOURCE_INVALID and nan_probs.abstained is True
+    huge = raw_decide('{"answers":{"decision":{"choice":"a",'
+                      '"probabilities":{"a":1' + "0" * 400 + '}}}}')
+    assert huge.source == LD.DECISION_SOURCE_INVALID and huge.abstained is True
+    with pytest.raises(ValueError):
+        LD.DecisionPolicy(min_confidence=float("nan"))
+    with pytest.raises(ValueError):
+        LD.DecisionPolicy(min_margin=float("inf"))
+    with pytest.raises(ValueError):
+        LD.DecisionPolicy(min_confidence=-0.1)
+
+
+def test_threshold_sweep_counts_missing_confidence_at_zero_and_flags_no_confidence():
+    cases = [LD.build_case("k", "s", "q", ["a", "b"], "a", case_id=str(i)) for i in range(4)]
+    chat = LD.OllamaChatBackend(
+        "m", base_url="http://localhost:11434",
+        post=lambda *a, **k: FakeResp(200, {"message": {"content": '{"choice": "a"}'}}))
+    report = LD.evaluate_decision_cases(cases, chat)
+    assert report["coverage"] == 1.0 and report["accuracy_end_to_end"] == 1.0
+    sweep = LD.summarize_thresholds(report["cases"])
+    assert sweep[0]["min_confidence"] == 0.0
+    assert sweep[0]["decided"] == 4 and sweep[0]["correct"] == 4
+    assert sweep[0]["coverage"] == 1.0 and sweep[0]["accuracy_end_to_end"] == 1.0
+    assert sweep[0]["confidence_available"] is False
+    assert "no confidence available" in sweep[0]["note"]
+    assert sweep[1]["min_confidence"] == 0.1 and sweep[1]["decided"] == 0
+
+
+def test_fixture_uses_adapter_builders_and_follow_up_rule_fails_coded_bars():
+    path = os.path.join(os.path.dirname(__file__), "fixtures", "local_spikes",
+                        "decision_cases.jsonl")
+    rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+    coach = [r for r in rows if r["kind"] == "coach_pick"]
+    reporter = [r for r in rows if r["kind"] == "reporter_action"]
+    assert len(coach) == 15 and len(reporter) == 21
+    for case in coach:
+        assert "THE RAISED HANDS" in case["state"] and "GUIDANCE:" in case["state"]
+        assert case["options"]
+        assert all(o["label"] and o["description"] for o in case["options"])
+        assert case["target"] in [o["key"] for o in case["options"]]
+    for case in reporter:
+        assert "RECENT TRANSCRIPT" in case["state"]
+        offered = [o["key"] for o in case["options"]]
+        assert case["target"] in offered
+        assert ("FOLLOW_UP" in offered) == bool(case["meta"]["follow_up_allowed"])
+        assert all(o["label"] and o["description"] for o in case["options"])
+
+    def follow_up_rule(state, opts, policy):
+        keys = [o.key for o in opts]
+        if "FOLLOW_UP allowed now: yes" in str(state) and "FOLLOW_UP" in keys:
+            return "FOLLOW_UP"
+        return "ASK" if "ASK" in keys else keys[0]
+
+    report = LD.evaluate_decision_cases(rows, LD.MockDecisionBackend(answer=follow_up_rule))
+    ra = report["by_kind"]["reporter_action"]
+    assert report["baselines"]["by_kind"]["reporter_action"]["simple_rule"]["accuracy_end_to_end"] \
+        == pytest.approx(ra["accuracy_end_to_end"])
+    assert report["bars"]["by_kind"]["reporter_action"]["passed"] is False
+    assert "beats_simple_rule" in report["bars"]["by_kind"]["reporter_action"]["failed"]
+    assert "constant" in report["baselines"]["by_kind"]["coach_pick"]
+    assert "first_option" in report["baselines"]["by_kind"]["coach_pick"]
+
+
+def test_coach_pick_adapter_dedupes_hands_and_reads_skip_history_from_cur():
+    hand = {"agent_id": "B1", "display_name": "Dave", "role": "BEAT"}
+    duplicate = LD.coach_pick_decision(
+        {"name": "X"}, [hand, dict(hand)], {}, LD.MockDecisionBackend("__abstain__"))
+    assert duplicate["agent_id"] == press_agents.fallback_pick([hand, dict(hand)], {})["agent_id"]
+
+    class HistoryCursor:
+        def execute(self, sql, params=None):
+            if "to_regclass" in sql:
+                self._row = (True,)
+            else:
+                self._row = (5, 3, 4)
+
+        def fetchone(self):
+            return self._row
+
+    state = pick_state()
+    state["skip_history"] = {}
+    state["cur"] = HistoryCursor()
+    backend = CaptureBackend("ESPN")
+    LD.coach_pick_decision(SUBJECT, HANDS, state, backend)
+    assert "hands up 5, picked 3" in backend.calls[0]["state"]

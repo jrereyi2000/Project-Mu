@@ -128,9 +128,12 @@ def test_embed_texts_default_base_url_comes_from_ollama_host():
         seen["url"] = url
         return FakeResponse(200, {"embeddings": [[1.0, 0.0]]})
 
-    with mock.patch.dict(os.environ, {"OLLAMA_HOST": "http://192.168.1.10:11434"}, clear=False):
+    with mock.patch.dict(os.environ, {"OLLAMA_HOST": "http://localhost:11434"}, clear=False):
         assert embed_texts(["x"], post=fake_post) == [[1.0, 0.0]]
-    assert seen["url"] == "http://192.168.1.10:11434/api/embed"
+    assert seen["url"] == "http://localhost:11434/api/embed"
+    with mock.patch.dict(os.environ, {"OLLAMA_HOST": "http://192.168.1.10:11434"}, clear=False):
+        with pytest.raises(LocalEmbeddingError):
+            embed_texts(["x"], post=fake_post)
 
 
 def test_embed_texts_never_reads_dotenv_or_network_for_config(monkeypatch):

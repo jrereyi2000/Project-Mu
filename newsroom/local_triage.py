@@ -39,6 +39,7 @@ from newsroom.local_decision import (
     DecisionPolicy,
     DecisionResult,
     MockDecisionBackend,
+    TRIAGE_BARS,
 )
 
 LABEL_CONTRADICTED = "CONTRADICTED"
@@ -222,22 +223,58 @@ def order_for_gate(claims: Sequence[Any], results: Sequence[TriageResult]) -> Li
 
 # ------------------------------------------------------------------------------------------ eval ---
 
-def load_labelled_claims(path: str) -> List[Dict[str, Any]]:
+def load_labelled_claims(path: str, *, allow_checker_verdict: bool = False) -> List[Dict[str, Any]]:
+    """Load labelled claims from JSON (list or {"claims"/"cases"}) or JSONL.
+
+    Hand-verified files use ``verdict`` (or ``label``).  The archived stored-claims extract has
+    ``checker_verdict`` (the checker's own verdict, not ground truth) and is mapped only when
+    ``allow_checker_verdict=True`` (CLI ``--checker-agreement``).  Raises ``ValueError`` when no
+    usable row remains instead of returning an empty evaluation.
+    """
     with open(path, encoding="utf-8") as fh:
-        data = json.load(fh)
+        text = fh.read()
+    data: Any
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        rows: List[Any] = []
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as line_exc:
+                raise ValueError(f"{path}:{lineno}: not valid JSON or JSONL: {line_exc}") from line_exc
+        data = rows
     if isinstance(data, dict):
         data = data.get("claims") or data.get("cases") or []
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: expected a JSON list/object or JSONL rows")
     out: List[Dict[str, Any]] = []
     for item in data:
         if not isinstance(item, dict):
             continue
-        verdict = str(item.get("verdict") or item.get("label") or "").strip().upper()
+        raw = item.get("verdict") or item.get("label")
+        label_source = "verdict"
+        if not raw and allow_checker_verdict:
+            raw = item.get("checker_verdict")
+            label_source = "checker_verdict"
+        verdict = str(raw or "").strip().upper()
         if verdict not in ("CONTRADICTED", "CLEAR", "SUPPORTED", "NOT_CONTRADICTED"):
             continue
-        out.append({
+        row = {
             **item,
             "verdict": LABEL_CONTRADICTED if verdict == "CONTRADICTED" else LABEL_CLEAR,
-        })
+            "label_source": label_source,
+        }
+        if label_source == "checker_verdict":
+            row["note"] = ("stored checker verdict agreement proxy, not hand-verified ground truth "
+                           "(checker_verdict mapped via --checker-agreement)")
+        out.append(row)
+    if not out:
+        hint = "" if allow_checker_verdict else (
+            "; pass allow_checker_verdict=True / --checker-agreement to map checker_verdict rows")
+        raise ValueError(f"{path}: no usable labelled claims found{hint}")
     return out
 
 
@@ -264,6 +301,8 @@ def eval_triage(cases: Iterable[Dict[str, Any]], backend: Any, *,
         })
     metrics = _triage_metrics(rows)
     metrics["cases"] = rows
+    metrics["baselines"] = _triage_baselines(metrics)
+    metrics["bars"] = _triage_bars_result(metrics)
     metrics["backend"] = getattr(backend, "backend_name", type(backend).__name__)
     metrics["model"] = getattr(backend, "model", "")
     metrics["mock"] = isinstance(backend, MockDecisionBackend)
@@ -271,6 +310,62 @@ def eval_triage(cases: Iterable[Dict[str, Any]], backend: Any, *,
         metrics["note"] = ("deterministic mock backend: plumbing smoke only, not a model "
                            "measurement; do not cite metrics as model quality")
     return metrics
+
+
+def _triage_baselines(metrics: Dict[str, Any]) -> Dict[str, Any]:
+    """Trivial constant baselines on the same labelled set (always CONTRADICTED / always CLEAR)."""
+    pos = int(metrics.get("positives") or 0)
+    neg = int(metrics.get("negatives") or 0)
+    n = pos + neg
+    if not n:
+        return {}
+    return {
+        "always_contradicted": {
+            "n": n,
+            "tp": pos,
+            "fp": neg,
+            "fn": 0,
+            "tn": 0,
+            "precision_on_flagged": round(pos / (pos + neg), 4),
+            "recall_end_to_end": 1.0,
+            "specificity_on_decided": 0.0,
+            "passed_bars": False,
+        },
+        "always_clear": {
+            "n": n,
+            "tp": 0,
+            "fp": 0,
+            "fn": pos,
+            "tn": neg,
+            "precision_on_flagged": None,
+            "recall_end_to_end": 0.0,
+            "specificity_on_decided": 1.0,
+            "passed_bars": False,
+        },
+    }
+
+
+def _triage_bars_result(metrics: Dict[str, Any]) -> Dict[str, Any]:
+    checks = {
+        f"recall_end_to_end>={TRIAGE_BARS['min_recall_end_to_end']}":
+            metrics.get("recall_end_to_end") is not None
+            and float(metrics["recall_end_to_end"]) >= float(TRIAGE_BARS["min_recall_end_to_end"]),
+        f"precision_on_flagged>={TRIAGE_BARS['min_precision_on_flagged']}":
+            metrics.get("precision_on_flagged") is not None
+            and float(metrics["precision_on_flagged"]) >= float(TRIAGE_BARS["min_precision_on_flagged"]),
+        f"specificity_on_decided>={TRIAGE_BARS['min_specificity_on_decided']}":
+            metrics.get("specificity_on_decided") is not None
+            and float(metrics["specificity_on_decided"]) >= float(TRIAGE_BARS["min_specificity_on_decided"]),
+    }
+    failed = [name for name, ok in checks.items() if not ok]
+    return {
+        "passed": not failed,
+        "checks": checks,
+        "failed": failed,
+        "coded": dict(TRIAGE_BARS),
+        "note": ("bars require specificity so an always-CONTRADICTED backend fails even with "
+                 "recall 1.0"),
+    }
 
 
 def _triage_metrics(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -328,8 +423,12 @@ def ollama_embedder(model: str, *, base_url: Optional[str] = None,
     """Live local Ollama embedder (``newsroom.local_embeddings.embed_texts``); keyless and $0.
 
     Never downloads a model; a missing model or unreachable server raises ``LocalEmbeddingError``.
+    The base URL and model tag are validated loopback/local-only when the embedder is built.
     """
     from newsroom import local_embeddings
+
+    local_embeddings._base_url(base_url)
+    local_embeddings.validate_local_model(model)
 
     def embed(texts: List[str]) -> List[List[float]]:
         return local_embeddings.embed_texts(list(texts), model=model, base_url=base_url,
@@ -374,6 +473,26 @@ def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
     return dot / (na * nb)
 
 
+def _checked_vector(raw: Any, label: str) -> List[float]:
+    """Return a finite, non-zero vector as floats, or raise ValueError."""
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError(f"{label} must be a non-empty vector")
+    out: List[float] = []
+    for value in raw:
+        if isinstance(value, bool):
+            raise ValueError(f"{label} must contain finite numbers")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{label} must contain finite numbers") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"{label} must contain finite numbers")
+        out.append(number)
+    if math.sqrt(sum(v * v for v in out)) <= 0:
+        raise ValueError(f"{label} must have a non-zero norm")
+    return out
+
+
 def validate_retrieval(
     corpus: Sequence[Dict[str, Any]],
     queries: Sequence[Dict[str, Any]],
@@ -388,7 +507,8 @@ def validate_retrieval(
     Each corpus row: ``{"id", "text", optional "team_ids", "seasons"}``.  Each query:
     ``{"query", "expected": [ids], optional "team_ids"/"team", "seasons", "id"}``.  Reports
     recall@k (mean share of expected ids in top k), hit@1, MRR, dimension consistency and
-    embedding/ranking latency.  No database writes.
+    embedding/ranking latency.  No database writes.  Zero/NaN vectors, duplicate expected ids,
+    and expected ids missing from the corpus are rejected rather than scored.
     """
     docs = [row for row in (corpus or []) if isinstance(row, dict)]
     qs = [row for row in (queries or []) if isinstance(row, dict)]
@@ -396,12 +516,14 @@ def validate_retrieval(
         raise ValueError("validate_retrieval needs a non-empty corpus")
     if not qs:
         raise ValueError("validate_retrieval needs at least one query")
+    doc_ids = {str(d.get("id")) for d in docs}
     texts = [str(d.get("text") or "") for d in docs]
     started = time.perf_counter()
-    doc_vecs = embed_fn(texts)
+    raw_doc_vecs = embed_fn(texts)
     corpus_ms = (time.perf_counter() - started) * 1000.0
-    if len(doc_vecs) != len(docs):
+    if len(raw_doc_vecs) != len(docs):
         raise ValueError("embedder returned a different number of vectors than corpus rows")
+    doc_vecs = [_checked_vector(v, f"corpus vector {i}") for i, v in enumerate(raw_doc_vecs)]
     dims = {len(v) for v in doc_vecs}
     if len(dims) != 1 or 0 in dims:
         raise ValueError(f"embedder returned inconsistent/empty dimensions: {sorted(dims)}")
@@ -417,8 +539,9 @@ def validate_retrieval(
         if not qtext:
             raise ValueError("every query needs text")
         t0 = time.perf_counter()
-        qvec = embed_fn([qtext])[0]
+        raw_qvec = embed_fn([qtext])[0]
         query_ms.append((time.perf_counter() - t0) * 1000.0)
+        qvec = _checked_vector(raw_qvec, "query vector")
         if len(qvec) != dim:
             raise ValueError(f"query embedding dim {len(qvec)} != corpus dim {dim}")
         candidates = list(range(len(docs)))
@@ -441,7 +564,11 @@ def validate_retrieval(
         top = scored[: max(1, int(top_k))]
         rank_ms.append((time.perf_counter() - t1) * 1000.0)
         top_ids = [str(docs[i].get("id")) for _, i in top]
-        expected = [str(x) for x in (q.get("expected") or [])]
+        expected = list(dict.fromkeys(str(x) for x in (q.get("expected") or [])))
+        if expected:
+            missing = [x for x in expected if x not in doc_ids]
+            if missing:
+                raise ValueError(f"query expected ids not in corpus: {missing}")
         found = [x for x in expected if x in top_ids]
         recall = len(found) / len(expected) if expected else None
         hit1 = 1.0 if (expected and top_ids and top_ids[0] in expected) else 0.0 if expected else None

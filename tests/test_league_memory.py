@@ -5,12 +5,14 @@ and the search_league_memory writer tool.
 """
 
 import inspect
+import json
 import os
 import sys
 import psycopg
 import pytest
 import numpy as np
 import requests
+from requests.adapters import HTTPAdapter
 from unittest import mock
 
 from newsroom import league_memory
@@ -437,25 +439,24 @@ def test_embed_text_uses_built_in_local_ollama_backend(monkeypatch):
     """Default path (no mocks/hooks) calls local Ollama /api/embed without any paid API."""
     calls = []
 
-    class Resp:
-        status_code = 200
-
-        def json(self):
-            return {"embeddings": [[1.0, 0.0, 0.0] for _ in calls[-1]["input"]]}
-
-        def raise_for_status(self):
-            pass
-
     monkeypatch.setenv("OLLAMA_HOST", "http://localhost:11434")
 
-    def fake_post(url, json=None, timeout=None, **kwargs):
-        calls.append({"url": url, "input": json["input"], "model": json["model"], "kwargs": kwargs})
-        return Resp()
+    def fake_send(self, request, **kwargs):
+        body = json.loads(request.body)
+        calls.append({"url": request.url, "input": body["input"], "model": body["model"],
+                      "kwargs": kwargs})
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = json.dumps({"embeddings": [
+            [1.0, 0.0, 0.0] for _ in body["input"]]}).encode()
+        resp.request = request
+        resp.url = request.url
+        return resp
 
     with mock.patch.dict(os.environ, {"LEAGUE_MEMORY_MODEL": "qwen3-embedding:0.6b"}):
         with mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
                 mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
-                mock.patch("newsroom.local_embeddings.requests.post", side_effect=fake_post):
+                mock.patch.object(HTTPAdapter, "send", fake_send):
             single = embed_text("hello", model="qwen3-embedding:0.6b")
             batch = embed_text(["a", "b"], model="qwen3-embedding:0.6b")
     assert single == [1.0, 0.0, 0.0]
@@ -469,15 +470,18 @@ def test_embed_text_uses_built_in_local_ollama_backend(monkeypatch):
 
 def test_embed_text_local_unavailable_fails_closed_clearly():
     """Missing local Ollama raises a clear local-embedding error; no paid API fallback."""
+    calls = []
+
+    def fail_send(self, request, **kwargs):
+        calls.append(request.url)
+        raise requests.exceptions.ConnectionError("connection refused")
+
     with mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
             mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
-            mock.patch(
-                "newsroom.local_embeddings.requests.post",
-                side_effect=requests.exceptions.ConnectionError("connection refused"),
-            ) as post:
+            mock.patch.object(HTTPAdapter, "send", fail_send):
         with pytest.raises(local_embeddings.LocalEmbeddingError) as excinfo:
             embed_text("hello", model="qwen3-embedding:0.6b")
-    assert post.call_count == 1
+    assert len(calls) == 1
     message = str(excinfo.value)
     assert "local embedding unavailable" in message
     assert "Ollama" in message
@@ -488,13 +492,14 @@ def test_no_local_backend_error_ignores_env_keys():
     """Even with old paid-API key env vars set, only local Ollama is tried and it fails closed."""
     key_a = "GEMINI_" + "API_KEY"
     key_b = "GOOGLE_" + "API_KEY"
+
+    def fail_send(self, request, **kwargs):
+        raise requests.exceptions.ConnectionError("refused")
+
     with mock.patch.dict(os.environ, {key_a: "stale-key", key_b: "stale-key"}), \
             mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
             mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
-            mock.patch(
-                "newsroom.local_embeddings.requests.post",
-                side_effect=requests.exceptions.ConnectionError("refused"),
-            ):
+            mock.patch.object(HTTPAdapter, "send", fail_send):
         with pytest.raises(RuntimeError) as excinfo:
             embed_text(["one", "two"])
     text = str(excinfo.value)
@@ -624,19 +629,20 @@ def test_search_uses_local_ollama_embedding_for_query_offline(monkeypatch):
         _memory_row(1, 1, [1.0, 0.0, 0.0], "[2035 Week 10] Local row\nBy A\nSame"),
     ]
     monkeypatch.setenv("OLLAMA_HOST", "http://localhost:11434")
+    calls = []
 
-    class Resp:
-        status_code = 200
-
-        def json(self):
-            return {"embeddings": [[1.0, 0.0, 0.0]]}
-
-        def raise_for_status(self):
-            pass
+    def fake_send(self, request, **kwargs):
+        calls.append(request.url)
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = json.dumps({"embeddings": [[1.0, 0.0, 0.0]]}).encode()
+        resp.request = request
+        resp.url = request.url
+        return resp
 
     with mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
             mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
-            mock.patch("newsroom.local_embeddings.requests.post", return_value=Resp()) as post:
+            mock.patch.object(HTTPAdapter, "send", fake_send):
         res = search_league_memory(
             query="Panthers comeback",
             conn=_RowsConn(rows),
@@ -645,8 +651,7 @@ def test_search_uses_local_ollama_embedding_for_query_offline(monkeypatch):
     assert len(res) == 1
     assert res[0]["source_id"] == 1
     assert res[0]["similarity_score"] == 1.0
-    url = post.call_args.args[0]
-    assert url == "http://localhost:11434/api/embed"
+    assert calls and calls[0] == "http://localhost:11434/api/embed"
 
 
 def test_index_corpus_dry_run_reports_local_model_and_zero_cost(capsys):
