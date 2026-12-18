@@ -17,6 +17,7 @@ audit still flags header/legacy staleness. Nothing here writes a mod, pack or co
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -197,15 +198,33 @@ def audit_mod_bytes(data, *, mod_name, new_build, listing=None, expected_collect
         view = _listing_view(listing)
         missing = {}
         target_kinds = [k for k in ("ebx", "res", "chunk", "legacy") if targets[k]]
-        checked = []
+        checked_kinds = []
         coverage = {}
+        any_checked = False
         for kind in ("ebx", "res", "chunk", "legacy"):
             state, allowed = _listing_kind(view, kind)
             coverage[kind] = state
-            if not targets[kind] or state != "complete":
+            if not targets[kind]:
                 continue
-            checked.append(kind)
-            gone = sorted(n for n in targets[kind] if n not in allowed)
+            scope = (view.get("scope") or {}).get(kind)
+            if state == "complete":
+                checked_names = sorted(targets[kind])
+                allowed_set = allowed
+            elif scope and scope.get("complete"):
+                # Filtered find (e.g. pattern "a*"): only targets matching the glob are in
+                # scope; every out-of-scope target stays unchecked, never BROKEN.
+                pattern = scope.get("pattern")
+                checked_names = sorted(n for n in targets[kind]
+                                       if _scope_matches(n, pattern))
+                allowed_set = view.get("kinds", {}).get(kind, set())
+            else:
+                continue
+            if not checked_names:
+                continue
+            any_checked = True
+            if len(checked_names) == len(targets[kind]):
+                checked_kinds.append(kind)
+            gone = sorted(n for n in checked_names if n not in allowed_set)
             if gone:
                 missing[kind] = gone
                 issues.append({"code": "MISSING_TARGET", "kind": kind, "count": len(gone),
@@ -216,9 +235,9 @@ def audit_mod_bytes(data, *, mod_name, new_build, listing=None, expected_collect
         out["listing_truncated"] = bool(view.get("truncated"))
         if not target_kinds:
             out["target_presence"] = "CHECKED"
-        elif len(checked) == len(target_kinds):
+        elif len(checked_kinds) == len(target_kinds):
             out["target_presence"] = "CHECKED"
-        elif checked:
+        elif any_checked:
             out["target_presence"] = "PARTIAL"
         else:
             out["target_presence"] = "UNCHECKED"
@@ -254,8 +273,14 @@ def audit_mod_file(path, *, mod_name=None, new_build, listing=None, expected_col
 
 
 def _empty_listing_view():
-    return {"kinds": {}, "coverage": {}, "truncated": False, "any_covers_legacy": False,
-            "pattern": None, "count": None}
+    return {"kinds": {}, "coverage": {}, "scope": {}, "truncated": False,
+            "any_covers_legacy": False, "pattern": None, "count": None}
+
+
+def _scope_matches(name, pattern):
+    """Whether a target name falls inside a find glob pattern (case-folded)."""
+    return fnmatch.fnmatchcase(str(name).lower(),
+                               str(pattern or "").lower().replace("\\", "/"))
 
 
 def _parse_find_doc(doc):
@@ -263,7 +288,17 @@ def _parse_find_doc(doc):
     matches = doc.get("matches")
     if not isinstance(matches, list):
         return None
-    view["pattern"] = doc.get("pattern")
+    pattern = doc.get("pattern")
+    if isinstance(pattern, str):
+        text_pattern = pattern.strip()
+        universal = text_pattern in ("", "*", "**")
+    elif pattern is None:
+        text_pattern = None
+        universal = True
+    else:
+        text_pattern = str(pattern)
+        universal = False
+    view["pattern"] = pattern
     view["count"] = doc.get("count")
     truncated = bool(doc.get("truncated"))
     count = doc.get("count")
@@ -281,7 +316,13 @@ def _parse_find_doc(doc):
     if explicit_kind and explicit_kind in LISTING_KINDS:
         view["kinds"].setdefault(explicit_kind, set())
     for kind in view["kinds"]:
-        view["coverage"][kind] = "complete" if complete else "incomplete"
+        if universal:
+            view["coverage"][kind] = "complete" if complete else "incomplete"
+        else:
+            # A filtered find (e.g. pattern "a*") never gives whole-kind coverage; record
+            # its glob so only in-scope targets are checked and out-of-scope ones stay unchecked.
+            view["coverage"][kind] = "incomplete"
+            view["scope"][kind] = {"pattern": text_pattern, "complete": complete}
     return view
 
 

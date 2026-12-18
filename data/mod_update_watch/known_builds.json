@@ -1,5 +1,5 @@
 {
-  "_note": "Measured Madden 27 build facts (docs/reference/MOD_BUILDING.md §8, docs/MOD_INSTALL.md §4, docs/reference/MADDEN_FAILURES.md §6). Collectors are full GUIDs only where the docs record a full GUID; a build absent here (e.g. the 2026-12-17 update before recovery) has no expectation yet and the watcher audits by header game_version + legacy rebuild rule.",
+  "_note": "Measured Madden 27 build facts (docs/reference/MOD_BUILDING.md §8, docs/MOD_INSTALL.md §4, docs/reference/MADDEN_FAILURES.md §6) plus 3495249 as measured 2026-12-17 by MmcHarness info (new-build-recovery-dec17, recorded from board facts; the watcher's offline session did not run a live probe). Collectors are full GUIDs only where measured; a build absent here has no expectation yet and the watcher audits by header game_version + legacy rebuild rule.",
   "builds": [
     {
       "game_build": 3468304,
@@ -29,6 +29,18 @@
       "game_build": 3491796,
       "date": "2026-12-08",
       "notes": "Presentation_Common collector moved to 955b4f17-2cdb-6e10-b0d3-56ff65ebdf41; corenode.ast stayed byte-identical (54,255 B, sha256 4cf0a1c6…48de1).",
+      "collectors": {
+        "ContentShared/global/RtamStorages/Presentation_Common": "955b4f17-2cdb-6e10-b0d3-56ff65ebdf41"
+      }
+    },
+    {
+      "game_build": 3495249,
+      "date": "2026-12-17",
+      "fingerprint": "343073c30899681b4b3abb55820c6d7968178361",
+      "ebx_count": 1456894,
+      "ebx_readable": true,
+      "editor_version": "1.1.0.7",
+      "notes": "2026-12-17 ~07:33 EST EA update (build 3491796 -> 3495249); MmcHarness info game_build=cache_build=3495249, ebx_count 1,456,894, fingerprint 343073c3…81978361, ebx_readable true, editor 1.1.0.7. Vanilla corenode.ast stayed byte-identical (54,255 B, sha256 4cf0a1c6…48de1) and the Presentation_Common collector chunk stayed 955b4f17-2cdb-6e10-b0d3-56ff65ebdf41 (unchanged from 3491796). Recorded from board-measured facts; no live probe or state.json baseline was made by the watcher.",
       "collectors": {
         "ContentShared/global/RtamStorages/Presentation_Common": "955b4f17-2cdb-6e10-b0d3-56ff65ebdf41"
       }

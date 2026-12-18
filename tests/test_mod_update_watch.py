@@ -703,10 +703,12 @@ def test_cli_init_tick_and_accept_baseline_offline(tmp_path, capsys):
     new_info_path = tmp_path / "new_info.json"
     new_info_path.write_text(json.dumps(new_info), encoding="utf-8")
     # tick without --apply is read-only even with --save-state/--post
+    free_coord = make_coord_db(tmp_path / "free_cli_coord.db", [])
     rc = cli.main(["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
                    "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
                    "--config", meta["config_path"], "--mods-dir", str(mods),
                    "--builds-dir", str(builds), "--state", str(state2),
+                   "--coord-db", str(free_coord),
                    "--info-json", str(new_info_path), "--save-state", "--post", "--json"])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
@@ -1133,3 +1135,188 @@ def test_vanilla_precheck_uses_prior_vanilla_export_multi_ops_and_blocks(tmp_pat
     rec_multi3 = next(r for r in planner.scan_recipes(tmp_path) if r["slug"] == "multi_edit")
     plan_edited = planner.plan_recipe_rebuild(rec_multi3, 3500000, tmp_path)
     assert plan_edited["blocked"] and plan_edited["commands"] == []
+
+
+# ------------------------------------------------------------------- M-5542/M-5567 regressions
+def test_probe_requires_available_coord_clearance(tmp_path):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    doc = st.load_state(state_path)
+    # missing source and unavailable snapshot (with or without coord_db) are fail-closed busy
+    for kwargs in ({},
+                   {"coord_snapshot": {"available": False, "leases": [], "error": "db gone"}},
+                   {"coord_db": tmp_path / "absent.db"}):
+        busy = coord.check_pc_busy(**kwargs)
+        assert busy["busy"] is True and busy["coord_available"] is False
+        assert any("fail closed" in r for r in busy["reasons"])
+    # no available clearance -> zero mocked probe calls, zero sends, zero report/state writes
+    state_before = state_path.read_bytes()
+    local_signals = sig.collect_local_signals(**meta)
+    for name, extra_kwargs in (
+        ("no-source", {}),
+        ("unavailable-snapshot", {"coord_snapshot": {"available": False, "leases": [],
+                                                     "error": "snapshot unavailable"}}),
+        ("missing-db", {"coord_db": tmp_path / "missing.db"}),
+    ):
+        report_path = tmp_path / f"report_{name}.json"
+        board_calls, ntfy_calls = [], []
+        with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+            res = tick.run_tick(
+                signals=local_signals, state=doc, config_path=meta["config_path"],
+                mods_dir=mods, builds_dir=builds, report_path=report_path,
+                state_path=state_path, probe_harness=True, post=True, persist=True,
+                dry_run=False, notify_runner=lambda m: board_calls.append(m) or {"sent": True},
+                ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+                **extra_kwargs,
+            )
+        assert res["status"] == "DEFERRED_PC_BUSY" and res["deferred"] is True, name
+        assert res["pc_busy"]["coord_available"] is False
+        assert probe.call_count == 0, name
+        assert board_calls == [] and ntfy_calls == [], name
+        assert res["notification"] is None and res["report"] is None, name
+        assert res["notification_sent"] is False and res["state_written"] is False, name
+        assert not report_path.exists(), name
+        assert state_path.read_bytes() == state_before, name
+    # an explicitly available free snapshot remains the only gate that lets the probe run
+    free = {"available": True, "leases": []}
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        res = tick.run_tick(signals=local_signals, state=doc, config_path=meta["config_path"],
+                            mods_dir=mods, builds_dir=builds, coord_snapshot=free,
+                            probe_harness=True)
+        assert res["status"] == "UPDATE_CONFIRMED_READY" and probe.call_count == 1
+
+
+def test_filtered_find_pattern_leaves_out_of_scope_targets_unchecked(tmp_path):
+    # filtered find a* only proves names matching a*: b_gone is out of scope -> unchecked, OK
+    filtered = {"ok": True, "pattern": "a*", "count": 1, "truncated": False,
+                "matches": [{"name": "a", "kind": "ebx", "type": "T"}]}
+    mod = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("a", "b_gone"))
+    rec = compat.audit_mod_bytes(mod, mod_name="a.fbmod", new_build=BUILD_NEW,
+                                 listing=compat.load_asset_listing(filtered))
+    assert rec["missing"] == {} and rec["verdict"] == "OK"
+    assert rec["listing_coverage"]["ebx"] == "incomplete"
+    assert rec["target_presence"] == "PARTIAL"
+    # a mod with only out-of-scope targets is unchecked, never BROKEN
+    only_out = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("b_gone",))
+    rec_out = compat.audit_mod_bytes(only_out, mod_name="b.fbmod", new_build=BUILD_NEW,
+                                     listing=compat.load_asset_listing(filtered))
+    assert rec_out["missing"] == {} and rec_out["verdict"] == "OK"
+    assert rec_out["target_presence"] == "UNCHECKED"
+    # an in-scope absent target is still checkable evidence when the filtered result is complete
+    in_scope_mod = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("a", "a_gone"))
+    rec_in = compat.audit_mod_bytes(in_scope_mod, mod_name="c.fbmod", new_build=BUILD_NEW,
+                                    listing=compat.load_asset_listing(filtered))
+    assert rec_in["missing"] == {"ebx": ["a_gone"]} and rec_in["verdict"] == "BROKEN"
+    assert rec_in["listing_coverage"]["ebx"] == "incomplete"
+    # an unfiltered wildcard find is complete coverage and flags any absent target
+    wildcard = {"ok": True, "pattern": "*", "count": 1, "truncated": False,
+                "matches": [{"name": "a", "kind": "ebx", "type": "T"}]}
+    rec_star = compat.audit_mod_bytes(mod, mod_name="a.fbmod", new_build=BUILD_NEW,
+                                      listing=compat.load_asset_listing(wildcard))
+    assert rec_star["missing"] == {"ebx": ["b_gone"]} and rec_star["verdict"] == "BROKEN"
+    assert rec_star["listing_coverage"]["ebx"] == "complete"
+    assert rec_star["target_presence"] == "CHECKED"
+
+
+def test_negative_zero_and_signed_build_values_are_invalid_receipts(tmp_path, capsys):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    baseline = st.load_state(state_path)["baseline"]
+    for bad in (-1, "-1", 0, "0", "+3495249", True, 3495249.0):
+        info = {"ok": True, "game_build": bad, "cache_build": bad, "ebx_readable": True}
+        assert sig.harness_info_errors(info), bad
+        cls = sig.classify(sig.merge_signals({}, info), baseline)
+        assert cls["status"] == sig.STATUS_INVALID_RECEIPT and cls["authoritative"] is False, bad
+        assert cls["game_build"] is None, bad
+        norm = sig.normalize_harness_info(info)
+        assert norm["game_build"] is None and norm["_errors"], bad
+        assert sig.baseline_from_signals(sig.merge_signals({}, info))["game_build"] is None, bad
+    # cache_build -1 is also invalid even with a valid positive game_build
+    assert sig.harness_info_errors({"ok": True, "game_build": 3495249, "cache_build": -1,
+                                    "ebx_readable": True})
+    # CLI init/accept-baseline refuse a -1 receipt with zero state writes
+    bad_receipt = tmp_path / "bad_minus_one.json"
+    bad_receipt.write_text(json.dumps({"ok": True, "game_build": -1, "cache_build": -1,
+                                       "ebx_readable": True}), encoding="utf-8")
+    state_file = tmp_path / "neg_state.json"
+    state_file.write_text(json.dumps({"schema": 1, "baseline": baseline, "history": []}),
+                          encoding="utf-8")
+    before = state_file.read_bytes()
+    for cmd in (
+        ["init", "--state", str(state_file), "--info-json", str(bad_receipt)],
+        ["accept-baseline", "--state", str(state_file), "--info-json", str(bad_receipt),
+         "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+         "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+         "--config", meta["config_path"]],
+    ):
+        rc = cli.main(cmd)
+        assert rc == 2, cmd
+        capsys.readouterr()
+        assert state_file.read_bytes() == before
+    # tick with the -1 receipt is INVALID_RECEIPT, no report/ready notice, state untouched
+    calls = []
+    res = tick.run_tick(signals=sig.collect_local_signals(**meta),
+                        state=st.load_state(state_path), config_path=meta["config_path"],
+                        mods_dir=mods, builds_dir=builds, info_json=bad_receipt,
+                        coord_snapshot={"available": True, "leases": []},
+                        post=True, dry_run=False,
+                        notify_runner=lambda m: calls.append(m) or {"sent": True})
+    assert res["status"] == "INVALID_RECEIPT" and res["classification"]["authoritative"] is False
+    assert res["report"] is None and res["notification"] is None and calls == []
+    assert st.load_state(state_path)["baseline"]["game_build"] == BUILD_OLD
+
+
+def test_same_prefix_legacy_ops_never_borrow_vanilla_or_emit_commands(tmp_path):
+    root = tmp_path / "builds_same_prefix"
+    folder = root / "same_prefix_b3491796"
+    work = folder / "work"
+    work.mkdir(parents=True)
+    (work / "core_a_edit.ast").write_bytes(b"EDIT-A")
+    (work / "core_b_edit.ast").write_bytes(b"EDIT-B")
+    (work / "core_vanilla.ast").write_bytes(b"VANILLA-CORE")
+    recipe = {
+        "slug": "same_prefix_b3491796", "title": "Mu Same Prefix",
+        "author": "JR (Project Mu)", "version": "1.0-b3491796",
+        "category": "User Interface", "description": "same-prefix vanilla borrowing",
+        "route": "harness",
+        "ops": [
+            {"op": "legacy-replace", "path": "ui/a/corenode.ast", "file": "work/core_a_edit.ast"},
+            {"op": "legacy-replace", "path": "ui/b/othernode.ast", "file": "work/core_b_edit.ast"},
+        ],
+    }
+    (folder / "recipe.json").write_text(json.dumps(recipe), encoding="utf-8")
+    rec = next(r for r in planner.scan_recipes(root) if r["slug"] == "same_prefix_b3491796")
+    files_before = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
+    plan = planner.plan_recipe_rebuild(rec, 3500000, root)
+    assert plan["blocked"] and "already claimed" in plan["blocked"]
+    assert plan["commands"] == []
+    prechecks = [s for s in plan["steps"] if s["kind"] == "harness_precheck"]
+    blocked_steps = [s for s in plan["steps"] if s["kind"] == "vanilla_precheck_missing"]
+    assert len(prechecks) == 1 and len(blocked_steps) == 1 and blocked_steps[0]["blocked"] is True
+    assert prechecks[0]["compare"][1] == str((work / "core_vanilla.ast").resolve())
+    assert not Path(plan["new_folder"]).exists()
+    assert sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")) == files_before
+    # distinct per-op vanilla evidence still plans with commands and per-op comparisons
+    (work / "a_vanilla_only.ast").write_bytes(b"VAN-A")
+    (work / "b_vanilla_only.ast").write_bytes(b"VAN-B")
+    recipe["ops"][0]["vanilla_file"] = "work/a_vanilla_only.ast"
+    recipe["ops"][1]["vanilla_file"] = "work/b_vanilla_only.ast"
+    (folder / "recipe.json").write_text(json.dumps(recipe), encoding="utf-8")
+    rec_ok = next(r for r in planner.scan_recipes(root) if r["slug"] == "same_prefix_b3491796")
+    plan_ok = planner.plan_recipe_rebuild(rec_ok, 3500000, root)
+    assert plan_ok["blocked"] is None and plan_ok["commands"]
+    compares = [Path(s["compare"][1]).name for s in plan_ok["steps"]
+                if s["kind"] == "harness_precheck"]
+    assert compares == ["a_vanilla_only.ast", "b_vanilla_only.ast"]
+    assert not Path(plan_ok["new_folder"]).exists()
+
+
+def test_known_builds_records_measured_3495249_without_state_baseline():
+    path = Path("data/mod_update_watch/known_builds.json")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    row = next(r for r in doc["builds"] if r["game_build"] == 3495249)
+    assert row["date"] == "2026-12-17"
+    assert row["fingerprint"] == "343073c30899681b4b3abb55820c6d7968178361"
+    assert row["ebx_count"] == 1456894 and row["ebx_readable"] is True
+    assert tick.known_collectors_for_build(3495249, path) == {
+        "ContentShared/global/RtamStorages/Presentation_Common":
+            "955b4f17-2cdb-6e10-b0d3-56ff65ebdf41"}
+    assert not Path("data/mod_update_watch/state.json").exists()

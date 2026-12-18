@@ -206,10 +206,27 @@ def plan_recipe_rebuild(recipe, new_build, builds_dir=None):
                        "if identical, the plain rebuild is safe. If it differs, stop and re-author "
                        "the edit against the new vanilla file."),
         })
+        resolved_legacy = []
+        used_vanilla = {}
         for op in legacy:
             legacy_path = op.get("path")
-            work_file = op.get("file")
             vanilla_path, error, vanilla_sha = _resolve_vanilla_baseline(recipe, op)
+            if not error and vanilla_path is not None:
+                key = str(vanilla_path.resolve())
+                prior_path = used_vanilla.get(key)
+                if prior_path is not None:
+                    # A second same-prefix op must never borrow the first op's vanilla export:
+                    # without its own distinct baseline the rebuild is blocked.
+                    error = (f"vanilla baseline {vanilla_path} is already claimed by "
+                             f"legacy-replace op {prior_path!r}; each op needs its own prior "
+                             "unmodified vanilla export")
+                    vanilla_path, vanilla_sha = None, None
+                else:
+                    used_vanilla[key] = legacy_path
+            resolved_legacy.append((op, vanilla_path, error, vanilla_sha))
+        for op, vanilla_path, error, vanilla_sha in resolved_legacy:
+            legacy_path = op.get("path")
+            work_file = op.get("file")
             if error:
                 baseline_errors.append(f"{legacy_path}: {error}")
                 steps.append({

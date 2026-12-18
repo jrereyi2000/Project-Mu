@@ -202,15 +202,14 @@ def collect_local_signals(
 
 
 def _valid_int_field(value):
+    """Build identifiers are positive base-10 integers (no bool/float/sign/zero/negative)."""
     if isinstance(value, bool) or value is None:
         return False
     if isinstance(value, int):
-        return True
+        return value > 0
     if isinstance(value, str):
         text = value.strip()
-        if text.startswith(("+", "-")):
-            text = text[1:]
-        return bool(text) and text.isdigit()
+        return bool(text) and text.isdigit() and int(text) > 0
     return False
 
 

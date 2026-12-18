@@ -148,7 +148,9 @@ def check_pc_busy(
     if snap is None:
         snap = {"available": False, "leases": [], "error": "no coord source supplied"}
     reasons = list(extra_reasons or [])
-    if coord_db is not None and not snap.get("available"):
+    # An unavailable snapshot (missing source, unreadable DB, or an explicitly unavailable
+    # snapshot) is never free clearance: fail closed for every PC-touching path.
+    if not snap.get("available"):
         reasons.append(f"coordination leases unavailable (fail closed): {snap.get('error')}")
     reasons += lease_busy_reasons(snap, self_label=self_label, now=now)
     reasons += process_busy_reasons(processes)

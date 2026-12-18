@@ -198,7 +198,11 @@ def run_tick(
     if baseline:
         busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
                                    processes=processes, self_label=self_label, now=at)
-    if live_probe_requested and baseline and not busy["busy"]:
+    # The opt-in live probe requires an explicit *available* free clearance, not merely the
+    # absence of a busy reason: a missing source or unavailable snapshot never reaches it.
+    clearance_ok = (busy is not None and busy.get("coord_available") is True
+                    and not busy.get("busy"))
+    if live_probe_requested and baseline and clearance_ok:
         sig_doc = sig.merge_signals(sig_doc, _probe_harness())
     classification = sig.classify(sig_doc, baseline)
     if baseline:
@@ -347,7 +351,7 @@ def run_tick(
                     rp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
                     result["report_path"] = str(rp)
         # record confirmed detection event on state if we will persist, once per transition
-        if persist and not dry_run:
+        if persist and not dry_run and not result.get("deferred"):
             last_tick = state_doc.get("last_tick") or {}
             same_transition = (last_tick.get("classification") == classification.get("status")
                                and last_tick.get("status") == result.get("status"))
@@ -358,7 +362,9 @@ def run_tick(
                                         "fingerprint": classification.get("fingerprint"),
                                         "deferred": bool(result.get("deferred")),
                                         "defer_reasons": result.get("defer_reasons")}, at=at)
-    if persist and not dry_run:
+    if persist and not dry_run and result.get("deferred"):
+        result["state_write_skipped"] = "deferred"
+    elif persist and not dry_run:
         st.note_tick(state_doc, result, at=at)
         saved = st.save_state(state_path, state_doc, dry_run=False)
         result["state_written"] = saved["written"]
