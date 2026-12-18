@@ -1232,7 +1232,7 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
-**Status of the decisions: all decided (D1–D59 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+**Status of the decisions: all decided (D1–D61 on PC-1, D100–D102 on PC-2).** D59 is the portrait-route pick; D60 records JR's 2026-12-18 quote-ledger, opinion-desk, persona-memory, U4/T-20 and fact-gate two-reader answers, and D61 the mod-update watcher live-use decisions. D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
