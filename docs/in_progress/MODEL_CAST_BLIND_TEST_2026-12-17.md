@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17
 **Session:** `model-cast-blind-test` (`deepseek-v4.1-flash`, OpenCode Go) under HANDOFF M-5701 from `orchestrator-19` for JR's 2026-12-17 proposal: one frozen article assignment, same data/prompt/tools, across the Go candidate cast; JR blind-reads the outputs.
-**Status:** Run complete; automated metrics recorded below **before JR's blind read**. No automatic model switch from this test — findings are reported after JR scores the blind packet.
+**Status:** Run complete; automated metrics recorded below **before JR's blind read**. JR's blind read is recorded in **§7** (2026-12-18: **A > B > C > D**). No automatic model switch from this test — any writer-model change is JR's decision.
 
 ---
 
@@ -87,3 +87,23 @@ Artifacts under `verify_output/model_compare/20261217_model_cast_blind/` (git-ig
 ## 6. Constraints and spec
 
 No production DB/`news_feed`/`llm_usage`/save/PC writes; archive DB opened read-only; no paid API/Bedrock/Extra Usage/new provider/signup; only Go subscription calls for the cast and offline fact-check, with costs recorded. Unrelated dirty files were left untouched. `PROJECT_SPEC.md` is unchanged — this is a docs/experiment report only, with no code, layout, schema or behavior change to describe.
+
+## 7. JR blind read (2026-12-18) and decoding
+
+JR read only `blind_packet.md`; the order and notes below were recorded in `scoring_sheet.md`, `scoring_sheet.csv` and `ranking_sheet.csv` (git-ignored run artifacts), then the answer key was opened.
+
+| JR rank | label | model (Go id) | JR's comments |
+|---:|---|---|---|
+| **1st** | **A** | `muse-ember-1.1` | Best of the four; strongest overall. |
+| **2nd** | **B** | `hy4-flash` | Pretty good; "just like A, but maybe a little bit worse." |
+| **3rd** | **C** | `glm-5.3` | Enjoyable read; **loved the title** *"The 12-4 Jaguars Have a Worse Point Differential Than the 8-8 Jets"* — engaging and made JR laugh. But reads obviously AI: referred to the **excitement score explicitly** (the "70-to-100 excitement scale"), a ton of hyphens/classic AI tells, and broke the article rules; not usable as-is. |
+| **4th** | **D** | `glm-5.3-flash` | Bad, not good at all. |
+
+- **Order:** A > B > C > D (no ties; Borda 4/3/2/1). Criterion-level 1–5 scores were not given; JR ranked overall and noted C and D specifically.
+- **Decoded cast:** **A = Muse Ember 1.1** (1st), **B = Hy4 Flash** (2nd), **C = GLM-5.3** (3rd), **D = GLM-5.3-Flash** (4th). **D is the current production default writer** (`newsroom/model_default.py`, `NEWSROOM_MODEL=glm-5.3-flash`).
+- **Blind read vs. automated metrics:**
+  - **A (Muse Ember 1.1):** structure PASS; 33.1 s; $0.0066 list ($0.0066 normalized-60 allowance); grounded 86.0%; T-13 3 issues (2 `stat_line`, 1 `standings`); fact-gate 11.6% contradicted (5 C / 1 U). **JR 1st.**
+  - **B (Hy4 Flash):** structure PASS; 98.8 s; $0.0076 list ($0.0046 normalized-60 allowance — lowest weighted allowance of the cast); grounded 85.4%; T-13 1 issue; fact-gate 12.2% contradicted (5 C / 1 U). **JR 2nd.**
+  - **C (GLM-5.3):** best automated factuality (95.0% grounded, 0 contradicted, 0 T-13) but structure FAIL (`headline_not_first` — preamble sentence before the H1; `madden_rating` — "rated 86"); slowest/most expensive (475.2 s, 25 tool calls, 53,935 out+think, $0.4410 list / $0.1323 allowance ≈ 20–29× the Ember/Hy4 allowance); JR liked the title and read but flagged the explicit excitement-scale metric and heavy hyphenation as obvious AI. **JR 3rd.**
+  - **D (GLM-5.3-Flash, current default):** 909 words, 10 calls, 53.2 s, $0.0133 list; structure FAIL (excerpt 261 > 250); grounded 85.4%; fact-gate 14.6% contradicted (6 C); T-13 1 issue. **JR 4th (worst).**
+- **What this does and does not say:** one frozen assignment (Hero Slot `MACRO_SLATE_RECAP`, 2036 W18, ROSENTHAL persona) and one draw per model — not a cross-slot verdict, and the forced template sections ("The Vibe Check", "Watchability Index", etc.) were shared by all four and are separately audited in `docs/in_progress/SLATE_AND_PROMPT_REALISM_RESEARCH_2026-12-18.md`. Automated factuality and human prose judgment diverged (C scored highest on automated grounding/T-13 yet ranked 3rd for visible rule breaks and AI tells). No model switch executed: the current default stays `glm-5.3-flash` pending JR's decision, audit, and (if JR wants a switch) broader slot-type and allowance checks. If JR switches, the blind-read candidates are **Muse Ember 1.1** (1st; note Go limit $60, not ZDR, limited regions) and **Hy4 Flash** (2nd; Go limit $100, ZDR; cheapest normalized allowance).
