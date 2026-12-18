@@ -33,7 +33,11 @@ RECIPIENTS = {
     "codex": {"codex", "chatgpt", "gpt", "gpt-6.1-sol", "gpt-6.2-sol"},
     "opus": {"opus", "claude-opus-5-5", "claude-opus-5-5-medium"},
     "argon": {"argon", "gemini-4-argon", "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high"},
-    "hydrogen": {"hydrogen", "gemini-4-hydrogen", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium",
+    # JR 2026-12-18, D58: Gemini Helium is the default Antigravity model; `hydrogen` stays the route
+    # and inbox class for it (and the older `gemini-4-hydrogen-*` ids still route here).
+    "hydrogen": {"hydrogen", "gemini-helium", "gemini-helium-low", "gemini-helium-medium",
+                 "gemini-helium-high", "gemini-helium-xhigh",
+                 "gemini-4-hydrogen", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium",
                  "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"},
     "neon": {"neon", "gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-medium",
              "gemini-4-neon-high", "gemini-4-neon-xhigh"},
@@ -42,7 +46,9 @@ RECIPIENTS = {
     # model id, never by the bare account-one ids — those belong to the first account's inbox.
     "argon2": {"argon2", "gemini-4-argon2", "gemini-4-argon2-low", "gemini-4-argon2-medium",
                "gemini-4-argon2-high"},
-    "hydrogen2": {"hydrogen2", "gemini-4-hydrogen2", "gemini-4-hydrogen2-low", "gemini-4-hydrogen2-medium",
+    "hydrogen2": {"hydrogen2", "gemini-helium2", "gemini-helium2-low", "gemini-helium2-medium",
+                  "gemini-helium2-high", "gemini-helium2-xhigh",
+                  "gemini-4-hydrogen2", "gemini-4-hydrogen2-low", "gemini-4-hydrogen2-medium",
                   "gemini-4-hydrogen2-high", "gemini-4-hydrogen2-xhigh"},
     "neon2": {"neon2", "gemini-4-neon2", "gemini-4-neon2-low", "gemini-4-neon2-medium",
               "gemini-4-neon2-high", "gemini-4-neon2-xhigh"},

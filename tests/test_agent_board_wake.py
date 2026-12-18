@@ -166,7 +166,8 @@ def test_agy_delivery_resumes_the_conversation_and_prints_usage(monkeypatch, tmp
     assert deliver("conv-1", "audit-x", [header], harness="agy")
 
     argv, kwargs = calls[0]
-    assert argv[:5] == ["agy", "--model", DEFAULT_AGY_MODEL, "--output-format", "json"]
+    assert DEFAULT_AGY_MODEL == "gemini-helium-high"
+    assert argv[:5] == ["agy", "--model", "gemini-helium-high", "--output-format", "json"]
     assert argv[5:7] == ["--conversation", "conv-1"]
     assert argv[7:9] == ["--print-timeout", "0"]
     assert len(argv) == 10 and argv[9].startswith("-p=")
@@ -600,6 +601,55 @@ def test_the_account_2_classes_and_model_ids_resolve_to_their_own_inbox():
     assert wake.inbox_for("gemini-4-hydrogen2-high", "agy2") == "hydrogen2"
     assert wake.inbox_for("gemini-4-argon2-medium", "agy2") == "argon2"
     assert wake.inbox_for("gemini-4-argon-medium", "agy") == "hydrogen"     # account 1, as before
+
+
+def test_helium_model_ids_map_to_the_hydrogen_classes_on_both_accounts():
+    """JR 2026-12-18 (D58): `gemini-helium-high` is the default and maps to the hydrogen/hydrogen2 classes."""
+    assert DEFAULT_AGY_MODEL == "gemini-helium-high"
+    assert wake.route_account("gemini-helium-high") == "agy"
+    assert wake.route_account("gemini-helium2-high") == "agy2"
+    assert wake.route_account("gemini-helium-high", "agy2") == "agy2"
+    assert wake.route_class("gemini-helium-high") == "hydrogen"
+    assert wake.route_class("gemini-helium-high", "agy2") == "hydrogen2"
+    assert wake.bare_model_id("gemini-helium2-high") == "gemini-helium-high"
+    assert wake.inbox_for("gemini-helium-high") == "hydrogen"
+    assert wake.inbox_for("gemini-helium2-high", "agy2") == "hydrogen2"
+    assert wake.inbox_for("gemini-helium-high", "agy2") == "hydrogen2"
+
+
+def test_a_helium2_model_id_reads_only_the_hydrogen2_inbox():
+    board = "\n".join([
+        message(1, "other", "hydrogen2"), message(2, "other", "gemini-helium2-high"),
+        message(3, "other", "all"), message(4, "other", "hydrogen"),
+        message(5, "other", "gemini-helium-high"),
+    ])
+    headers = addressed_headers(
+        board, "audit-x", wake.inbox_for("gemini-helium2-high", "agy2")
+    )
+    sent = set(headers.values())
+    assert len(sent) == 2                                                     # hydrogen2 and helium2 id
+    assert any(h.endswith("to: hydrogen2") for h in sent)
+    assert any(h.endswith("to: gemini-helium2-high") for h in sent)
+    assert not any(h.endswith("to: gemini-helium-high") for h in sent)        # account 1's bare id
+    assert not any(h.endswith("to: hydrogen") for h in sent)
+
+
+def test_helium_class_id_is_delivered_as_the_bare_model(monkeypatch, tmp_path):
+    """`gemini-helium2-high` names account 2; `agy2 --model` gets `gemini-helium-high` (D58)."""
+    monkeypatch.setenv("MU_ANTIGRAVITY2_LEDGER", str(tmp_path / "usage2.jsonl"))
+    monkeypatch.setenv("MU_AGY2_BIN", sys.executable)
+    calls = stub_run(monkeypatch)
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy",
+                   model="gemini-helium2-high", account="agy2")
+
+    argv, kwargs = calls[0]
+    assert argv[:3] == [sys.executable, "--model", "gemini-helium-high"]
+    assert kwargs["env"]["MU_AGENT_MODEL"] == "gemini-helium-high"
+    assert kwargs["env"]["MU_AGENT_CLASS"] == "hydrogen2"
+    record = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
+    assert record["model"] == "gemini-helium-high"
+    assert record["list_cost_usd"] > 0
 
 
 def test_a_hydrogen2_model_id_reads_only_the_hydrogen2_inbox():

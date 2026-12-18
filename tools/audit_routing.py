@@ -67,14 +67,14 @@ MODEL_BY_CLASS = {
                           "remaining issue or missed logic/data bug",
     },
     "elite": {
-        "initial_auditor": "elite (claude-opus-5-5 / codex / gemini-4-hydrogen / "
+        "initial_auditor": "elite (claude-opus-5-5 / codex / gemini-helium / "
                            "gemini-4-neon / gemini-4-argon)",
         "auditor_class": "elite",
-        "rechecker": "elite (claude-opus-5-5 / codex / gemini-4-hydrogen / "
+        "rechecker": "elite (claude-opus-5-5 / codex / gemini-helium / "
                      "gemini-4-neon / gemini-4-argon)",
         "rechecker_class": "elite",
-        "rechecker_mode": "elite re-audit/recheck as routed (Opus 5.5, Codex, Hydrogen, "
-                          "Neon or Argon); same CLOSED/PARTIAL/OPEN evidence standard",
+        "rechecker_mode": "elite re-audit/recheck as routed (Opus 5.5, Codex, Helium "
+                          "(hydrogen route), Neon or Argon); same CLOSED/PARTIAL/OPEN evidence standard",
     },
 }
 CLASS_RANK = {"glm53": 10, "minimax": 25, "kimi": 40, "elite": 100}

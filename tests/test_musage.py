@@ -1,6 +1,10 @@
 """Tests for tools/musage.py — the parsers only; no CLI is run."""
 import importlib
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -282,4 +286,29 @@ def test_the_used_note_names_the_binary_it_asked(monkeypatch, capsys):
 
     route = json.loads(capsys.readouterr().out)["routes"][0]
     assert "the figure agy prints" in route["note"]
+
+
+def _musage_models(extra_env: dict[str, str]) -> list[str]:
+    """AGY_MODEL and AGY2_MODEL in a fresh interpreter, so the import-time env read is tested."""
+    repo = Path(__file__).resolve().parents[1]
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("MU_USAGE_AGY_MODEL", "MU_USAGE_AGY2_MODEL")}
+    env.update(extra_env)
+    result = subprocess.run(
+        [sys.executable, "-c", "from tools import musage; print(musage.AGY_MODEL, musage.AGY2_MODEL)"],
+        cwd=str(repo), env=env, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.split()
+
+
+def test_antigravity_probe_defaults_to_gemini_helium_high_on_both_accounts():
+    """JR 2026-12-18 (D58): both agy and agy2 usage probes default to Gemini Helium."""
+    assert _musage_models({}) == ["gemini-helium-high", "gemini-helium-high"]
+
+
+def test_antigravity_probe_env_overrides_still_win():
+    assert _musage_models({"MU_USAGE_AGY_MODEL": "gemini-helium-xhigh",
+                           "MU_USAGE_AGY2_MODEL": "gemini-4-hydrogen-medium"}) == [
+        "gemini-helium-xhigh", "gemini-4-hydrogen-medium"]
 

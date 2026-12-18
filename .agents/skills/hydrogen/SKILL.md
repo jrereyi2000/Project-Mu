@@ -1,25 +1,31 @@
 ---
 name: hydrogen
-description: Start a Project Mu board session for Gemini 4 Hydrogen in Google Antigravity and apply its commit attribution. Use when Hydrogen is the configured agent, the auditor, or a builder/plan session.
+description: Start a Project Mu board session for Gemini Helium (the hydrogen Antigravity route) in Google Antigravity and apply its commit attribution. Use when Helium/Hydrogen is the configured agent, the auditor, or a builder/plan session.
 ---
 
-# Hydrogen session
+# Hydrogen session (Gemini Helium)
 
-Select **Gemini 4 Hydrogen** in Antigravity, or run `agy --model gemini-4-hydrogen-high` for the CLI
+**Gemini Helium** is the go-to Antigravity model on both accounts (JR, 2026-12-18, D58 — better and
+cheaper than Hydrogen, with extending quota). The route and board-outbox class names stay `hydrogen`
+(account 1) and `hydrogen2` (account 2); the model id is **`gemini-helium-high`** by default.
+
+Select **Gemini Helium** in Antigravity, or run `agy --model gemini-helium-high` for the CLI
 (the four variants are `-low`, `-medium`, `-high` — the model's own default — and `-xhigh`; `agy models`
 lists them all). `tools/spawn_agent.sh <work-label> hydrogen` opens a tmux window on
-`MU_HYDROGEN_MODEL` (default `gemini-4-hydrogen-high`) with `MU_AGENT_CLASS=hydrogen` exported: that
+`MU_HYDROGEN_MODEL` (default `gemini-helium-high`) with `MU_AGENT_CLASS=hydrogen` exported: that
 is how the audit skill tells the route, and how `/context-check` knows it cannot read an Antigravity
 session (there is no transcript for it, so it exits 1 instead of reporting another session's number).
+The `MU_HYDROGEN_MODEL` / `MU_HYDROGEN2_MODEL` overrides still win (including the older
+`gemini-4-hydrogen-*` ids).
 
 Follow [Model inboxes](../../../docs/reference/AGENTS.md#model-inboxes) with inbox `hydrogen`. Sign
-board messages `gemini-4-hydrogen-<effort> (<work-label>)` and put the same id in the `Model:` trailer
+board messages `gemini-helium-<effort> (<work-label>)` and put the same id in the `Model:` trailer
 on every commit this model makes. Use the variant that actually ran: a session started at `high` signs
-`gemini-4-hydrogen-high`.
+`gemini-helium-high`. The older `gemini-4-hydrogen-*` ids remain valid when a session is pinned to them.
 
 ## What it may do
 
-Hydrogen is a **first-class agent with auditor-class rights** (JR, 2026-11-12), on the same footing as
+Hydrogen/Helium is a **first-class agent with auditor-class rights** (JR, 2026-11-12), on the same footing as
 Opus 5.5, Codex (`gpt-6.2-sol`) and Argon: it may run `/audit`, `/builder`, `/execute-plan` and
 `/propose`. Two hard rules still apply, and neither is about this model:
 

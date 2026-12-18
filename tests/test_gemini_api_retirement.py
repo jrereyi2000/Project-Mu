@@ -42,13 +42,14 @@ GENAI_MODULE_IMPORT_FILES = {
 }
 DIRECT_CLIENT_IMPORT_FILES = {"newsroom/tool_loop/go_transport.py"}
 
-# Forbidden active references. Keep these narrow and semantic: Gemini 4 Antigravity subscription
-# ids (gemini-4-*) and the nano-banana-3 Antigravity provenance label are deliberately allowed.
+# Forbidden active references. Keep these narrow and semantic: Gemini 4 and Gemini Helium
+# Antigravity subscription ids (gemini-4-*, gemini-helium*, JR 2026-12-18, D58) and the
+# nano-banana-3 Antigravity provenance label are deliberately allowed.
 FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("api_key", re.compile(r"\b(?:GEMINI_API_KEY|GOOGLE_API_KEY)\b")),
     (
         "paid_model",
-        re.compile(r"\bgemini-(?!4-)(?!family\b)[0-9a-z]|\bimagen-|\bnano-banana-2", re.IGNORECASE),
+        re.compile(r"\bgemini-(?!4-|helium)(?!family\b)[0-9a-z]|\bimagen-|\bnano-banana-2", re.IGNORECASE),
     ),
     (
         "seam",
@@ -403,6 +404,8 @@ def test_antigravity_gemini_4_and_nano_banana_3_model_labels_stay_allowed() -> N
     text = (
         'ARGON = "gemini-4-argon"\n'
         'HYDROGEN = "gemini-4-hydrogen-high"\n'
+        'HELIUM = "gemini-helium-high"\n'
+        'HELIUM2 = "gemini-helium2-high"\n'
         'PROVENANCE = "nano-banana-3"\n'
     )
     assert scan_text(text, rel="tools/spawn_agent.sh") == []
@@ -566,7 +569,7 @@ def test_active_env_docs_carry_no_gemini_key_and_document_go_and_local() -> None
 def test_antigravity_gemini_4_subscription_tooling_remains() -> None:
     spawn = (REPO_ROOT / "tools/spawn_agent.sh").read_text(encoding="utf-8")
     assert "agy" in spawn and "agy2" in spawn
-    for model in ("gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neon"):
+    for model in ("gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"):
         assert model in spawn
     # Q6: the bare `gemini` CLI spawn route is gone; Antigravity routes stay.
     assert re.search(r"(?m)^\s*gemini\)", spawn) is None
@@ -586,5 +589,5 @@ def test_antigravity_gemini_4_subscription_tooling_remains() -> None:
         assert (REPO_ROOT / rel).exists(), f"kept Antigravity tooling is missing: {rel}"
 
     inbox = (REPO_ROOT / "tools/agent_board_inbox.py").read_text(encoding="utf-8")
-    for model in ("gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neon"):
+    for model in ("gemini-4-argon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"):
         assert model in inbox

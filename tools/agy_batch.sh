@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Start or resume one Gemini 4 Hydrogen print-mode batch, and record its conversation id.
+# Start or resume one Gemini Helium (hydrogen route class) print-mode batch, and record its conversation id.
 #
 # A board message cannot give an interactive `agy -i` session a turn, and an interactive session
 # exposes no id to resume (docs/reference/AUDIT_QUEUE_INVENTORY.md §11). A print-mode conversation
 # can be resumed from outside: the first turn returns a `conversation_id`, and later turns reopen it
-# with `--conversation <id>`. This launcher is how a Hydrogen auditor starts and continues, and
+# with `--conversation <id>`. This launcher is how an Antigravity auditor starts and continues, and
 # `tools/agent_board_wake.py --harness agy --conversation <id>` sits behind it to deliver board
-# messages as turns.
+# messages as turns. The default model on both accounts is `gemini-helium-high` (JR 2026-12-18, D58:
+# Gemini Helium is the go-to Antigravity model, better and cheaper than Hydrogen); the route classes
+# stay `hydrogen`/`hydrogen2` and the older `gemini-4-hydrogen-*` ids still work.
 #
 #   tools/agy_batch.sh [--label L] [--account agy|agy2] [--model M] [--state PATH] [--timeout S] <prompt-file|->
 #
@@ -20,8 +22,9 @@
 # `hydrogen2`/`argon2`/`neon2`. The account is stored in the label's state file, so a later call that omits
 # `--account` resumes on the account the conversation started on; an explicit `--account` that
 # contradicts it exits 2 rather than silently running (and metering) the other account. A model id with
-# the second account's suffix (`gemini-4-{argon,hydrogen,neon}2*`) selects agy2 when neither is given, and
-# the suffix is stripped before the id reaches `--model`, because it names the account, not a model.
+# the second account's suffix (`gemini-4-{argon,hydrogen,neon}2*` or `gemini-helium2*`) selects agy2
+# when neither is given, and the suffix is stripped before the id reaches `--model`, because it names
+# the account, not a model.
 # Each account meters its own ledger: `data/usage/antigravity_usage.jsonl` for the first,
 # `data/usage/antigravity2_usage.jsonl` for the second, and account 1's behaviour is unchanged.
 #
@@ -106,8 +109,8 @@ if [ -z "$account" ] && [ -n "$stored_account" ]; then
 fi
 if [ -z "$account" ]; then
   case "$model" in
-    *argon2*|*hydrogen2*|*neon2*) account=agy2 ;;
-    *)                            account=agy ;;
+    *argon2*|*hydrogen2*|*neon2*|*helium2*) account=agy2 ;;
+    *)                                       account=agy ;;
   esac
 fi
 if [ -z "$model" ] && [ -n "$stored_model" ]; then
@@ -115,17 +118,18 @@ if [ -z "$model" ] && [ -n "$stored_model" ]; then
 fi
 if [ -z "$model" ]; then
   if [ "$account" = agy2 ]; then
-    model="${MU_HYDROGEN2_MODEL:-gemini-4-hydrogen-high}"
+    model="${MU_HYDROGEN2_MODEL:-gemini-helium-high}"
   else
-    model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
+    model="${MU_HYDROGEN_MODEL:-gemini-helium-high}"
   fi
 fi
 # The `2` in a class id marks the account, not the model: agy2 runs the same bare ids as agy
-# (`gemini-4-hydrogen-high`, `gemini-4-neon-high`), so a suffixed id must be stripped before it reaches
-# `--model` or the child's MU_AGENT_MODEL (M-2332 N2).
+# (`gemini-helium-high`, `gemini-4-hydrogen-high`, `gemini-4-neon-high`), so a suffixed id must be
+# stripped before it reaches `--model` or the child's MU_AGENT_MODEL (M-2332 N2).
 model="${model//gemini-4-hydrogen2/gemini-4-hydrogen}"
 model="${model//gemini-4-argon2/gemini-4-argon}"
 model="${model//gemini-4-neon2/gemini-4-neon}"
+model="${model//gemini-helium2/gemini-helium}"
 if [ "$account" = agy2 ]; then bin="${MU_AGY2_BIN:-agy2}"; else bin="${MU_AGY_BIN:-agy}"; fi
 # A missing second-account CLI is a stated line, not a shell traceback (JR, 2026-11-20). Account 1
 # keeps its own failure behaviour.
@@ -136,7 +140,10 @@ fi
 case "$model" in
   *argon*) family=argon ;;
   *neon*)  family=neon ;;
-  *)       family=hydrogen ;;
+  # Helium runs under the Hydrogen route class (`hydrogen`/`hydrogen2`, D58); the older
+  # `gemini-4-hydrogen-*` and `gemini-4-*` ids keep the same default family.
+  *helium*|*hydrogen*) family=hydrogen ;;
+  *)                   family=hydrogen ;;
 esac
 if [ "$account" = agy2 ]; then agent_class="${family}2"; else agent_class="$family"; fi
 

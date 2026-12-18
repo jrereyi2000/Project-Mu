@@ -11,7 +11,7 @@ and stop, so the next builder session starts from the hand-over instead of a blo
 Two harnesses are supported. Sources are chosen in this order: --transcript (a Claude Code
 transcript); an explicit --harness (it beats the environment); --session (a Claude Code session
 id, or an OpenCode session when it starts ses_); then an Antigravity session (MU_AGENT_CLASS
-hydrogen/argon on the first account, hydrogen2/argon2 on the second, or a gemini-4-* MU_AGENT_MODEL)
+hydrogen/argon on the first account, hydrogen2/argon2 on the second, or a gemini-helium-*/gemini-4-* MU_AGENT_MODEL)
 is refused, because there is no transcript reader for it on either account; MU_OPENCODE_SESSION;
 MU_AGENT_HARNESS
 (opencode or claude-code); and finally auto. In auto, a bare OpenCode session identifies itself
@@ -191,15 +191,17 @@ def has_own_transcript():
 # session exposes no conversation id, and a print-mode turn's id carries no context figure — so both are
 # refused rather than reported from some other session's transcript.
 ANTIGRAVITY_CLASSES = {"hydrogen": 1, "argon": 1, "neon": 1, "hydrogen2": 2, "argon2": 2, "neon2": 2}
-ANTIGRAVITY2_MODEL = re.compile(r"gemini-4-(argon|hydrogen|neon)2", re.IGNORECASE)
+# JR 2026-12-18, D58: Gemini Helium is the default Antigravity model; `gemini-helium-*` is account 1
+# and its account-2 alias `gemini-helium2-*` is account 2, beside the older gemini-4-* ids.
+ANTIGRAVITY2_MODEL = re.compile(r"gemini-(?:4-)?(?:argon|hydrogen|neon|helium)2", re.IGNORECASE)
 
 
 def antigravity_route():
     """The Antigravity route (label, account) this environment names, or None.
 
     The class is resolved first, so an account-2 session with only `MU_AGENT_CLASS=hydrogen2` set is
-    still known to be Antigravity; the model ids `gemini-4-{argon,hydrogen}2*` name the second
-    account, and the bare ids stay with the first.
+    still known to be Antigravity; the model ids `gemini-4-{argon,hydrogen,neon}2*` and
+    `gemini-helium2*` name the second account, and the bare ids stay with the first.
     """
     agent_class = os.environ.get("MU_AGENT_CLASS", "").strip().lower()
     if agent_class in ANTIGRAVITY_CLASSES:
@@ -207,7 +209,7 @@ def antigravity_route():
     model = os.environ.get("MU_AGENT_MODEL", "").strip()
     if ANTIGRAVITY2_MODEL.match(model):
         return f"MU_AGENT_MODEL={model}", 2
-    if model.lower().startswith("gemini-4-"):
+    if model.lower().startswith("gemini-4-") or model.lower().startswith("gemini-helium-"):
         return f"MU_AGENT_MODEL={model}", 1
     return None
 

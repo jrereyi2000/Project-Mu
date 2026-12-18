@@ -47,8 +47,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 PERSONAL_CONFIG = os.environ.get("MU_CLAUDE_PERSONAL_CONFIG_DIR", str(Path.home() / ".claude-secondary"))
 CLAUDE_MODEL = os.environ.get("MU_USAGE_CLAUDE_MODEL", "claude-opus-5-5")
-AGY_MODEL = os.environ.get("MU_USAGE_AGY_MODEL", "gemini-4-hydrogen-high")
-AGY2_MODEL = os.environ.get("MU_USAGE_AGY2_MODEL", "gemini-4-hydrogen-high")
+# JR 2026-12-18, D58: Gemini Helium is the go-to Antigravity model on both accounts; the probe
+# defaults to it, and the existing MU_USAGE_AGY_MODEL / MU_USAGE_AGY2_MODEL overrides still win.
+AGY_MODEL = os.environ.get("MU_USAGE_AGY_MODEL", "gemini-helium-high")
+AGY2_MODEL = os.environ.get("MU_USAGE_AGY2_MODEL", "gemini-helium-high")
 
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_CODEX_TIMEOUT = float(os.environ.get("MU_USAGE_CODEX_TIMEOUT", "60"))

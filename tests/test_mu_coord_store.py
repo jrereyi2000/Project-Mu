@@ -1189,6 +1189,24 @@ def test_register_session_accepts_neon_and_neon2_classes(tmp_path):
         store.close()
 
 
+def test_helium_model_ids_map_to_the_hydrogen_classes(tmp_path):
+    """JR 2026-12-18 (D58): `gemini-helium-*` -> hydrogen, `gemini-helium2-*` -> hydrogen2."""
+    from tools.mu_coord.migrate_board import infer_agent_class
+
+    store = make_store(tmp_path)
+    try:
+        assert infer_agent_class("gemini-helium-high") == "hydrogen"
+        assert infer_agent_class("gemini-helium-xhigh") == "hydrogen"
+        assert infer_agent_class("gemini-helium2-high") == "hydrogen2"
+        assert infer_agent_class("gemini-helium2-medium") == "hydrogen2"
+        h1 = store.register_session("helium-aud", "gemini-helium-high", "hydrogen", "auditor", "pc1")
+        h2 = store.register_session("helium2-aud", "gemini-helium2-high", "hydrogen2", "auditor", "pc1")
+        assert h1["agent_class"] == "hydrogen"
+        assert h2["agent_class"] == "hydrogen2"
+    finally:
+        store.close()
+
+
 def test_open_old_schema_keeps_historical_summary_and_adds_full_body(tmp_path):
     import sqlite3
 

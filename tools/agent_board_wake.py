@@ -1,4 +1,4 @@
-"""Wake one Codex thread, or one Gemini 4 Hydrogen `agy` conversation, for new addressed board messages.
+"""Wake one Codex thread, or one Gemini Helium (hydrogen route) `agy` conversation, for new addressed board messages.
 
 Two harnesses share this watcher:
 
@@ -12,15 +12,19 @@ Two harnesses share this watcher:
   auditable form.
 
 The agy harness serves **two accounts** (JR, 2026-11-20; Neon added 2026-11-28): ``--account agy`` (the
-default) runs ``agy``, exports the Hydrogen/Argon/Neon class and meters ``data/usage/antigravity_usage.jsonl``;
-``--account agy2`` runs ``agy2``, exports ``hydrogen2``/``argon2``/``neon2``, reads that class's own board
-inbox and meters ``data/usage/antigravity2_usage.jsonl``. A wake that omits ``--account`` continues on the
-account the label's ``agy_batch.json`` recorded, and an explicit ``--account`` that contradicts it is refused,
-so a conversation is never resumed (and metered) on the other account by accident (M-2332 N1). A model id
-carrying the second account's suffix (``gemini-4-{argon,hydrogen,neon}2*``) selects account 2 when neither
-applies, and the suffix is stripped before it reaches ``--model`` because it names the account, not a
-model (M-2332 N2). ``MU_AGY2_BIN`` overrides the account-2 CLI; when ``agy2`` is not on PATH the run
-stops with one line saying so, never a traceback.
+default) runs ``agy``, exports the Hydrogen/Helium, Argon or Neon class and meters
+``data/usage/antigravity_usage.jsonl``; ``--account agy2`` runs ``agy2``, exports
+``hydrogen2``/``argon2``/``neon2``, reads that class's own board inbox and meters
+``data/usage/antigravity2_usage.jsonl``. The default model on both accounts is ``gemini-helium-high``
+(JR 2026-12-18, D58: Gemini Helium is the go-to Antigravity model; the route classes stay
+``hydrogen``/``hydrogen2`` and ``MU_HYDROGEN_MODEL``/``MU_HYDROGEN2_MODEL`` still override). A wake
+that omits ``--account`` continues on the account the label's ``agy_batch.json`` recorded, and an
+explicit ``--account`` that contradicts it is refused, so a conversation is never resumed (and metered)
+on the other account by accident (M-2332 N1). A model id carrying the second account's suffix
+(``gemini-4-{argon,hydrogen,neon}2*`` or ``gemini-helium2*``) selects account 2 when neither applies,
+and the suffix is stripped before it reaches ``--model`` because it names the account, not a model
+(M-2332 N2). ``MU_AGY2_BIN`` overrides the account-2 CLI; when ``agy2`` is not on PATH the run stops
+with one line saying so, never a traceback.
 
 Both harnesses keep the same honesty rule: a "warning" (Codex) or a status other than ``SUCCESS``
 (agy) is not a delivered wake. It is printed as it came, never as success, and an ``agy`` message stays
@@ -61,7 +65,7 @@ from tools.agent_board_rotate import BOARD, split_board
 from tools.antigravity_usage import BadRecord, append_record, parse_result
 
 HARNESSES = ("codex", "agy")
-DEFAULT_AGY_MODEL = "gemini-4-hydrogen-high"
+DEFAULT_AGY_MODEL = "gemini-helium-high"
 # The two Antigravity accounts (JR, 2026-11-20): `agy` is the first, `agy2` the second, with the same
 # arguments and models. A wake on the second account runs `agy2`, exports its class, reads its own
 # inbox and meters its own ledger, so the two plan budgets never mix.
@@ -100,28 +104,31 @@ def route_account(model=None, account=None, stored=None):
     A conversation belongs to the account it started on, so a stored account (from the label's
     `agy_batch.json`) outranks a model id's `2`: resuming on the other account would run the turns on
     the wrong plan and meter the wrong ledger (M-2332 N1). Only when neither is known do the model ids
-    `gemini-4-{argon,hydrogen}2*` name the second account; a bare `gemini-4-*` id stays with the first,
-    the same rule tools/agent_board_inbox.py uses for the inboxes.
+    `gemini-4-{argon,hydrogen,neon}2*` and `gemini-helium2*` name the second account; a bare
+    `gemini-4-*` or `gemini-helium-*` id stays with the first, the same rule
+    tools/agent_board_inbox.py uses for the inboxes.
     """
     if account:
         return account
     if stored:
         return stored
     name = (model or "").casefold()
-    return "agy2" if ("argon2" in name or "hydrogen2" in name or "neon2" in name) else "agy"
+    return "agy2" if ("argon2" in name or "hydrogen2" in name or "neon2" in name or "helium2" in name) else "agy"
 
 
 def bare_model_id(model=None):
     """An account-2 class id as agy's own bare model id, since the `2` names the account, not the model.
 
-    `gemini-4-hydrogen2-high` / `gemini-4-neon2-high` are how the classes are written on the board and in
-    skills; `agy2 --model` takes `gemini-4-hydrogen-high` / `gemini-4-neon-high`, the same ids account 1
+    `gemini-4-hydrogen2-high` / `gemini-4-neon2-high` and the Helium alias `gemini-helium2-high` are
+    how the classes are written on the board and in skills; `agy2 --model` takes the bare ids
+    (`gemini-helium-high`, `gemini-4-hydrogen-high`, `gemini-4-neon-high`), the same ids account 1
     runs. Handing the class id to `--model` is M-2332 N2, so it is stripped wherever a model id is resolved.
     """
     text = str(model or "")
     text = text.replace("gemini-4-hydrogen2", "gemini-4-hydrogen")
     text = text.replace("gemini-4-argon2", "gemini-4-argon")
-    return text.replace("gemini-4-neon2", "gemini-4-neon")
+    text = text.replace("gemini-4-neon2", "gemini-4-neon")
+    return text.replace("gemini-helium2", "gemini-helium")
 
 
 def stored_account(state_path):
@@ -153,7 +160,7 @@ def stored_model(state_path):
 
 
 def route_class(model, account="agy"):
-    """The model class the agy child runs as: Argon/Neon for their ids, Hydrogen otherwise, `2` on account 2."""
+    """The model class the agy child runs as: Argon/Neon for their ids, Hydrogen (Helium) otherwise, `2` on account 2."""
     name = (model or "").casefold()
     if "argon" in name:
         family = "argon"
@@ -378,11 +385,11 @@ def main():
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--interval", type=float, default=5)
     parser.add_argument("--model", help="agy model id (default MU_HYDROGEN_MODEL on account 1, "
-                                        "MU_HYDROGEN2_MODEL on account 2, else gemini-4-hydrogen-high)")
+                                        "MU_HYDROGEN2_MODEL on account 2, else gemini-helium-high)")
     parser.add_argument("--account", type=account_arg, default=None,
                         help="Antigravity account for the agy harness: agy (default) or agy2 "
                              "(antigravity/antigravity2 accepted too); a gemini-4-{argon,hydrogen,neon}2* "
-                             "model id selects agy2")
+                             "or gemini-helium2* model id selects agy2")
     parser.add_argument("--timeout", type=float, help="seconds one delivery may take (default 60 codex, 1800 agy)")
     parser.add_argument("--once", action="store_true", help="One scan, useful for diagnostics")
     parser.add_argument("--wake-on-all", action="store_true",

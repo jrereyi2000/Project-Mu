@@ -13,8 +13,9 @@ docs/agent_board_archive/ (git-ignored, like the board) and keep their M- number
   also closed by a later SIGN-OFF from its own `(label)` — the author declaring it will not be answered;
 - anything named with --keep.
 
-A `(label)` is the work label, not the model id: `gemini-4-hydrogen-high (aster-multiseat)` and
-`gemini-4-hydrogen-medium (aster-multiseat)` are one session, so a model-variant switch no longer leaves the earlier
+A `(label)` is the work label, not the model id: `gemini-helium-high (aster-multiseat)` and
+`gemini-helium-medium (aster-multiseat)` (or the older `gemini-4-hydrogen-*` ids) are one session, so a
+model-variant switch no longer leaves the earlier
 CLAIM open for ever. A HANDOFF/QUESTION reply is still judged on the full `model (label)` pair, because a reply from
 another model on the same label is another session answering (and the existing test says so).
 
@@ -72,8 +73,8 @@ REF_RE = re.compile(r"M-(\d{4,})")
 RANGE_RE = re.compile(r"M-(\d{4,})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4,})")
 # The `(label)` of a sender: the work label, the same across model variants.
 SENDER_LABEL_RE = re.compile(r"\(([^()]*)\)")
-# The reasoning-effort suffix a model id carries (`gemini-4-hydrogen-high`, `...-xhigh`); a variant switch on one
-# label is the same session, so it is stripped before two senders' model families are compared.
+# The reasoning-effort suffix a model id carries (`gemini-helium-high`, `gemini-4-hydrogen-high`, `...-xhigh`);
+# a variant switch on one label is the same session, so it is stripped before two senders' model families are compared.
 MODEL_VARIANT_RE = re.compile(r"-(?:low|medium|high|xhigh)$")
 # One home for the board's older spellings of a kind: parse_kinds normalises them, so every reader of a Kind (this
 # tool's open-item rules and the sign-off hint) sees the same token.
@@ -128,8 +129,8 @@ def header_fields(chunk):
 def bare_label(sender):
     """The `(label)` half of a board sender, `model (label)` → `label`, casefolded; "" when there is none.
 
-    A session may change model id without changing work — `gemini-4-hydrogen-high (aster-multiseat)` to
-    `gemini-4-hydrogen-medium (aster-multiseat)` — and that is the same session holding the same files. Claims and
+    A session may change model id without changing work — `gemini-helium-high (aster-multiseat)` to
+    `gemini-helium-medium (aster-multiseat)` — and that is the same session holding the same files. Claims and
     questions are closed on this; hand-off and question *replies* stay on the full `model (label)` pair, which the
     existing rule requires (`test_same_label_on_another_model_is_another_session`).
     """
@@ -142,7 +143,8 @@ def sender_family(sender):
 
     A label is shared across models — `audit` ran claude, gemini and gpt; `audit-c1` claude then gemini — so a
     SIGN-OFF from a different model under the same label releases nothing of another session's. A model *variant*
-    switch (`gemini-4-hydrogen-high` -> `-medium`) is the same session and does close it, which is the case
+    switch (`gemini-helium-high` -> `-medium`, or the older `gemini-4-hydrogen-high` -> `-medium`) is the same
+    session and does close it, which is the case
     `aster-multiseat` needed. The family is the model id with its `-low|-medium|-high|-xhigh` suffix removed.
     """
     found = SENDER_LABEL_RE.findall(sender or "")

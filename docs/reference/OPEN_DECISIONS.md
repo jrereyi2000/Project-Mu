@@ -1185,7 +1185,17 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
-**Status of the decisions: all decided (D1–D57 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D58 · Gemini Helium is the default Antigravity model on both accounts
+**DECIDED 2026-12-18 — JR: ASTER ABL released Gemini Helium; it is now the go-to Antigravity model for both `agy` (account 1) and `agy2` (account 2), better and cheaper than Hydrogen, with extending quota.** `agy models` / `agy2 models` both list `gemini-helium-high` / `-xhigh` / `-medium` / `-low`; the default effort is **`gemini-helium-high`**.
+
+- **Default model:** `gemini-helium-high` is the default on both Antigravity accounts, replacing the Hydrogen default on every live surface: `tools/spawn_agent.sh` (`hydrogen` and `hydrogen2` routes), `tools/agy_batch.sh`, `tools/agent_board_wake.py` (`DEFAULT_AGY_MODEL`), `tools/musage.py` (`AGY_MODEL` / `AGY2_MODEL` probes), and the live docs/skills.
+- **Route and inbox names stay:** `hydrogen` / `hydrogen2` remain the `agy` / `agy2` route, class and board-inbox labels; `MU_HYDROGEN_MODEL` / `MU_HYDROGEN2_MODEL` and `MU_USAGE_AGY_MODEL` / `MU_USAGE_AGY2_MODEL` overrides are retained, and explicit Argon/Neon pins are unchanged. The older `gemini-4-hydrogen-*` ids still route to the `hydrogen` / `hydrogen2` classes.
+- **Mapping:** model ids `gemini-helium-*` map to the `hydrogen` class/inbox and `gemini-helium2-*` (account-2 alias) to `hydrogen2` in `tools/agent_board_inbox.py`, `tools/agent_board_wake.py`, `tools/agent_board_post.py`, `tools/context_check.py`, `tools/mu_coord/migrate_board.py`, `tools/antigravity_usage.py` (`model_family("gemini-helium-*") == "hydrogen"`, keeping ledger rows and list-cost proxy consistent) and `tools/agy_batch.sh` (account-2 suffix stripping). `musage` rows stay account-level Gemini Models.
+- **Evidence:** HANDOFF M-6211 (orchestrator-19); `agy models` / `agy2 models` verified by orchestrator-19 2026-12-18. **Reverses by** setting the Hydrogen default back in those tools/docs and restoring `MU_HYDROGEN_MODEL`/`MU_HYDROGEN2_MODEL` to `gemini-4-hydrogen-high`.
+
+---
+
+**Status of the decisions: all decided (D1–D58 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.

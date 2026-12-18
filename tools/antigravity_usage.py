@@ -1,4 +1,4 @@
-"""Antigravity (Gemini 4 Hydrogen / Argon / Neon) usage ledger and budget guard.
+"""Antigravity (Gemini Helium / Hydrogen, Argon, Neon) usage ledger and budget guard.
 
 `agy` serves the Gemini 4 models Project Mu runs (docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md),
 and it reports per-run token usage but publishes no plan-quota number and has no `usage` command
@@ -28,7 +28,7 @@ ledger to size a campaign and the screen to decide when to stop. Prices are the 
 list-price reference for subscription token accounting, used as a plan-quota proxy, and are the same
 for both accounts:
 
-    1M tokens (in / cached read / out):  Hydrogen 1.50 / 0.075 / 7.50
+    1M tokens (in / cached read / out):  Hydrogen (and Helium route) 1.50 / 0.075 / 7.50
                                          Argon    2.00 / 0.10  / 10.00
                                          Neon     unknown (no published rate; tokens recorded, cost None)
 
@@ -79,13 +79,20 @@ def ledger_path(path: Any = None, account: str = DEFAULT_ACCOUNT) -> Path:
 
 
 def model_family(model: Optional[str]) -> Optional[str]:
-    """'hydrogen', 'argon', or 'neon' from a model id such as gemini-4-hydrogen-high or gemini-4-neon-high."""
+    """'hydrogen', 'argon', or 'neon' from a model id such as gemini-helium-high or gemini-4-neon-high.
+
+    Gemini Helium is the default Antigravity model (JR 2026-12-18, D58) and runs under the Hydrogen
+    route class, so a `gemini-helium*` id maps to the existing default `hydrogen` family (and its
+    list-price proxy) while keeping ledger rows and `musage` account rows consistent.
+    """
     if not model:
         return None
     name = model.strip().lower().split(":")[-1].split("/")[-1]
     for family in FAMILIES:
         if family in name:
             return family
+    if "helium" in name:
+        return "hydrogen"
     return None
 
 

@@ -1293,6 +1293,18 @@ def test_agent_class_maps_neon2_before_neon():
     assert module._agent_class("neon") == "neon"
 
 
+def test_agent_class_maps_helium_ids_to_hydrogen_classes():
+    """JR 2026-12-18 (D58): `gemini-helium-*` maps to class `hydrogen`, `gemini-helium2-*` to `hydrogen2`."""
+    from tools import agent_board_post as module
+
+    assert module._agent_class("gemini-helium-high") == "hydrogen"
+    assert module._agent_class("gemini-helium-xhigh") == "hydrogen"
+    assert module._agent_class("gemini-helium2-high") == "hydrogen2"
+    assert module._agent_class("gemini-helium2-medium") == "hydrogen2"
+    assert module._agent_class("gemini-4-hydrogen-high") == "hydrogen"
+    assert module._agent_class("gemini-4-hydrogen2-high") == "hydrogen2"
+
+
 def test_resolve_bridge_uses_dotenv_mu_box_for_remote_project(monkeypatch):
     """N1 (audit-c1 M-2805): `resolve_bridge(None, ...)` preserves `env=None` so `.env` `MU_BOX` controls `project`."""
     from tools import agent_board_post as module

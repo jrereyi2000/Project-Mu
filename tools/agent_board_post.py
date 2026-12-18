@@ -533,8 +533,9 @@ def _agent_class(model, env=None):
     if _glm53_model_id(name):
         return "glm53"
     for needle, agent_class in (("deepseek", "deepseek"), ("claude-opus", "opus"), ("opus", "opus"),
-                                ("gpt", "codex"), ("codex", "codex"), ("hydrogen2", "hydrogen2"),
-                                ("argon2", "argon2"), ("neon2", "neon2"), ("hydrogen", "hydrogen"),
+                                ("gpt", "codex"), ("codex", "codex"), ("helium2", "hydrogen2"),
+                                ("hydrogen2", "hydrogen2"), ("argon2", "argon2"), ("neon2", "neon2"),
+                                ("helium", "hydrogen"), ("hydrogen", "hydrogen"),
                                 ("argon", "argon"), ("neon", "neon"), ("muse", "muse"),
                                 ("kimi", "kimi"), ("qwen", "qwen"), ("minimax", "minimax")):
         if needle in name:

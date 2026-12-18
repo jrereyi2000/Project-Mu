@@ -316,6 +316,39 @@ Round one Argon only.
     assert [m.splitlines()[0].split(" · ")[0] for m in argon] == ["## M-0404"]
 
 
+def test_helium_model_ids_route_to_the_hydrogen_and_hydrogen2_inboxes():
+    """JR 2026-12-18 (D58): `gemini-helium-*` is the default Antigravity model and routes by account class."""
+    board = """# Agent Conversation
+Board rules.
+
+## M-0601 · Today · from: claude-opus-5-5 (audit) · to: gemini-helium-high
+**Kind:** HANDOFF · **Re:** —
+Account one full id.
+
+## M-0602 · Today · from: claude-opus-5-5 (audit) · to: gemini-helium-medium
+**Kind:** HANDOFF · **Re:** —
+Account one variant.
+
+## M-0603 · Today · from: claude-opus-5-5 (audit) · to: gemini-helium2-high
+**Kind:** HANDOFF · **Re:** —
+Account two full id.
+
+## M-0604 · Today · from: claude-opus-5-5 (audit) · to: hydrogen2
+**Kind:** HANDOFF · **Re:** —
+Account two class.
+
+## M-0605 · Today · from: claude-opus-5-5 (audit) · to: hydrogen
+**Kind:** HANDOFF · **Re:** —
+Account one class.
+"""
+    _, h1 = model_inbox(board, "hydrogen")
+    assert [m.splitlines()[0].split(" · ")[0] for m in h1] == ["## M-0601", "## M-0602", "## M-0605"]
+    _, h2 = model_inbox(board, "hydrogen2")
+    assert [m.splitlines()[0].split(" · ")[0] for m in h2] == ["## M-0603", "## M-0604"]
+    _, argon = model_inbox(board, "argon")
+    assert argon == []
+
+
 def test_cli_accepts_the_account_two_classes(tmp_path):
     board = tmp_path / "board.md"
     board.write_text(

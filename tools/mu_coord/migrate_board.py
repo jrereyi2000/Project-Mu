@@ -76,6 +76,10 @@ ROLE_PREFIXES = (
     ("project", "orchestrator"),
 )
 MODEL_CLASSES = (
+    # JR 2026-12-18, D58: Gemini Helium is the default Antigravity model and maps to the existing
+    # Hydrogen route classes (`hydrogen`/`hydrogen2`); keep the older gemini-4-* mappings too.
+    ("gemini-helium2", "hydrogen2"),
+    ("gemini-helium", "hydrogen"),
     ("gemini-4-hydrogen2", "hydrogen2"),
     ("gemini-4-argon2", "argon2"),
     ("gemini-4-neon2", "neon2"),

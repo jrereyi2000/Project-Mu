@@ -62,9 +62,19 @@ def test_cache_reads_are_a_subset_of_input_tokens_for_pricing():
 
 def test_model_family_matches_the_variants_and_nothing_else():
     assert au.model_family("gemini-4-hydrogen-xhigh") == "hydrogen"
+    assert au.model_family("gemini-helium-high") == "hydrogen"     # D58: Helium runs the hydrogen family
+    assert au.model_family("gemini-helium2-xhigh") == "hydrogen"
     assert au.model_family("gemini-4-argon-medium") == "argon"
     assert au.model_family("claude-opus-5-5") is None
     assert au.list_cost({"model": "unknown", "input_tokens": 10, "output_tokens": 10}) == 0.0
+
+
+def test_helium_record_is_priced_under_the_hydrogen_route_family():
+    """D58: `gemini-helium-high` records its tokens and maps to the hydrogen list-cost proxy."""
+    record = au.parse_result(PROBE, model="gemini-helium-high")
+    assert record["model"] == "gemini-helium-high"
+    assert record["list_cost_usd"] is not None and record["list_cost_usd"] > 0
+    assert au.list_cost(record) == au.list_cost({**record, "model": "gemini-4-hydrogen-high"})
 
 
 def test_record_then_summarise_round_trip(tmp_path: Path):

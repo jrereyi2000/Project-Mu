@@ -53,18 +53,22 @@
 #   attribution is unchanged; the account is not a model class.
 # - argon, hydrogen and neon start a Google Antigravity CLI session (`agy`), the Gemini 4 routes that
 #   serve this repo. argon runs MU_ARGON_MODEL (default gemini-4-argon-medium); hydrogen runs
-#   MU_HYDROGEN_MODEL (default gemini-4-hydrogen-high) with MU_AGENT_CLASS=hydrogen; neon runs
-#   MU_NEON_MODEL (default gemini-4-neon-high) with MU_AGENT_CLASS=neon (JR, 2026-11-28: first-class
-#   agent with auditor-class rights on both accounts, same as Hydrogen). All three export
-#   MU_AGENT_MODEL, which is how the audit skill tells the route and how /context-check knows it cannot
-#   read an Antigravity session, and use `agy -i` so the prompt opens an interactive session, as
-#   an interactive session does (the bare `gemini -i` route was retired 2026-12-16, Q6; JR, 2026-11-12: Hydrogen is a first-class agent with auditor-class rights, after
-#   the blind trial in docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5).
+#   MU_HYDROGEN_MODEL (default gemini-helium-high, JR 2026-12-18 D58: Gemini Helium is the go-to
+#   Antigravity model on both accounts) with MU_AGENT_CLASS=hydrogen; neon runs MU_NEON_MODEL
+#   (default gemini-4-neon-high) with MU_AGENT_CLASS=neon (JR, 2026-11-28: first-class agent with
+#   auditor-class rights on both accounts, same as Hydrogen). All three export MU_AGENT_MODEL, which
+#   is how the audit skill tells the route and how /context-check knows it cannot read an Antigravity
+#   session, and use `agy -i` so the prompt opens an interactive session, as an interactive session
+#   does (the bare `gemini -i` route was retired 2026-12-16, Q6; JR, 2026-11-12: Hydrogen is a
+#   first-class agent with auditor-class rights, after the blind trial in
+#   docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5). The `hydrogen`/`hydrogen2` names stay as the
+#   route and inbox labels; the model they run is Helium, and MU_HYDROGEN_MODEL /
+#   MU_HYDROGEN2_MODEL still override it (including the older `gemini-4-hydrogen-*` ids).
 # - argon2, hydrogen2 and neon2 are the **second Antigravity account** (JR, 2026-11-20; neon2 added
 #   2026-11-28): the CLI is `agy2`, which takes the same arguments and serves the same models, so the
 #   only differences are the binary, the account's plan quota, the class exported and the model
 #   override. argon2 runs MU_ARGON2_MODEL (default gemini-4-argon-medium) with MU_AGENT_CLASS=argon2;
-#   hydrogen2 runs MU_HYDROGEN2_MODEL (default gemini-4-hydrogen-high) with MU_AGENT_CLASS=hydrogen2;
+#   hydrogen2 runs MU_HYDROGEN2_MODEL (default gemini-helium-high, D58) with MU_AGENT_CLASS=hydrogen2;
 #   neon2 runs MU_NEON2_MODEL (default gemini-4-neon-high) with MU_AGENT_CLASS=neon2 (stripping any
 #   account-2 `gemini-4-neon2` suffix before `--model` so `agy2` gets the real model id). Same window
 #   rules, same allow-lists, same auditor-class rights as their `agy` twins. `agy2` may not be
@@ -151,15 +155,16 @@ case "$agent" in
   muse)            model=""; cmd=("$here/muse_session.sh") ;;
   codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; effort="${MU_CODEX_REASONING_EFFORT:-high}"; cmd=(codex --model "$model" -c "model_reasoning_effort=\"$effort\"" "$prompt") ;;
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
-  hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
+  hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-helium-high}"
                    cmd=(agy --model "$model" -i "$prompt") ;;
   neon)            model="${MU_NEON_MODEL:-gemini-4-neon-high}"
                    cmd=(agy --model "$model" -i "$prompt") ;;
   argon2)          model="${MU_ARGON2_MODEL:-gemini-4-argon-medium}"
                    model="${model//gemini-4-argon2/gemini-4-argon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  hydrogen2)       model="${MU_HYDROGEN2_MODEL:-gemini-4-hydrogen-high}"
+  hydrogen2)       model="${MU_HYDROGEN2_MODEL:-gemini-helium-high}"
                    model="${model//gemini-4-hydrogen2/gemini-4-hydrogen}"
+                   model="${model//gemini-helium2/gemini-helium}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
   neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
                    model="${model//gemini-4-neon2/gemini-4-neon}"

@@ -51,7 +51,20 @@ def test_d56_decision_records_the_tier_and_limits():
                    "If you cannot name the golden-path check that catches a regression",
                    "docs/reference/AUDIT_ROUTING.md"):
         assert needle in section, needle
-    assert "D1–D56 on PC-1" in decisions
+    assert "D1–D58 on PC-1" in decisions
+
+
+def test_d58_decision_records_gemini_helium_default():
+    """JR 2026-12-18 (D58): Gemini Helium is the default Antigravity model on both agy and agy2."""
+    decisions = _read("docs/reference/OPEN_DECISIONS.md")
+    assert "### D58 · Gemini Helium is the default Antigravity model on both accounts" in decisions
+    section = decisions[decisions.index("### D58 · "):]
+    for needle in ("gemini-helium-high", "agy2", "D58", "MU_HYDROGEN_MODEL", "MU_HYDROGEN2_MODEL",
+                   "gemini-helium2", "hydrogen", "hydrogen2"):
+        assert needle in section, needle
+    for rel in ("AGENTS.md", "docs/reference/AGENTS.md", ".agents/skills/hydrogen/SKILL.md",
+                ".agents/skills/hydrogen2/SKILL.md", ".claude/skills/audit/SKILL.md"):
+        assert "gemini-helium-high" in _read(rel), rel
 
 
 def test_agents_docs_carry_the_tiered_audit_rules():

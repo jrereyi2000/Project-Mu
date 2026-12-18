@@ -544,6 +544,9 @@ def test_antigravity_route_resolves_both_accounts(monkeypatch):
         ("MU_AGENT_MODEL", "gemini-4-hydrogen-high", ("MU_AGENT_MODEL=gemini-4-hydrogen-high", 1)),
         ("MU_AGENT_MODEL", "gemini-4-hydrogen2-high", ("MU_AGENT_MODEL=gemini-4-hydrogen2-high", 2)),
         ("MU_AGENT_MODEL", "gemini-4-argon2-medium", ("MU_AGENT_MODEL=gemini-4-argon2-medium", 2)),
+        ("MU_AGENT_MODEL", "gemini-helium-high", ("MU_AGENT_MODEL=gemini-helium-high", 1)),
+        ("MU_AGENT_MODEL", "gemini-helium2-high", ("MU_AGENT_MODEL=gemini-helium2-high", 2)),
+        ("MU_AGENT_MODEL", "gemini-helium2-medium", ("MU_AGENT_MODEL=gemini-helium2-medium", 2)),
     ):
         monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
         monkeypatch.delenv("MU_AGENT_MODEL", raising=False)
@@ -592,6 +595,8 @@ def test_neon_and_neon2_antigravity_routes_refuse_as_unmeasurable(tmp_path, monk
         ("MU_AGENT_CLASS", "neon2", 2, "no context reader for Antigravity account 2"),
         ("MU_AGENT_MODEL", "gemini-4-neon-high", 1, "no context reader for Antigravity"),
         ("MU_AGENT_MODEL", "gemini-4-neon2-high", 2, "no context reader for Antigravity account 2"),
+        ("MU_AGENT_MODEL", "gemini-helium-high", 1, "no context reader for Antigravity"),
+        ("MU_AGENT_MODEL", "gemini-helium2-high", 2, "no context reader for Antigravity account 2"),
     ):
         monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
         monkeypatch.delenv("MU_AGENT_MODEL", raising=False)

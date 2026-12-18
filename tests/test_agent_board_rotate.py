@@ -449,6 +449,22 @@ def test_a_release_still_closes_a_claim_across_a_model_variant_switch(tmp_path):
     assert nums(archived) == ["M-0001", "M-0002"]
 
 
+def test_a_helium_variant_switch_is_the_same_session(tmp_path):
+    """JR 2026-12-18 (D58): gemini-helium-high and gemini-helium-medium on one label are one session."""
+    assert rot.sender_family("gemini-helium-high (aster-multiseat)") == (
+        "aster-multiseat", "gemini-helium")
+    assert rot.sender_family("gemini-helium-medium (aster-multiseat)") == (
+        "aster-multiseat", "gemini-helium")
+    text = board(
+        stamped(1, "gemini-helium-high (helium-work)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "gemini-helium-medium (helium-work)", "RELEASE", hours_ago(1), "**Re:** M-0001"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003"]
+    assert nums(archived) == ["M-0001", "M-0002"]
+
+
 def test_iso_utc_timestamps_age_stale_claims_on_rotation(tmp_path):
     """L2 (audit-c1 M-2781): `message_time()` parses ISO UTC stamps (`Z` and `+00:00`) from `mu_coord`."""
     from datetime import timezone

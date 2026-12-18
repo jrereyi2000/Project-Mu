@@ -244,12 +244,13 @@ def test_usage_lists_the_muse_type(env: dict[str, str]) -> None:
 
 
 def test_hydrogen_dry_run_launches_antigravity_with_the_route_marker(env: dict[str, str]) -> None:
+    """JR 2026-12-18 (D58): the `hydrogen` route defaults to Gemini Helium (`gemini-helium-high`)."""
     result = _run(env, "--dry-run", "hydrogen-audit", "hydrogen", "/audit")
 
     assert result.returncode == 0, result.stderr
-    assert "agy --model gemini-4-hydrogen-high -i /audit" in result.stdout
+    assert "agy --model gemini-helium-high -i /audit" in result.stdout
     assert "MU_AGENT_CLASS=hydrogen" in result.stdout
-    assert "MU_AGENT_MODEL=gemini-4-hydrogen-high" in result.stdout
+    assert "MU_AGENT_MODEL=gemini-helium-high" in result.stdout
     _assert_no_window(env)
 
 
@@ -295,9 +296,9 @@ def test_hydrogen_plain_prompt_gets_the_label_prefix(env: dict[str, str]) -> Non
     ("opus", "claude-opus-5-5"),
     ("codex", "gpt-6.2-sol"),
     ("argon", "gemini-4-argon-medium"),
-    ("hydrogen", "gemini-4-hydrogen-high"),
+    ("hydrogen", "gemini-helium-high"),
     ("argon2", "gemini-4-argon-medium"),
-    ("hydrogen2", "gemini-4-hydrogen-high"),
+    ("hydrogen2", "gemini-helium-high"),
 ])
 def test_each_route_names_its_actor_for_the_switchboard(
     env: dict[str, str], agent: str, expected: str
@@ -372,12 +373,13 @@ def test_argon2_dry_run_launches_agy2_and_exports_the_class(env: dict[str, str])
 
 
 def test_hydrogen2_dry_run_launches_agy2_and_exports_the_class(env: dict[str, str]) -> None:
+    """JR 2026-12-18 (D58): `hydrogen2` on `agy2` also defaults to Gemini Helium."""
     result = _run(env, "--dry-run", "hydrogen2-audit", "hydrogen2", "/audit")
 
     assert result.returncode == 0, result.stderr
-    assert "agy2 --model gemini-4-hydrogen-high -i /audit" in result.stdout
+    assert "agy2 --model gemini-helium-high -i /audit" in result.stdout
     assert "MU_AGENT_CLASS=hydrogen2" in result.stdout
-    assert "MU_AGENT_MODEL=gemini-4-hydrogen-high" in result.stdout
+    assert "MU_AGENT_MODEL=gemini-helium-high" in result.stdout
     _assert_no_window(env)
 
 
@@ -918,4 +920,15 @@ def test_account_two_suffixed_hydrogen2_and_argon2_overrides_strip_suffix(env: d
     assert "agy2 --model gemini-4-argon-medium -i /audit" in a2.stdout
     assert " MU_AGENT_CLASS=argon2 " in a2.stdout
     assert " MU_AGENT_MODEL=gemini-4-argon-medium " in a2.stdout
+    _assert_no_window(env)
+
+
+def test_account_two_suffixed_helium2_override_strips_suffix(env: dict[str, str]) -> None:
+    """D58: an account-2 `gemini-helium2-*` override names the account; `agy2 --model` gets `gemini-helium-*`."""
+    env_override = {**env, "MU_HYDROGEN2_MODEL": "gemini-helium2-xhigh"}
+    h2 = _run(env_override, "--dry-run", "h2-helium-strip", "hydrogen2", "/audit")
+    assert h2.returncode == 0, h2.stderr
+    assert "agy2 --model gemini-helium-xhigh -i /audit" in h2.stdout
+    assert " MU_AGENT_CLASS=hydrogen2 " in h2.stdout
+    assert " MU_AGENT_MODEL=gemini-helium-xhigh " in h2.stdout
     _assert_no_window(env)
