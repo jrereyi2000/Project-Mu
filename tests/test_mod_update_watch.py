@@ -704,12 +704,13 @@ def test_cli_init_tick_and_accept_baseline_offline(tmp_path, capsys):
     new_info_path.write_text(json.dumps(new_info), encoding="utf-8")
     # tick without --apply is read-only even with --save-state/--post
     free_coord = make_coord_db(tmp_path / "free_cli_coord.db", [])
-    rc = cli.main(["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
-                   "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
-                   "--config", meta["config_path"], "--mods-dir", str(mods),
-                   "--builds-dir", str(builds), "--state", str(state2),
-                   "--coord-db", str(free_coord),
-                   "--info-json", str(new_info_path), "--save-state", "--post", "--json"])
+    with patch.object(coord, "collect_processes", return_value=[]):
+        rc = cli.main(["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+                       "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+                       "--config", meta["config_path"], "--mods-dir", str(mods),
+                       "--builds-dir", str(builds), "--state", str(state2),
+                       "--coord-db", str(free_coord),
+                       "--info-json", str(new_info_path), "--save-state", "--post", "--json"])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "UPDATE_CONFIRMED_READY" and out["dry_run"] is True
@@ -770,7 +771,7 @@ def test_tick_live_probe_gated_by_all_busy_sources_and_timeout_reason(tmp_path, 
     with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
         res = tick.run_tick(signals=sig.collect_local_signals(**meta), state=doc,
                             config_path=meta["config_path"], mods_dir=mods, builds_dir=builds,
-                            coord_snapshot=free, probe_harness=True)
+                            coord_snapshot=free, processes=[], probe_harness=True)
         assert res["status"] == "UPDATE_CONFIRMED_READY" and probe.call_count == 1
     # default never probes, and a busy hint posts nothing
     hint_meta_signals = sig.collect_local_signals(**meta)
@@ -789,7 +790,7 @@ def test_tick_live_probe_gated_by_all_busy_sources_and_timeout_reason(tmp_path, 
         assert res_default["status"] == "HINT_UNCONFIRMED" and probe.call_count == 0
     # check-pc uses the same fail-closed configured-source check
     rc = cli.main(["check-pc", "--coord-db", str(tmp_path / "absent.db"), "--json"])
-    assert rc == 0
+    assert rc == 1
     out = json.loads(capsys.readouterr().out)
     assert out["busy"] is True and out["coord_available"] is False
     assert any("fail closed" in r for r in out["reasons"])
@@ -798,7 +799,8 @@ def test_tick_live_probe_gated_by_all_busy_sources_and_timeout_reason(tmp_path, 
                side_effect=Exception("MmcHarness info timed out after 600s")):
         res_timeout = tick.run_tick(signals=sig.collect_local_signals(**meta), state=doc,
                                     config_path=meta["config_path"], mods_dir=mods,
-                                    builds_dir=builds, coord_snapshot=free, probe_harness=True)
+                                    builds_dir=builds, coord_snapshot=free, processes=[],
+                                    probe_harness=True)
         cls = res_timeout["classification"]
         assert cls["authoritative"] is False
         assert "cache processing" in " ".join(cls["reasons"])
@@ -1181,7 +1183,7 @@ def test_probe_requires_available_coord_clearance(tmp_path):
     with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
         res = tick.run_tick(signals=local_signals, state=doc, config_path=meta["config_path"],
                             mods_dir=mods, builds_dir=builds, coord_snapshot=free,
-                            probe_harness=True)
+                            processes=[], probe_harness=True)
         assert res["status"] == "UPDATE_CONFIRMED_READY" and probe.call_count == 1
 
 
@@ -1220,7 +1222,9 @@ def test_filtered_find_pattern_leaves_out_of_scope_targets_unchecked(tmp_path):
 def test_negative_zero_and_signed_build_values_are_invalid_receipts(tmp_path, capsys):
     meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
     baseline = st.load_state(state_path)["baseline"]
-    for bad in (-1, "-1", 0, "0", "+3495249", True, 3495249.0):
+    for bad in (-1, "-1", 0, "0", "+3495249", True, 3495249.0,
+                False, 10**12, 0xFFFFFFFF + 1, "4294967296",
+                "\u0663\u0664\u0669\u0665\u0662\u0664\u0669", "\u00b2", "5" * 5000):
         info = {"ok": True, "game_build": bad, "cache_build": bad, "ebx_readable": True}
         assert sig.harness_info_errors(info), bad
         cls = sig.classify(sig.merge_signals({}, info), baseline)
@@ -1229,6 +1233,8 @@ def test_negative_zero_and_signed_build_values_are_invalid_receipts(tmp_path, ca
         norm = sig.normalize_harness_info(info)
         assert norm["game_build"] is None and norm["_errors"], bad
         assert sig.baseline_from_signals(sig.merge_signals({}, info))["game_build"] is None, bad
+    assert sig.valid_build_id(0xFFFFFFFF) and sig.valid_build_id("3495249")
+    assert not sig.valid_build_id(0xFFFFFFFF + 1) and not sig.valid_build_id("4294967296")
     # cache_build -1 is also invalid even with a valid positive game_build
     assert sig.harness_info_errors({"ok": True, "game_build": 3495249, "cache_build": -1,
                                     "ebx_readable": True})
@@ -1262,6 +1268,27 @@ def test_negative_zero_and_signed_build_values_are_invalid_receipts(tmp_path, ca
     assert res["status"] == "INVALID_RECEIPT" and res["classification"]["authoritative"] is False
     assert res["report"] is None and res["notification"] is None and calls == []
     assert st.load_state(state_path)["baseline"]["game_build"] == BUILD_OLD
+    # CLI --new-build -1 and 0 are refused with exit 2 and emit no build commands
+    for bad_build in ("-1", "0"):
+        for cmd in (
+            ["plan-rebuild", "--new-build", bad_build, "--builds-dir", str(builds),
+             "--config", meta["config_path"], "--mods-dir", str(mods)],
+            ["plan-rebuild", "--new-build", bad_build, "--builds-dir", str(builds),
+             "--mods", "Mu_FranchiseOnlyB3491796.fbmod"],
+            ["audit", "--config", meta["config_path"], "--new-build", bad_build],
+        ):
+            rc = cli.main(cmd)
+            assert rc == 2, cmd
+            out_text = capsys.readouterr().out
+            assert "mod_builder build" not in out_text and "rebuild plan" not in out_text
+    # init from a local cache header with build 0 writes no state baseline
+    meta0 = make_metadata(tmp_path / "zero_cache", build=0, fp=FP_OLD)
+    zero_state = tmp_path / "zero_state.json"
+    rc = cli.main(["init", "--game-dir", meta0["game_dir"], "--ea-log-dir", meta0["ea_log_dir"],
+                   "--manager-dir", meta0["manager_dir"], "--editor-dir", meta0["editor_dir"],
+                   "--config", meta0["config_path"], "--state", str(zero_state)])
+    assert rc == 1 and not zero_state.exists()
+    capsys.readouterr()
 
 
 def test_same_prefix_legacy_ops_never_borrow_vanilla_or_emit_commands(tmp_path):
@@ -1320,3 +1347,269 @@ def test_known_builds_records_measured_3495249_without_state_baseline():
         "ContentShared/global/RtamStorages/Presentation_Common":
             "955b4f17-2cdb-6e10-b0d3-56ff65ebdf41"}
     assert not Path("data/mod_update_watch/state.json").exists()
+
+
+class _RaisingIterable:
+    def __iter__(self):
+        raise RuntimeError("reader boom")
+
+
+def test_process_list_must_be_collected_for_probe_and_check_pc(tmp_path, capsys):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    doc = st.load_state(state_path)
+    local_signals = sig.collect_local_signals(**meta)
+    free = {"available": True, "leases": []}
+    state_before = state_path.read_bytes()
+    report_path = tmp_path / "proc_report.json"
+    board_calls, ntfy_calls = [], []
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        res = tick.run_tick(
+            signals=local_signals, state=doc, config_path=meta["config_path"],
+            mods_dir=mods, builds_dir=builds, report_path=report_path,
+            state_path=state_path, probe_harness=True, post=True, persist=True,
+            dry_run=False, coord_snapshot=free, processes=None,
+            notify_runner=lambda m: board_calls.append(m) or {"sent": True},
+            ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        )
+    assert res["status"] == "DEFERRED_PC_BUSY" and res["deferred"] is True
+    assert res["pc_busy"]["processes_available"] is False
+    assert probe.call_count == 0
+    assert board_calls == [] and ntfy_calls == []
+    assert res["notification"] is None and res["report"] is None
+    assert res["state_written"] is False and res["state_write_skipped"] == "deferred"
+    assert not report_path.exists() and state_path.read_bytes() == state_before
+    assert any("process list" in r.lower() for r in res["defer_reasons"])
+    # collected-empty process list is explicit clearance -> exactly one probe
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        res_ok = tick.run_tick(signals=local_signals, state=doc, config_path=meta["config_path"],
+                               mods_dir=mods, builds_dir=builds, coord_snapshot=free,
+                               processes=[], probe_harness=True)
+    assert res_ok["status"] == "UPDATE_CONFIRMED_READY" and probe.call_count == 1
+    # without opt-in no probe is made even with an empty collected process list
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        tick.run_tick(signals=local_signals, state=doc, config_path=meta["config_path"],
+                      mods_dir=mods, builds_dir=builds, coord_snapshot=free,
+                      processes=[], probe_harness=False)
+    assert probe.call_count == 0
+    # CLI tick with a free DB: collector None/raise/busy process -> 0 probes; [] -> 1 probe
+    free_coord = make_coord_db(tmp_path / "free_proc_coord.db", [])
+    cli_args = ["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+                "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+                "--config", meta["config_path"], "--mods-dir", str(mods),
+                "--builds-dir", str(builds), "--state", str(state_path),
+                "--coord-db", str(free_coord), "--probe-harness", "--json"]
+    for mock_kwargs in ({"return_value": None},
+                        {"side_effect": RuntimeError("collector boom")},
+                        {"return_value": ["C:/Games/Madden NFL 27/Madden27.exe"]}):
+        with patch.object(tick, "_probe_harness", return_value=new_info) as probe, \
+             patch.object(coord, "collect_processes", **mock_kwargs):
+            rc = cli.main(cli_args)
+        out = json.loads(capsys.readouterr().out)
+        assert rc == 0 and probe.call_count == 0 and out["status"] == "DEFERRED_PC_BUSY"
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe, \
+         patch.object(coord, "collect_processes", return_value=[]):
+        rc = cli.main(cli_args)
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and probe.call_count == 1 and out["status"] == "UPDATE_CONFIRMED_READY"
+    # a raising process or lease iterable is a deferred result, never an exception
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        res_raise = tick.run_tick(signals=local_signals, state=doc, config_path=meta["config_path"],
+                                  mods_dir=mods, builds_dir=builds, coord_snapshot=free,
+                                  processes=_RaisingIterable(), probe_harness=True)
+    assert res_raise["status"] == "DEFERRED_PC_BUSY" and probe.call_count == 0
+    assert any("process list" in r.lower() for r in res_raise["defer_reasons"])
+    with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        res_lease_raise = tick.run_tick(
+            signals=local_signals, state=doc, config_path=meta["config_path"],
+            mods_dir=mods, builds_dir=builds,
+            coord_snapshot={"available": True, "leases": _RaisingIterable()},
+            processes=[], probe_harness=True)
+    assert res_lease_raise["status"] == "DEFERRED_PC_BUSY" and probe.call_count == 0
+    assert any("fail closed" in r for r in res_lease_raise["defer_reasons"])
+
+
+def test_find_scope_matcher_follows_harness_make_matcher_rule():
+    cases = [
+        ("common/ui", ["common/ui/menu_gone", "content/common/ui/deep_gone", "content/other/gone"],
+         ["common/ui/menu_gone", "content/common/ui/deep_gone"]),
+        ("menu", ["common/ui/menu_gone", "other/menu_thing", "other/hero"],
+         ["common/ui/menu_gone", "other/menu_thing"]),
+        ("/common/ui/*", ["common/ui/menu_gone", "content/common/ui/deep_gone", "other/x"],
+         ["common/ui/menu_gone"]),
+        ("Common\\UI\\*", ["common/ui/menu_gone", "content/common/ui/deep_gone"],
+         ["common/ui/menu_gone"]),
+        ("Common/UI/Menu", ["common/ui/menu_gone", "other/menu"],
+         ["common/ui/menu_gone"]),
+        ("x[1]/*", ["x[1]/y_gone", "x1/y_gone", "x[1]/keep"],
+         ["x[1]/keep", "x[1]/y_gone"]),
+        ("x1/*", ["x1/y_gone", "x[1]/y_gone"], ["x1/y_gone"]),
+    ]
+    for pattern, targets, in_scope in cases:
+        listing = compat.load_asset_listing({
+            "ok": True, "pattern": pattern, "count": 1, "truncated": False,
+            "matches": [{"name": "present/asset", "kind": "ebx"}],
+        })
+        mod = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=tuple(targets))
+        rec = compat.audit_mod_bytes(mod, mod_name="scope.fbmod", new_build=BUILD_NEW,
+                                     listing=listing)
+        assert rec["missing"].get("ebx", []) == sorted(in_scope), pattern
+        assert rec["verdict"] == "BROKEN", pattern
+        assert rec["listing_coverage"]["ebx"] == "incomplete", pattern
+        assert rec["target_presence"] == "PARTIAL", pattern
+    # brackets are literal in each direction
+    assert compat._scope_matches("x[1]/y_gone", "x[1]/*")
+    assert not compat._scope_matches("x1/y_gone", "x[1]/*")
+    assert compat._scope_matches("x1/y_gone", "x1/*")
+    assert not compat._scope_matches("x[1]/y_gone", "x1/*")
+    # truncated filtered find never makes a missing claim
+    trunc = compat.load_asset_listing({
+        "ok": True, "pattern": "a*", "count": 1, "truncated": True,
+        "matches": [{"name": "a", "kind": "ebx"}],
+    })
+    rec_trunc = compat.audit_mod_bytes(
+        make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("a_gone",)),
+        mod_name="trunc.fbmod", new_build=BUILD_NEW, listing=trunc)
+    assert rec_trunc["missing"] == {} and rec_trunc["verdict"] == "OK"
+    assert rec_trunc["target_presence"] == "UNCHECKED"
+    # zero-hit find without a kind stays conservative; an explicit kind flags the removed asset
+    no_kind = compat.load_asset_listing({
+        "ok": True, "pattern": "a_gone", "count": 0, "truncated": False, "matches": []})
+    mod_gone = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("a_gone",))
+    rec_nk = compat.audit_mod_bytes(mod_gone, mod_name="nk.fbmod", new_build=BUILD_NEW,
+                                    listing=no_kind)
+    assert rec_nk["missing"] == {} and rec_nk["target_presence"] == "UNCHECKED"
+    with_kind = compat.load_asset_listing({
+        "ok": True, "pattern": "a_gone", "kind": "ebx", "count": 0, "truncated": False,
+        "matches": []})
+    rec_wk = compat.audit_mod_bytes(mod_gone, mod_name="wk.fbmod", new_build=BUILD_NEW,
+                                    listing=with_kind)
+    assert rec_wk["missing"] == {"ebx": ["a_gone"]} and rec_wk["verdict"] == "BROKEN"
+
+
+def test_planner_duplicate_vanilla_leftovers_hardlink_symlink_and_no_path(tmp_path):
+    root = tmp_path / "builds_dup"
+
+    def write_recipe(ops, *, slug, folder_name):
+        folder = root / folder_name
+        work = folder / "work"
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "a_edit.ast").write_bytes(b"EDIT-A")
+        (work / "b_edit.ast").write_bytes(b"EDIT-B")
+        (work / "van_a.ast").write_bytes(b"VANILLA-A")
+        recipe = {"slug": slug, "title": "Mu Dup", "author": "JR (Project Mu)",
+                  "version": "1.0", "category": "User Interface", "description": "dup",
+                  "route": "harness", "ops": ops}
+        (folder / "recipe.json").write_text(json.dumps(recipe), encoding="utf-8")
+        return next(r for r in planner.scan_recipes(root) if r["folder"] == str(folder))
+
+    ops_a = {"op": "legacy-replace", "path": "ui/a.ast", "file": "work/a_edit.ast",
+             "vanilla_file": "work/van_a.ast"}
+    # hard link to the same vanilla counts as the same baseline
+    folder_hard = root / "hard"
+    rec_hard0 = write_recipe([ops_a, {"op": "legacy-replace", "path": "ui/b.ast",
+                                      "file": "work/b_edit.ast",
+                                      "vanilla_file": "work/van_b.ast"}],
+                             slug="dup_hard_b3491796", folder_name="hard")
+    os.link(folder_hard / "work" / "van_a.ast", folder_hard / "work" / "van_b.ast")
+    plan_hard = planner.plan_recipe_rebuild(rec_hard0, 3500000, root)
+    assert plan_hard["blocked"] and "already claimed" in plan_hard["blocked"]
+    assert plan_hard["commands"] == []
+    assert len([s for s in plan_hard["steps"] if s["kind"] == "vanilla_precheck_missing"]) == 1
+    # symlink to the same vanilla counts as the same baseline
+    folder_link = root / "symlink"
+    rec_link0 = write_recipe([ops_a, {"op": "legacy-replace", "path": "ui/b.ast",
+                                      "file": "work/b_edit.ast",
+                                      "vanilla_file": "work/van_b_link.ast"}],
+                             slug="dup_link_b3491796", folder_name="symlink")
+    os.symlink(folder_link / "work" / "van_a.ast", folder_link / "work" / "van_b_link.ast")
+    plan_link = planner.plan_recipe_rebuild(rec_link0, 3500000, root)
+    assert plan_link["blocked"] and "already claimed" in plan_link["blocked"]
+    assert plan_link["commands"] == []
+    # a different spelling of the same path resolves to the same vanilla
+    rec_spell = write_recipe([ops_a, {"op": "legacy-replace", "path": "ui/b.ast",
+                                      "file": "work/b_edit.ast",
+                                      "vanilla_file": "./work/./van_a.ast"}],
+                             slug="dup_spell_b3491796", folder_name="spell")
+    plan_spell = planner.plan_recipe_rebuild(rec_spell, 3500000, root)
+    assert plan_spell["blocked"] and "already claimed" in plan_spell["blocked"]
+    assert plan_spell["commands"] == []
+    # first op without a path still records its claim; second op cannot share it
+    rec_nopath = write_recipe([{"op": "legacy-replace", "file": "work/a_edit.ast",
+                                "vanilla_file": "work/van_a.ast"},
+                               {"op": "legacy-replace", "path": "ui/b.ast",
+                                "file": "work/b_edit.ast",
+                                "vanilla_file": "work/van_a.ast"}],
+                              slug="dup_nopath_b3491796", folder_name="nopath")
+    plan_nopath = planner.plan_recipe_rebuild(rec_nopath, 3500000, root)
+    assert plan_nopath["blocked"] and "already claimed" in plan_nopath["blocked"]
+    assert plan_nopath["commands"] == []
+    # already-target slug + shared baseline keeps both reasons and emits no commands
+    rec_target = write_recipe([ops_a, {"op": "legacy-replace", "path": "ui/b.ast",
+                                       "file": "work/b_edit.ast",
+                                       "vanilla_file": "work/van_a.ast"}],
+                              slug="targetshared_b3500000", folder_name="target_shared_src")
+    plan_target = planner.plan_recipe_rebuild(rec_target, 3500000, root)
+    assert "already carries this build suffix" in plan_target["blocked"]
+    assert "already claimed" in plan_target["blocked"]
+    assert plan_target["commands"] == []
+    # already-target alone also emits no read-only check command when blocked
+    rec_solo = write_recipe([], slug="targetsolo_b3500000", folder_name="target_solo_src")
+    plan_solo = planner.plan_recipe_rebuild(rec_solo, 3500000, root)
+    assert plan_solo["blocked"] == "recipe slug already carries this build suffix"
+    assert plan_solo["commands"] == []
+
+
+def test_deferred_confirmed_tick_texts_and_cli_state_skip(tmp_path, capsys):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    doc = st.load_state(state_path)
+    signals = _confirmed_signals(meta, new_info)
+    state_before = state_path.read_bytes()
+    report_path = tmp_path / "deferred_confirmed.json"
+    res = tick.run_tick(
+        signals=signals, state=doc, config_path=meta["config_path"],
+        mods_dir=mods, builds_dir=builds, report_path=report_path,
+        state_path=state_path, processes=[], persist=True, dry_run=False,
+    )
+    assert res["status"] == "DEFERRED_PC_BUSY" and res["deferred"] is True
+    assert "PC session holds the lease" not in res["action"]
+    steps = " ".join(res["next_steps"]).lower()
+    assert "is recorded" not in steps and "recorded;" not in steps
+    assert "not been saved to watcher state" in steps
+    assert res["state_written"] is False and res["state_write_skipped"] == "deferred"
+    assert not report_path.exists() and state_path.read_bytes() == state_before
+    # CLI text names the deferred skip, not dry_run
+    new_info_path = tmp_path / "new_info_text.json"
+    new_info_path.write_text(json.dumps(new_info), encoding="utf-8")
+    rc = cli.main(["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+                   "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+                   "--config", meta["config_path"], "--mods-dir", str(mods),
+                   "--builds-dir", str(builds), "--state", str(state_path),
+                   "--info-json", str(new_info_path), "--save-state", "--apply"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "DEFERRED_PC_BUSY" in out
+    assert "state not written: deferred" in out
+    assert "state not written: dry_run" not in out
+    assert state_path.read_bytes() == state_before
+
+
+def test_check_pc_exit_code_and_process_unavailable(tmp_path, capsys):
+    free = make_coord_db(tmp_path / "free_pc.db", [])
+    rc = cli.main(["check-pc", "--coord-db", str(free), "--process", "notepad.exe", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and out["busy"] is False and out["processes_available"] is True
+    rc = cli.main(["check-pc", "--coord-db", str(free),
+                   "--process", "C:/Games/Madden27.exe", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 1 and out["busy"] is True
+    assert any("Madden27.exe" in r for r in out["reasons"])
+    with patch.object(coord, "collect_processes", return_value=None):
+        rc = cli.main(["check-pc", "--coord-db", str(free), "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 1 and out["busy"] is True and out["processes_available"] is False
+    assert any("process list" in r.lower() for r in out["reasons"])
+    with patch.object(coord, "collect_processes", side_effect=RuntimeError("ps broke")):
+        rc = cli.main(["check-pc", "--coord-db", str(free)])
+    out_text = capsys.readouterr().out
+    assert rc == 1
+    assert "pc_busy: True" in out_text and "(free)" not in out_text
+    assert "processes available: False" in out_text

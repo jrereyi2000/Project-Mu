@@ -201,16 +201,28 @@ def collect_local_signals(
     return signals
 
 
-def _valid_int_field(value):
-    """Build identifiers are positive base-10 integers (no bool/float/sign/zero/negative)."""
+MAX_BUILD_ID = 0xFFFFFFFF
+
+
+def valid_build_id(value):
+    """Build ids are base-10 integers in 1..0xFFFFFFFF (ASCII digits, no bool/float/sign)."""
     if isinstance(value, bool) or value is None:
         return False
     if isinstance(value, int):
-        return value > 0
+        return 0 < value <= MAX_BUILD_ID
     if isinstance(value, str):
         text = value.strip()
-        return bool(text) and text.isdigit() and int(text) > 0
+        if not text or not text.isascii() or not text.isdigit() or len(text) > 10:
+            return False
+        try:
+            number = int(text)
+        except ValueError:
+            return False
+        return 0 < number <= MAX_BUILD_ID
     return False
+
+
+_valid_int_field = valid_build_id
 
 
 def harness_info_errors(info):
@@ -289,13 +301,15 @@ def baseline_from_signals(signals, *, source=None, now=None):
             harness = raw_harness
     mmc = signals.get("mmc") or {}
     cache = mmc.get("manager_cache") or mmc.get("editor_cache") or {}
+    cache_build_raw = cache.get("build")
+    cache_valid = valid_build_id(cache_build_raw)
     game_build = harness.get("game_build")
-    if game_build is None:
-        game_build = cache.get("build")
+    if game_build is None and cache_valid:
+        game_build = cache_build_raw
     cache_build = harness.get("cache_build")
-    if cache_build is None:
-        cache_build = cache.get("build")
-    fingerprint = harness.get("fingerprint") or cache.get("fingerprint")
+    if cache_build is None and cache_valid:
+        cache_build = cache_build_raw
+    fingerprint = harness.get("fingerprint") or (cache.get("fingerprint") if cache_valid else None)
     src = source or ("harness_info" if harness.get("game_build") is not None else "local_metadata")
     return {
         "game_build": game_build,

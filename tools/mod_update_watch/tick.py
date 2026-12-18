@@ -195,12 +195,16 @@ def run_tick(
         sig_doc = sig.merge_signals(sig_doc, harness_info)
 
     busy = None
+    require_processes = bool(live_probe_requested)
     if baseline:
         busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
-                                   processes=processes, self_label=self_label, now=at)
+                                   processes=processes, self_label=self_label, now=at,
+                                   require_processes=require_processes)
     # The opt-in live probe requires an explicit *available* free clearance, not merely the
-    # absence of a busy reason: a missing source or unavailable snapshot never reaches it.
+    # absence of a busy reason: a missing source, unavailable snapshot or uncollected/raising
+    # process list never reaches it.
     clearance_ok = (busy is not None and busy.get("coord_available") is True
+                    and busy.get("processes_available") is True
                     and not busy.get("busy"))
     if live_probe_requested and baseline and clearance_ok:
         sig_doc = sig.merge_signals(sig_doc, _probe_harness())
@@ -256,12 +260,13 @@ def run_tick(
     elif status == sig.STATUS_UPDATE_HINT:
         if busy is None and baseline:
             busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
-                                       processes=processes, self_label=self_label, now=at)
+                                       processes=processes, self_label=self_label, now=at,
+                                       require_processes=require_processes)
         if busy is not None:
             result["pc_busy"] = busy
         if busy is not None and busy["busy"]:
             result.update(status="DEFERRED_PC_BUSY", deferred=True,
-                          action="defer hint refresh/notice while PC is busy")
+                          action="defer hint refresh/notice while the PC is busy or its clearance is unavailable")
             result["defer_reasons"] = busy["reasons"]
             result["next_steps"] = [
                 "do not probe or post while the PC is busy; re-check on the next tick",
@@ -281,11 +286,12 @@ def run_tick(
     elif status in (sig.STATUS_CACHE_STALE, sig.STATUS_WRITER_BLOCKED):
         if busy is None:
             busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
-                                       processes=processes, self_label=self_label, now=at)
+                                       processes=processes, self_label=self_label, now=at,
+                                       require_processes=require_processes)
         result["pc_busy"] = busy
         if busy["busy"]:
             result.update(status="DEFERRED_PC_BUSY", deferred=True,
-                          action="defer cache/SDK refresh while PC is busy")
+                          action="defer cache/SDK refresh while the PC is busy or its clearance is unavailable")
             result["defer_reasons"] = busy["reasons"]
             result["next_steps"] = [
                 "do not launch or touch the PC; the watcher will re-check on the next tick",
@@ -299,15 +305,16 @@ def run_tick(
     elif status in (sig.STATUS_UPDATE_CONFIRMED, sig.STATUS_LAYOUT_CHANGED):
         if busy is None:
             busy = coord.check_pc_busy(coord_snapshot=coord_snapshot, coord_db=coord_db,
-                                       processes=processes, self_label=self_label, now=at)
+                                       processes=processes, self_label=self_label, now=at,
+                                       require_processes=require_processes)
         result["pc_busy"] = busy
         if busy["busy"]:
             result.update(status="DEFERRED_PC_BUSY", deferred=True,
-                          action="defer recovery/audit work while a PC session holds the lease or game/MMC runs")
+                          action="defer recovery/audit work while the PC is busy or its clearance is unavailable")
             result["defer_reasons"] = busy["reasons"]
             result["next_steps"] = [
                 "do not launch or touch the PC; the watcher will re-check on the next tick",
-                "the confirmed update is recorded; recovery starts when the PC is free",
+                "the confirmed update has not been saved to watcher state; recovery runs when the PC is free on a later tick",
             ]
         else:
             expected = expected_collectors

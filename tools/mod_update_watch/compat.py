@@ -17,7 +17,6 @@ audit still flags header/legacy staleness. Nothing here writes a mod, pack or co
 """
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -277,10 +276,23 @@ def _empty_listing_view():
             "any_covers_legacy": False, "pattern": None, "count": None}
 
 
+def _normalize_scope_pattern(pattern):
+    """Mirror the harness NoiseMatcherNorm: backslashes to slashes, trim, strip leading /, fold case."""
+    return str(pattern or "").replace("\\", "/").strip().lstrip("/").lower()
+
+
 def _scope_matches(name, pattern):
-    """Whether a target name falls inside a find glob pattern (case-folded)."""
-    return fnmatch.fnmatchcase(str(name).lower(),
-                               str(pattern or "").lower().replace("\\", "/"))
+    """Whether a target name falls inside a find pattern (harness ``MakeMatcher`` rule).
+
+    No ``*`` or ``?`` means a substring match; otherwise ``*`` matches any run and ``?`` one
+    character. Brackets are literal (``fnmatch`` would read them as a character class).
+    """
+    p = _normalize_scope_pattern(pattern)
+    n = str(name).lower()
+    if "*" not in p and "?" not in p:
+        return p in n
+    regex = re.escape(p).replace(r"\*", ".*").replace(r"\?", ".")
+    return re.fullmatch(regex, n) is not None
 
 
 def _parse_find_doc(doc):
@@ -290,13 +302,13 @@ def _parse_find_doc(doc):
         return None
     pattern = doc.get("pattern")
     if isinstance(pattern, str):
-        text_pattern = pattern.strip()
+        text_pattern = _normalize_scope_pattern(pattern)
         universal = text_pattern in ("", "*", "**")
     elif pattern is None:
         text_pattern = None
         universal = True
     else:
-        text_pattern = str(pattern)
+        text_pattern = _normalize_scope_pattern(str(pattern))
         universal = False
     view["pattern"] = pattern
     view["count"] = doc.get("count")

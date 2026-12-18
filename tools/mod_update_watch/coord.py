@@ -8,7 +8,9 @@ coordination store in read-only URI mode; never claims, renews or writes anythin
 from __future__ import annotations
 
 import datetime as dt
+import os
 import sqlite3
+import subprocess
 from pathlib import Path
 
 from tools.mod_update_watch import utc_now
@@ -132,6 +134,23 @@ def process_busy_reasons(processes):
     return reasons
 
 
+def collect_processes():
+    """Best-effort local process command lines for the PC-busy check.
+
+    Returns a list of process strings, or ``None`` when the list could not be collected
+    (the caller must treat ``None`` as unavailable, never as "nothing is running").
+    """
+    try:
+        cmd = (["tasklist", "/FO", "CSV", "/NH"] if os.name == "nt"
+               else ["ps", "-eo", "args="])
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
+    except Exception:  # noqa: BLE001 - an unreadable process list means unavailable
+        return None
+    if proc.returncode != 0:
+        return None
+    return [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+
+
 def check_pc_busy(
     *,
     coord_snapshot=None,
@@ -140,20 +159,53 @@ def check_pc_busy(
     self_label="mod-update-watcher",
     now=None,
     extra_reasons=None,
+    require_processes=False,
 ):
-    """Return ``{busy, reasons, leases_checked, ...}``; any busy reason defers PC work."""
+    """Return ``{busy, reasons, leases_checked, processes_available, ...}``.
+
+    Any busy reason defers PC work. ``processes=None`` means the process list was never
+    collected (``processes_available: false``); when ``require_processes`` is true it is
+    fail-closed busy, otherwise only the probe/check-pc callers demand it.
+    """
     snap = coord_snapshot
     if snap is None and coord_db is not None:
         snap = read_coord_leases(coord_db, now=now)
     if snap is None:
         snap = {"available": False, "leases": [], "error": "no coord source supplied"}
+    if not isinstance(snap, dict):
+        snap = {"available": False, "leases": [],
+                "error": f"invalid coordination snapshot: {type(snap).__name__}"}
     reasons = list(extra_reasons or [])
     # An unavailable snapshot (missing source, unreadable DB, or an explicitly unavailable
     # snapshot) is never free clearance: fail closed for every PC-touching path.
     if not snap.get("available"):
         reasons.append(f"coordination leases unavailable (fail closed): {snap.get('error')}")
-    reasons += lease_busy_reasons(snap, self_label=self_label, now=now)
-    reasons += process_busy_reasons(processes)
+    leases_raw = snap.get("leases")
+    try:
+        lease_reasons = lease_busy_reasons(snap, self_label=self_label, now=now)
+        leases = list(leases_raw or [])
+    except Exception as exc:  # noqa: BLE001 - a reader/iterator that raises is fail-closed
+        lease_reasons = [f"coordination leases unreadable (fail closed): {exc}"]
+        leases = []
+        if not any("fail closed" in r for r in reasons):
+            reasons.append(f"coordination leases unavailable (fail closed): {exc}")
+    reasons += lease_reasons
+    processes_available = False
+    process_error = None
+    proc_list = []
+    if processes is None:
+        if require_processes:
+            process_error = "process list unavailable (fail closed)"
+    else:
+        try:
+            proc_list = list(processes)
+            processes_available = True
+        except Exception as exc:  # noqa: BLE001 - an iterable that raises means unavailable
+            process_error = f"process list unavailable (fail closed): {exc}"
+    if process_error:
+        reasons.append(process_error)
+    if processes_available:
+        reasons += process_busy_reasons(proc_list)
     # de-duplicate
     seen, ordered = set(), []
     for r in reasons:
@@ -163,9 +215,11 @@ def check_pc_busy(
     return {
         "busy": bool(ordered),
         "reasons": ordered,
-        "leases_checked": len(snap.get("leases") or []),
+        "leases_checked": len(leases),
         "coord_available": bool(snap.get("available")),
         "coord_error": snap.get("error"),
-        "processes_checked": len(list(processes or [])),
-        "leases": snap.get("leases") or [],
+        "processes_available": processes_available,
+        "process_error": process_error,
+        "processes_checked": len(proc_list),
+        "leases": leases,
     }

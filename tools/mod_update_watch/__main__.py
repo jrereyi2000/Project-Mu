@@ -149,6 +149,16 @@ def cmd_accept_baseline(args):
     return 0
 
 
+def _cli_processes(args):
+    """Explicit --process values, else one best-effort local collection (None means unavailable)."""
+    if args.process is not None:
+        return args.process
+    try:
+        return coord.collect_processes()
+    except Exception:  # noqa: BLE001 - a collector that raises means unavailable, never free
+        return None
+
+
 def cmd_tick(args):
     listing = compat.load_asset_listing(args.listing) if args.listing else None
     expected = None
@@ -164,7 +174,8 @@ def cmd_tick(args):
         builds_dir=args.builds_dir, state_path=args.state or DEFAULT_STATE_PATH,
         report_path=args.report_path, listing=listing, expected_collectors=expected,
         known_builds_path=args.known_builds, info_json=args.info_json,
-        probe_harness=args.probe_harness, coord_db=args.coord_db, processes=args.process,
+        probe_harness=args.probe_harness, coord_db=args.coord_db,
+        processes=_cli_processes(args),
         self_label=args.label, packs_filter=_split_list(args.packs),
         persist=bool(args.save_state), dry_run=dry_run, post=bool(args.post),
     )
@@ -192,7 +203,7 @@ def cmd_tick(args):
         if r.get("state_written"):
             lines.append(f"  state written: {r.get('state_path')}")
         if r.get("state_write_skipped"):
-            lines.append("  state not written: dry_run")
+            lines.append(f"  state not written: {r['state_write_skipped']}")
         for step in r.get("next_steps") or []:
             lines.append(f"  next: {step}")
         return "\n".join(lines)
@@ -215,6 +226,10 @@ def cmd_audit(args):
     if new_build is None:
         print("error: audit needs --new-build or --info-json with game_build", file=sys.stderr)
         return 1
+    if not sig.valid_build_id(new_build):
+        print(f"error: invalid --new-build {new_build!r}: build id must be an integer "
+              f"1..{sig.MAX_BUILD_ID}", file=sys.stderr)
+        return 2
     listing = compat.load_asset_listing(args.listing) if args.listing else None
     expected = json.loads(Path(args.expected_collectors).read_text(encoding="utf-8")) if args.expected_collectors else None
     report = compat.audit_packs(
@@ -253,6 +268,10 @@ def cmd_plan_rebuild(args):
     if new_build is None:
         print("error: plan-rebuild needs --new-build or --info-json", file=sys.stderr)
         return 1
+    if not sig.valid_build_id(new_build):
+        print(f"error: invalid --new-build {new_build!r}: build id must be an integer "
+              f"1..{sig.MAX_BUILD_ID}", file=sys.stderr)
+        return 2
     if args.audit_json:
         audit = json.loads(Path(args.audit_json).read_text(encoding="utf-8"))
         if "report" in audit and isinstance(audit.get("report"), dict):
@@ -334,11 +353,14 @@ def cmd_rollback(args):
 def cmd_check_pc(args):
     snap = coord.read_coord_leases(args.coord_db) if args.coord_db else None
     result = coord.check_pc_busy(coord_snapshot=snap, coord_db=args.coord_db,
-                                 processes=args.process, self_label=args.label)
+                                 processes=_cli_processes(args), self_label=args.label,
+                                 require_processes=True)
     _dump(result, args.json, lambda r: (
         f"pc_busy: {r['busy']} ({'; '.join(r['reasons']) if r['reasons'] else 'free'})\n"
-        f"leases checked: {r['leases_checked']} (coord_available={r['coord_available']})"))
-    return 0
+        f"leases checked: {r['leases_checked']} (coord_available={r['coord_available']})\n"
+        f"processes available: {r.get('processes_available')} "
+        f"(checked {r.get('processes_checked')})"))
+    return 1 if result["busy"] else 0
 
 
 def cmd_status(args):
@@ -402,7 +424,7 @@ def make_parser():
     q = sub.add_parser("audit", help="offline mod compatibility audit across packs")
     q.add_argument("--config", dest="config_path", required=True)
     q.add_argument("--mods-dir", default=None)
-    q.add_argument("--new-build", type=int, default=None)
+    q.add_argument("--new-build", default=None)
     q.add_argument("--info-json", default=None)
     q.add_argument("--listing", default=None)
     q.add_argument("--expected-collectors", default=None)
@@ -412,7 +434,7 @@ def make_parser():
 
     q = sub.add_parser("plan-rebuild", help="plan rebuilds for Mu-owned stale/broken mods")
     q.add_argument("--builds-dir", default=DEFAULT_BUILDS_DIR)
-    q.add_argument("--new-build", type=int, default=None)
+    q.add_argument("--new-build", default=None)
     q.add_argument("--info-json", default=None)
     q.add_argument("--audit-json", default=None)
     q.add_argument("--config", dest="config_path", default=None)

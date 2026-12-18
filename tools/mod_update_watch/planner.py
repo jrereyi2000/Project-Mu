@@ -207,22 +207,36 @@ def plan_recipe_rebuild(recipe, new_build, builds_dir=None):
                        "the edit against the new vanilla file."),
         })
         resolved_legacy = []
-        used_vanilla = {}
+        used_vanillas = []
         for op in legacy:
             legacy_path = op.get("path")
             vanilla_path, error, vanilla_sha = _resolve_vanilla_baseline(recipe, op)
             if not error and vanilla_path is not None:
                 key = str(vanilla_path.resolve())
-                prior_path = used_vanilla.get(key)
-                if prior_path is not None:
-                    # A second same-prefix op must never borrow the first op's vanilla export:
-                    # without its own distinct baseline the rebuild is blocked.
+                try:
+                    st_v = vanilla_path.stat()
+                    ident = (st_v.st_dev, st_v.st_ino)
+                except OSError:
+                    ident = None
+                prior_path = None
+                claimed = False
+                for seen_key, seen_ident, seen_legacy in used_vanillas:
+                    if seen_key == key or (ident is not None and seen_ident is not None
+                                           and seen_ident == ident):
+                        claimed = True
+                        prior_path = seen_legacy
+                        break
+                if claimed:
+                    # A second same-prefix op must never borrow the first op's vanilla export
+                    # (including a hard link or another spelling of the same file): without its
+                    # own distinct baseline the rebuild is blocked.
+                    owner = repr(prior_path) if prior_path is not None else "an earlier op"
                     error = (f"vanilla baseline {vanilla_path} is already claimed by "
-                             f"legacy-replace op {prior_path!r}; each op needs its own prior "
+                             f"legacy-replace op {owner}; each op needs its own prior "
                              "unmodified vanilla export")
                     vanilla_path, vanilla_sha = None, None
                 else:
-                    used_vanilla[key] = legacy_path
+                    used_vanillas.append((key, ident, legacy_path))
             resolved_legacy.append((op, vanilla_path, error, vanilla_sha))
         for op, vanilla_path, error, vanilla_sha in resolved_legacy:
             legacy_path = op.get("path")
@@ -251,17 +265,19 @@ def plan_recipe_rebuild(recipe, new_build, builds_dir=None):
                 "stop_on_mismatch": True,
                 "on_mismatch": "stop: vanilla file changed on the new build; re-author the edit",
             })
-    build_commands = []
-    if not already_target and (new_dir.exists() or new_fbmod.exists()):
-        blocked = "new build folder or .fbmod already exists; inspect/reuse it instead of overwriting"
-    elif baseline_errors:
-        blocked = "vanilla precheck baseline unavailable/changed: " + "; ".join(baseline_errors)
-    else:
-        blocked = None
-        build_commands.append(f"python3 -m tools.mod_builder build {new_slug} --route harness")
-        build_commands.append(f"python3 -m tools.mod_builder check {new_slug}")
+    blocked_reasons = []
     if already_target:
-        blocked = "recipe slug already carries this build suffix"
+        blocked_reasons.append("recipe slug already carries this build suffix")
+    if new_dir.exists() or new_fbmod.exists():
+        blocked_reasons.append(
+            "new build folder or .fbmod already exists; inspect/reuse it instead of overwriting")
+    if baseline_errors:
+        blocked_reasons.append(
+            "vanilla precheck baseline unavailable/changed: " + "; ".join(baseline_errors))
+    blocked = "; ".join(blocked_reasons) if blocked_reasons else None
+    build_commands = []
+    if blocked is None:
+        build_commands.append(f"python3 -m tools.mod_builder build {new_slug} --route harness")
         build_commands.append(f"python3 -m tools.mod_builder check {new_slug}")
     return {
         "old_slug": old_slug,
