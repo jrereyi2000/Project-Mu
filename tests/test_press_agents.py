@@ -1530,3 +1530,47 @@ def test_coach_validation_fallback_records_placeholder_opening(capsys):
     assert event["site"] == "press_agents" and event["kind"] == "OPENING"
     assert event["placeholder_opening"] is True and event["retries"] == 1
     assert "999" in event["reason"] or "recorded" in event["reason"] or "text" in event["reason"]
+
+
+# ------------------------------------------------- M-5913 H1: off-record answers never enter judgment/memory ---
+
+def test_withheld_answer_never_enters_judgment_prompt_or_appraisal():
+    conference = make_conference()
+    conference["turns"] = [
+        {"turn_id": 110, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION",
+         "text": "Are you retiring tomorrow?", "on_record": True},
+        {"turn_id": 111, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 110,
+         "text": "I am going to retire tomorrow for sure.", "on_record": False},
+        {"turn_id": 112, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION",
+         "text": "Injury update?", "on_record": True},
+        {"turn_id": 113, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 112,
+         "text": "He is day to day and we will see.", "on_record": True},
+        {"turn_id": 114, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION",
+         "text": "How did the line hold up?", "on_record": True},
+        {"turn_id": 115, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 114,
+         "text": "The line held up well.", "on_record": True},
+    ]
+    reply = {
+        "exchanges": [
+            {"turn_id": 111, "relationship_kind": "support", "outcome": "positive",
+             "significance": "routine", "reason": "He gave me a real answer."},
+            {"turn_id": 113, "relationship_kind": "support", "outcome": "positive",
+             "significance": "routine", "reason": "He gave a real injury answer."},
+            {"turn_id": 115, "relationship_kind": "support", "outcome": "positive",
+             "significance": "routine", "reason": "I am going to retire tomorrow for sure."},
+        ],
+        "treatment": {"treatment_kind": "recognition", "outcome": "positive", "significance": "routine",
+                      "reason": "I am going to retire tomorrow for sure."},
+        "memory": "I am going to retire tomorrow for sure. Are you retiring tomorrow?",
+    }
+    fake = FakeLLM([json.dumps(reply)])
+    result = press_agents.reporter_judgment(beat(), conference, fake)
+    prompt = fake.prompts[0]
+    assert "retire tomorrow" not in prompt.lower()
+    assert "Injury update?" in prompt and "He is day to day and we will see." in prompt
+    dumped = json.dumps(result).lower()
+    assert "retire tomorrow" not in dumped
+    assert result["source"] == "AGENT"
+    assert [e["turn_id"] for e in result["exchanges"]] == [113]
+    assert result["treatment"] is None
+    assert result["memory"] and "retire" not in result["memory"].lower()

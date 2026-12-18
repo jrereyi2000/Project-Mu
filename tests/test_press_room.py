@@ -1274,3 +1274,28 @@ def test_parallel_reporter_error_records_fallback_telemetry(capsys):
     assert event["site"] == "press_room" and event["role"] == "reporter"
     assert "reporter error: go allowance exhausted" in event["reason"]
     assert event["placeholder_opening"] is False and event["model_attempted"] is True
+
+
+# ------------------------------------------------- M-5913 H1: PRESS memory omits off-record exchanges ---
+
+def test_memory_text_skips_withheld_questions_and_answers():
+    row = {"week": 8, "status": "CLOSED", "subject_name": "Dave Canales", "facts": {}}
+    conference = {"turns": [
+        {"id": 1, "speaker": "REPORTER", "kind": "QUESTION", "agent_id": "w1",
+         "text": "Are you retiring tomorrow?", "on_record": True},
+        {"id": 2, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 1,
+         "text": "I am going to retire tomorrow for sure.", "on_record": False},
+        {"id": 3, "speaker": "REPORTER", "kind": "QUESTION", "agent_id": "w1",
+         "text": "Injury update?", "on_record": True},
+        {"id": 4, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 3,
+         "text": "He is day to day.", "on_record": True},
+        {"id": 5, "speaker": "REPORTER", "kind": "QUESTION", "agent_id": "w1",
+         "text": "Hidden-answer question?", "on_record": False},
+        {"id": 6, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 5,
+         "text": "On-record answer to a withheld question.", "on_record": True},
+    ]}
+    text = press_room._memory_text(row, {"agent_id": "w1"}, None, conference)
+    assert "retire tomorrow" not in text.lower()
+    assert "Hidden-answer question" not in text
+    assert "On-record answer to a withheld question" not in text
+    assert "Injury update?" in text and "He is day to day." in text

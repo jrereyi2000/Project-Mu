@@ -1631,28 +1631,54 @@ def _conference_turns(conference):
     return (conference or {}).get("turns") or (conference or {}).get("transcript") or []
 
 
+def _turn_withheld(turn):
+    """An off-record turn (missing flag = on record, matching the older fixtures)."""
+    return isinstance(turn, dict) and turn.get("on_record") is False
+
+
+def _withheld_texts(conference):
+    """Normalized off-record texts that must never appear in an appraisal or memory."""
+    out = []
+    for turn in _conference_turns(conference):
+        if not _turn_withheld(turn):
+            continue
+        if str(turn.get("kind") or "").upper() == "NO_COMMENT":
+            continue
+        norm = _normalise_question(_clean_text(turn.get("text")))
+        if norm and len(norm) >= 8 and norm not in out:
+            out.append(norm)
+    return out
+
+
+def _has_withheld_text(text, withheld):
+    norm = _normalise_question(_clean_text(text))
+    return bool(norm) and any(w and w in norm for w in withheld or ())
+
+
 def _own_exchanges(attendee, conference):
     turns = _conference_turns(conference)
     agent_id = (attendee or {}).get("agent_id")
     out = []
     for turn in turns:
-        if turn.get("speaker") != "SUBJECT":
+        if turn.get("speaker") != "SUBJECT" or _turn_withheld(turn):
             continue
         question = _turn_by_id(turns, turn.get("reply_to"))
-        if question is not None and question.get("agent_id") == agent_id:
+        if question is not None and question.get("agent_id") == agent_id and not _turn_withheld(question):
             out.append({"question": question, "answer": turn})
     return out
 
 
 def _own_turn(turn_id, attendee, conference):
-    """The reporter's own turn, or None. Accepts either the answer turn or its question's id."""
+    """The reporter's own on-record turn, or None. Accepts either the answer turn or its question's id."""
     turns = _conference_turns(conference)
     turn = _turn_by_id(turns, turn_id)
-    if turn is None:
+    if turn is None or _turn_withheld(turn):
         return None
     if turn.get("speaker") == "SUBJECT":
         question = _turn_by_id(turns, turn.get("reply_to"))
-        return turn if question is not None and question.get("agent_id") == attendee.get("agent_id") else None
+        if question is None or _turn_withheld(question):
+            return None
+        return turn if question.get("agent_id") == attendee.get("agent_id") else None
     return turn if turn.get("agent_id") == attendee.get("agent_id") else None
 
 
@@ -1894,6 +1920,7 @@ def validate_judgment(raw, attendee, conference):
     or runs over 60 words is replaced by the built one.
     """
     built = _built_memory(attendee, conference)
+    withheld = _withheld_texts(conference)
     neutral = {"exchanges": [], "treatment": None, "memory": built, "source": "FALLBACK"}
     if isinstance(raw, str):
         raw = _parse_json(raw)
@@ -1926,6 +1953,8 @@ def validate_judgment(raw, attendee, conference):
             return neutral
         if not _valid_reason(item.get("reason")):
             continue                                   # a bad reason drops that exchange
+        if _has_withheld_text(item.get("reason"), withheld):
+            continue                                   # off-record words never persist in a reason
         if outcome == "positive" and _is_no_comment(turn_id, conference):
             outcome = "mixed"                          # NO_COMMENT can never be positive
         seen.add(turn_id)
@@ -1941,7 +1970,7 @@ def validate_judgment(raw, attendee, conference):
         significance = treatment.get("significance")
         if kind not in TREATMENT_KINDS or outcome not in OUTCOMES or significance not in SIGNIFICANCES:
             return neutral
-        if not _valid_reason(treatment.get("reason")):
+        if not _valid_reason(treatment.get("reason")) or _has_withheld_text(treatment.get("reason"), withheld):
             treatment = None
         else:
             treatment = {"treatment_kind": kind, "outcome": outcome, "significance": significance,
@@ -1950,7 +1979,7 @@ def validate_judgment(raw, attendee, conference):
                 treatment = None
 
     memory = _clean_text(memory)
-    if not memory or _word_count(memory) > MAX_MEMORY_WORDS:
+    if not memory or _word_count(memory) > MAX_MEMORY_WORDS or _has_withheld_text(memory, withheld):
         memory = built
     else:
         sheet = (conference or {}).get("sheet") or {}

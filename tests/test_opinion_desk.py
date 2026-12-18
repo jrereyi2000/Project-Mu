@@ -752,18 +752,34 @@ class FakePressCursor:
         self.turns = turns
         self._rows = []
 
+    @staticmethod
+    def _conf(row):
+        """5-tuple (id, week, team, type, subject) = current-season CLOSED, or 7-tuple
+        (id, season, week, team, type, subject, status)."""
+        if len(row) == 5:
+            cid, w, tid, stype, subject = row
+            return (cid, None, w, tid, stype, subject, "CLOSED")
+        return tuple(row)
+
     def execute(self, sql, params=None):
         s = " ".join((sql or "").split())
         if "/* opinion_desk:press_turns */" in s:
             ids = set(params[0])
             rows = [t for t in self.turns
-                    if t[0] in ids and t[3] in ("OPENING", "QUESTION", "FOLLOW_UP", "ANSWER")]
+                    if t[0] in ids and t[3] in ("OPENING", "QUESTION", "FOLLOW_UP", "ANSWER",
+                                                "NO_COMMENT", "CLOSING")]
             rows.sort(key=lambda t: (t[0], t[6], t[1]))
             self._rows = [(t[0], t[1], t[2], t[3], t[4], t[5]) for t in rows]
         elif "/* opinion_desk:press */" in s:
             season, week = params
             latest = {}
-            for cid, w, tid, stype, subject in sorted(self.conferences, key=lambda r: (r[2], -r[1], -r[0])):
+            rows = [self._conf(r) for r in self.conferences]
+            for cid, rseason, w, tid, stype, subject, status in sorted(
+                    rows, key=lambda r: (r[3], -r[2], -r[0])):
+                if rseason is not None and rseason != season:
+                    continue
+                if status != "CLOSED":
+                    continue
                 if w < week and tid not in latest:
                     latest[tid] = (cid, w, tid, stype, subject)
             self._rows = list(latest.values())
@@ -983,3 +999,202 @@ def test_run_cards_sanitizes_verifier_reason_and_invalid_fact_id_text(base_packe
     assert rec2["validation_status"] == "empty"
     assert any(i["kind"] == "unsupported_fact_id" for i in rec2["validation"]["issues"])
     assert token not in json.dumps({"issues": rec2["issues"], "validation": rec2["validation"]}, default=str)
+
+
+# ---------------------------------------------------- M-5913 recheck regressions (H2, M1, L1, L2, L4) ---
+
+def _ap():
+    return od.account_facts_packet(od.packet_from_context(augmented_ctx()), account())
+
+
+def test_unbalanced_and_unsupported_quote_marks_rejected_and_controls_pass():
+    ap = _ap()
+    bad_coach = [
+        'Dave Canales said, "I quit today for good.',
+        'Dave Canales said, \u201cI quit today for good.',
+        'Dave Canales said, \u201cI quit today for good."',
+        "Dave Canales said, 'I don't care anymore.'",
+        'Dave Canales said, "I quit\ntoday for good."',
+        'Dave Canales said, "I quit today.\n\n"I am going home."',
+        'Dave Canales said, \u201eI quit today for good.\u201c',
+        'Dave Canales said, \u00abI quit today for good.\u00bb',
+        'Dave Canales said, `I quit today for good.`',
+        "Dave Canales said, ''I quit today for good.''",
+        'Dave Canales said, \uff02I quit today for good.\uff02',
+    ]
+    for text in bad_coach:
+        res = od.validate_card(card_json([take(text, "league", None)]), account(), ap,
+                               prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+        assert res["card"]["takes"] == [], (text, res["issues"])
+        assert res["validation_status"] == "empty", (text, res["issues"])
+        assert any(i["kind"] in ("quote_unparsed", "head_coach_quote") for i in res["issues"]), (text, res["issues"])
+    # unclosed / guillemet named-player quotes fail closed on the marks
+    for text in ['Player 1QB said, "I quit today for good.',
+                 'Player 1QB said, \u00abI quit today for good.\u00bb']:
+        res = od.validate_card(card_json([take(text, "player", 10)]), account(), ap,
+                               prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+        assert res["card"]["takes"] == [], (text, res["issues"])
+        assert any(i["kind"] == "quote_unparsed" for i in res["issues"]), (text, res["issues"])
+    # single quote with an inner contraction is parsed (and never voice-safe for an invented named quote)
+    named = od.validate_card(card_json([take("Player 1QB said, 'I don't care anymore.'", "player", 10)]),
+                             account(), ap, prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+    assert named["card"]["takes"] and named["card"]["takes"][0]["voiced_safe"] is False
+    assert named["voiced_safe"] is False
+    # controls: apostrophes in prose and closed verbatim transcript quotes (with an apostrophe) pass
+    prose = od.validate_card(card_json([take("The Team1's offense and Team2's defense both scare me.", "team", 1)]),
+                             account(), ap, prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+    assert prose["validation_status"] == "validated" and prose["card"]["takes"]
+    c = augmented_ctx()
+    c["press_excerpts"][0]["exchanges"][0]["answer"] = "We own it. We don't quit."
+    ap2 = od.account_facts_packet(od.packet_from_context(c), account())
+    for text in ['Dave Canales said, "We own it."', 'Dave Canales said, "We don\'t quit."']:
+        ok = od.validate_card(card_json([take(text, "team", 1)]), account(), ap2,
+                              prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+        assert ok["validation_status"] == "validated" and ok["card"]["takes"], (text, ok["issues"])
+        assert ok["card"]["takes"][0]["voiced_safe"] is True, text
+
+
+def test_unresolved_speaker_invented_coach_speech_rejected_and_non_speech_controls_kept():
+    ap = _ap()
+    rejected = [
+        'Dave Canales was blunt. "I quit today for good," he said.',
+        'Dave Canales was blunt. He said, "I quit."',
+        'Dave Canales walked to the podium. "I quit today for good."',
+        'Dave Canales\'s message was blunt: "I quit today for good."',
+        'Dave Canales joked, "I quit today for good."',
+        'Dave Canales declared "I quit" and walked off.',
+        'Dave said, "I quit."',
+        'Dave Canales said, "We own it." Then came "I quit today for good."',
+    ]
+    for text in rejected:
+        res = od.validate_card(card_json([take(text, "league", None)]), account(), ap,
+                               prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+        assert res["card"]["takes"] == [], (text, res["issues"])
+        assert res["validation_status"] == "empty", (text, res["issues"])
+        assert any(i["kind"] == "head_coach_quote" for i in res["issues"]), (text, res["issues"])
+    controls = [
+        ('Coach Canales and his "next man up" talk will not fix this.', False),
+        ('"Fire the coach" is all I hear about Dave Canales.', False),
+        ('Our coach said, "We own it."', True),
+    ]
+    for text, voiced in controls:
+        res = od.validate_card(card_json([take(text, "league", None)]), account(), ap,
+                               prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+        assert res["validation_status"] == "validated" and res["card"]["takes"], (text, res["issues"])
+        assert res["card"]["takes"][0]["voiced_safe"] is voiced, text
+
+
+def test_free_text_fields_checked_and_league_subject_name_forced():
+    from tests.test_opinion_desk import cfg as _cfg
+    ap = _ap()
+    secret = 'Dave Canales said, "I quit today for good."'
+    mixed = json.dumps({
+        "takes": [take(secret, "team", 1), take("I like this team a lot right now.", "league", None,
+                                                subject_name=secret, change_note=secret + " 99-0 Vontavious")],
+        "pick": None,
+        "calls": [{"call_type": "MVP", "subject_type": "player", "subject_id": 10, "detail": secret}],
+        "about": [],
+    })
+    res = od.validate_card(mixed, account(), ap, prior_takes=[], corpus=[],
+                           config=_cfg(similarity_threshold=1.0), season_call_phase="midseason")
+    assert res["validation_status"] == "validated"
+    assert len(res["card"]["takes"]) == 1
+    kept = res["card"]["takes"][0]
+    assert kept["subject_name"] == "league" and kept["change_note"] is None
+    assert res["card"]["calls"] == []
+    assert any(i.get("field") == "change_note" for i in res["issues"])
+    assert any(i.get("field") == "calls" for i in res["issues"])
+    assert secret not in json.dumps(res["card"]) and "99-0" not in json.dumps(res["card"])
+    # call-only card stores no rejected detail
+    only = od.validate_card(json.dumps({
+        "takes": [], "pick": None,
+        "calls": [{"call_type": "MVP", "subject_type": "player", "subject_id": 10, "detail": secret}],
+        "about": []}), account(), ap, prior_takes=[], corpus=[],
+        config=_cfg(similarity_threshold=1.0), season_call_phase="midseason")
+    assert only["card"]["calls"] == []
+    assert secret not in json.dumps(only["card"])
+    # clean change note / call detail are kept; oversize league subject_name becomes "league"
+    clean = od.validate_card(json.dumps({
+        "takes": [take("I like this team a lot right now.", "league", None,
+                       subject_name="x" * 161, change_note="I was wrong about the defense.")],
+        "pick": None,
+        "calls": [{"call_type": "MVP", "subject_type": "player", "subject_id": 10, "detail": "will win it"}],
+        "about": []}), account(), ap, prior_takes=[], corpus=[],
+        config=_cfg(similarity_threshold=1.0), season_call_phase="midseason")
+    assert clean["validation_status"] == "validated"
+    assert clean["card"]["takes"][0]["subject_name"] == "league"
+    assert clean["card"]["takes"][0]["change_note"] == "I was wrong about the defense."
+    assert clean["card"]["calls"][0]["detail"] == "will win it"
+    # invented number / unknown name in a change note also drops the note
+    bad = od.validate_card(card_json([take("I like this team a lot right now.", "league", None,
+                                           change_note="Wrong last week 99-0 Vontavious.")]),
+                           account(), ap, prior_takes=[], corpus=[], config=_cfg(similarity_threshold=1.0))
+    assert bad["card"]["takes"] and bad["card"]["takes"][0]["change_note"] is None
+    assert "99-0" not in json.dumps(bad["card"])
+
+
+def test_load_press_excerpts_no_comment_closing_pairing_and_closed_season_filters():
+    conferences = [
+        (201, 2035, 2, 1, "coach", "Coach A", "CLOSED"),    # withheld NO_COMMENT must consume its question
+        (202, 2035, 2, 2, "coach", "Coach B", "CLOSED"),    # on-record NO_COMMENT consumes its question too
+        (203, 2035, 2, 3, "coach", "Coach C", "CLOSED"),    # withheld answer then second answer to same Q
+        (204, 2035, 2, 4, "coach", "Coach S", "SCHEDULED"),
+        (205, 2035, 2, 5, "coach", "Coach L", "LIVE"),
+        (206, 2035, 2, 6, "coach", "Coach R", "REVIEW"),
+        (207, 2035, 2, 7, "coach", "Coach D", "DECLINED"),
+        (208, 2035, 2, 8, "coach", "Coach F", "FAILED"),
+        (209, 2034, 2, 9, "coach", "Coach Old", "CLOSED"),  # last season
+        (210, 2035, 3, 10, "coach", "Coach Now", "CLOSED"), # current week
+        (211, 2035, 2, 11, "coach", "Coach Z", "CLOSED"),   # on-record closing ends pairing
+    ]
+    turns = [
+        (201, 2011, None, "QUESTION", "Hidden no-comment question?", True, 1),
+        (201, 2012, 2011, "NO_COMMENT", "", False, 2),
+        (201, 2013, None, "ANSWER", "After withheld no comment.", True, 3),
+        (202, 2021, None, "QUESTION", "Visible question before no comment?", True, 1),
+        (202, 2022, 2021, "NO_COMMENT", "", True, 2),
+        (202, 2023, None, "ANSWER", "After visible no comment.", True, 3),
+        (203, 2031, None, "QUESTION", "Q1 crossed answer?", True, 1),
+        (203, 2032, 2031, "ANSWER", "Hidden crossed answer.", False, 2),
+        (203, 2033, 2031, "ANSWER", "Visible second answer.", True, 3),
+        (204, 2041, None, "OPENING", "HIDDEN scheduled words", True, 1),
+        (205, 2051, None, "OPENING", "HIDDEN live words", True, 1),
+        (206, 2061, None, "OPENING", "HIDDEN review words", True, 1),
+        (207, 2071, None, "OPENING", "HIDDEN declined words", True, 1),
+        (208, 2081, None, "OPENING", "HIDDEN failed words", True, 1),
+        (209, 2091, None, "OPENING", "Hidden old season words", True, 1),
+        (210, 2101, None, "OPENING", "Hidden current week words", True, 1),
+        (211, 2111, None, "QUESTION", "Closing question?", True, 1),
+        (211, 2112, None, "CLOSING", "Thanks everyone.", True, 2),
+        (211, 2113, None, "ANSWER", "After closing answer.", True, 3),
+    ]
+    out = od.load_press_excerpts(FakePressCursor(conferences, turns), 2035, 3)
+    by_team = {p["team_id"]: p for p in out}
+    assert sorted(by_team) == [1, 2, 3, 11]
+    assert by_team[1]["exchanges"] == [{"question": "", "answer": "After withheld no comment."}]
+    assert by_team[2]["exchanges"] == [{"question": "", "answer": "After visible no comment."}]
+    assert by_team[3]["exchanges"] == [{"question": "", "answer": "Visible second answer."}]
+    assert by_team[11]["exchanges"] == [{"question": "", "answer": "After closing answer."}]
+    blob = json.dumps(out)
+    for secret in ("Hidden no-comment question", "Hidden crossed answer", "HIDDEN", "Hidden old season",
+                   "Hidden current week"):
+        assert secret not in blob
+
+
+def test_explicit_quote_pass_exception_fails_closed_and_empty_card_voice_false(base_packet, monkeypatch):
+    from newsroom import groundedness
+    ap = od.account_facts_packet(base_packet, account())
+    res = od.validate_card(card_json([take('Dave Canales said, "I quit today for good."', "league", None)]),
+                           account(), ap, prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+    assert res["validation_status"] == "empty" and res["card"]["takes"] == []
+    assert res["voiced_safe"] is False          # an empty card is never voiced_safe when its take failed quotes
+
+    def boom(*a, **k):
+        raise RuntimeError("resolver down")
+    monkeypatch.setattr(groundedness, "analyze_quotes", lambda *a, **k: [])
+    monkeypatch.setattr(groundedness, "extract_quotes", lambda *a, **k: [])
+    monkeypatch.setattr(groundedness, "_resolve_speaker", boom)
+    short = od.validate_card(card_json([take('Player 1QB said, "Yes."', "player", 10)]), account(), ap,
+                             prior_takes=[], corpus=[], config=cfg(similarity_threshold=1.0))
+    assert short["card"]["takes"] == [] and short["validation_status"] == "empty"
+    assert any(i["kind"] == "quote_check_failed" for i in short["issues"])

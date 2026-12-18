@@ -1619,8 +1619,12 @@ def _memory_text(row, attendee, appraisal, conference):
     for turn in conference.get("turns") or []:
         if turn.get("speaker") != "SUBJECT" or str(turn.get("kind")).upper() not in ("ANSWER", "NO_COMMENT"):
             continue
+        if turn.get("on_record") is False:
+            continue
         question = next((t for t in conference["turns"] if t.get("id") == turn.get("reply_to")), None)
         if question is None or question.get("agent_id") != attendee.get("agent_id"):
+            continue
+        if question.get("on_record") is False:
             continue
         answer = "No comment." if str(turn.get("kind")).upper() == "NO_COMMENT" else (turn.get("text") or "")
         exchanged.append(f"You asked \"{(question.get('text') or '')[:120]}\"; he said \"{answer[:160]}\".")

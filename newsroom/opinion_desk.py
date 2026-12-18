@@ -166,7 +166,8 @@ def load_press_excerpts(cur, season: int, week: int) -> list:
         ids = [r[0] for r in confs]
         cur.execute("""/* opinion_desk:press_turns */
             SELECT conference_id, id, reply_to, kind, text, on_record
-            FROM press_turns WHERE conference_id = ANY(%s) AND kind IN ('OPENING','QUESTION','FOLLOW_UP','ANSWER')
+            FROM press_turns WHERE conference_id = ANY(%s)
+              AND kind IN ('OPENING','QUESTION','FOLLOW_UP','ANSWER','NO_COMMENT','CLOSING')
             ORDER BY conference_id, seq, id""", (ids,))
         turns = {}
         for cid, turn_id, reply_to, kind, text, on_record in cur.fetchall():
@@ -186,7 +187,7 @@ def load_press_excerpts(cur, season: int, week: int) -> list:
             if not on_record:
                 # A withheld opening/question/answer is never quoted and never leaves a question available for a
                 # later answer to re-attach to.
-                if kind == "ANSWER":
+                if kind in ("ANSWER", "NO_COMMENT"):
                     if reply_to is not None:
                         questions.pop(reply_to, None)
                     elif pending_q is not None:
@@ -202,14 +203,16 @@ def load_press_excerpts(cur, season: int, week: int) -> list:
                     questions[turn_id] = text[:300]
                 else:
                     pending_q = None
-            elif kind == "ANSWER" and text:
-                if reply_to is not None:
-                    qtext = questions.pop(reply_to, "")
-                else:
-                    qtext = pending_q[1] if pending_q is not None else ""
-                    if pending_q is not None:
-                        questions.pop(pending_q[0], None)
-                exchanges.append({"question": qtext, "answer": text[:600]})
+            elif kind in ("ANSWER", "NO_COMMENT", "CLOSING"):
+                if kind in ("ANSWER", "NO_COMMENT"):
+                    if reply_to is not None:
+                        qtext = questions.pop(reply_to, "")
+                    else:
+                        qtext = pending_q[1] if pending_q is not None else ""
+                        if pending_q is not None:
+                            questions.pop(pending_q[0], None)
+                    if kind == "ANSWER" and text:
+                        exchanges.append({"question": qtext, "answer": text[:600]})
                 pending_q = None
         if opening or exchanges:
             out.append({"fact_id": f"press:{cid}", "conference_id": cid, "team_id": tid, "week": w,
@@ -964,44 +967,186 @@ def _check_names(text: str, pkt_ctx: dict, config: dict) -> list:
     return issues
 
 
-_QUOTE_SPAN_RE = re.compile(
-    r'"([^"\n]{1,600})"'
-    r"|\u201c([^\u201d\n]{1,600})\u201d"
-    r"|\u2018([^\u2019\n]{1,600})\u2019"
-    r"|(?<![A-Za-z0-9])'([^'\n]{1,600})'(?![A-Za-z0-9])"
-)
 QUOTE_PROVENANCE = frozenset({
     "transcript", "invented_head_coach", "invented_named", "evidence_backed",
     "anonymous_texture", "unattributed",
 })
+_UNSUPPORTED_QUOTE_CHARS = frozenset(
+    "\u201e\u201f\u00ab\u00bb\u2039\u203a\u201a\u201b\u300c\u300d\u300e\u300f\uff02\uff07"
+    "\u2032\u2033\u2035\u2036\u0060\u00b4\u301d\u301e\u301f\ufe41\ufe42\uff62\uff63"
+    "\u02b9\u02ba\u02bb\u02bc\u02bd"
+)
+_QUOTE_PAIRS = {'"': '"', "\u201c": "\u201d", "'": "'", "\u2018": "\u2019"}
+
+
+def _unsupported_quote_mark(ch: str) -> bool:
+    if ch in _UNSUPPORTED_QUOTE_CHARS:
+        return True
+    if ch in "\"'“”‘’":
+        return False
+    import unicodedata
+    return unicodedata.category(ch) in ("Pi", "Pf")
+
+
+def _parse_quote_spans(text: str):
+    """Parse balanced supported quote marks (straight/curly single and double), across newlines.
+
+    Returns ``(spans, error)``; unsupported, unbalanced, mismatched or nested marks fail closed.
+    Straight/curly apostrophes inside words never open or close a span.
+    """
+    s = text or ""
+    spans, state, i, n = [], None, 0, len(s)
+    while i < n:
+        ch = s[i]
+        if _unsupported_quote_mark(ch):
+            return [], "unsupported quote mark"
+        prev = s[i - 1] if i > 0 else ""
+        nxt = s[i + 1] if i + 1 < n else ""
+        between_alnum = prev.isalnum() and nxt.isalnum()
+        if state is None:
+            if ch in ('"', "\u201c"):
+                state = (i, ch, _QUOTE_PAIRS[ch])
+            elif ch in ("'", "\u2018", "\u2019"):
+                if ch in ("'", "\u2019", "\u2018") and (between_alnum or (prev.isalnum() and not nxt.isalnum())):
+                    i += 1
+                    continue
+                if ch == "\u2019":
+                    return [], "unbalanced closing quote"
+                if not nxt or nxt.isspace():
+                    return [], "unbalanced quote"
+                state = (i, ch, _QUOTE_PAIRS[ch])
+            elif ch == "\u201d":
+                return [], "unbalanced closing quote"
+        else:
+            start, opener, closer = state
+            if ch == closer:
+                if closer in ("'", "\u2019") and between_alnum:
+                    i += 1
+                    continue
+                inner = s[start + 1:i].strip()
+                if not inner:
+                    return [], "empty quote"
+                spans.append({"start": start, "end": i + 1, "raw": s[start:i + 1], "text": inner})
+                state = None
+            elif ch in ('"', "\u201c", "\u201d"):
+                return [], "mismatched or nested quote mark"
+            elif ch in ("'", "\u2018", "\u2019"):
+                if between_alnum:
+                    i += 1
+                    continue
+                return [], "nested quote mark"
+        i += 1
+    if state is not None:
+        return [], "unclosed quote"
+    return spans, ""
 
 
 def _quote_spans(text: str) -> list:
-    """Every quoted span in ``text`` including short one-word/curly quotes (no speech-length heuristic)."""
-    out = []
-    for m in _QUOTE_SPAN_RE.finditer(text or ""):
-        inner = next((g for g in m.groups() if g is not None), "")
-        if not inner.strip():
+    """Every quoted span in ``text`` including short one-word/curly/newline quotes."""
+    return _parse_quote_spans(text)[0]
+
+
+def _resolve_head_coach_key(who, pkt_ctx: dict, groundedness):
+    """Resolve a coach speaker (including role phrases like "our coach") to a transcript key."""
+    ctx = pkt_ctx.get("quote_ctx") or {}
+    coaches = ctx.get("head_coaches") or set()
+    key = (who or {}).get("speaker_key") or ""
+    name = (who or {}).get("speaker") or ""
+    if key in coaches:
+        return key, name or ctx.get("display", {}).get(key, "")
+    if name or key:
+        nkey = groundedness._norm(name or key)
+        if nkey in coaches:
+            return nkey, ctx.get("display", {}).get(nkey, name or nkey)
+        if len(nkey.split()) == 1:
+            matches = [p for p in coaches if nkey in p.split()]
+        else:
+            matches = [p for p in coaches if p.split()[-1] == nkey.split()[-1]]
+        if len(matches) == 1:
+            return matches[0], ctx.get("display", {}).get(matches[0], name or nkey)
+    if (who or {}).get("speaker_kind") != "head_coach":
+        return key, name
+    cand = sorted(coaches)
+    if len(cand) == 1:
+        return cand[0], ctx.get("display", {}).get(cand[0], name)
+    pkt = pkt_ctx.get("packet") or {}
+    yt = pkt.get("your_team") or {}
+    tid = yt.get("team_id")
+    own = []
+    for c in pkt.get("coaches") or []:
+        if isinstance(c, dict) and tid is not None and c.get("team_id") == tid and c.get("name"):
+            own.append(groundedness._norm(c["name"]))
+    own = list(dict.fromkeys(own))
+    if len(own) == 1 and (not coaches or own[0] in coaches):
+        return own[0], ctx.get("display", {}).get(own[0], name)
+    for p in (yt.get("press") or pkt.get("press") or []):
+        if isinstance(p, dict) and p.get("subject_type") == "coach" and p.get("subject"):
+            k = groundedness._norm(p["subject"])
+            if k in coaches:
+                return k, p["subject"]
+    return key, name
+
+
+def _transcript_matches(quote_text: str, speaker_key: str, pkt_ctx: dict, groundedness) -> bool:
+    """Verbatim transcript match for one coach; an ellipsis may not drop a negation from the entry."""
+    if not speaker_key:
+        return False
+    ctx = pkt_ctx.get("quote_ctx") or {}
+    corpus = (ctx.get("transcript_by_speaker") or {}).get(speaker_key) or []
+    segments = groundedness._quote_segments(quote_text)
+    if not segments or not corpus:
+        return False
+    neg = getattr(groundedness, "_NEGATION_TOKENS", frozenset())
+    quote_tokens = set(" ".join(segments).split())
+    for entry in corpus:
+        if not entry or not groundedness._matches_corpus(quote_text, [entry]):
             continue
-        out.append({"start": m.start(), "end": m.end(), "raw": m.group(0), "text": inner.strip()})
-    return out
+        if len(segments) > 1 and (set(entry.split()) & neg) - quote_tokens:
+            continue
+        return True
+    return False
+
+
+def _previous_sentence_before(text: str, span_start: int) -> str:
+    """The last complete sentence before ``span_start`` (or the sentence-in-progress prefix's prior one)."""
+    prefix = (text or "")[:max(0, int(span_start))]
+    parts, last = [], 0
+    for m in re.finditer(r"(?<=[.!?])[\"'”’]?\s+|\n+", prefix):
+        if m.start() > last:
+            parts.append(prefix[last:m.start()])
+        last = m.end()
+    if last < len(prefix) and prefix[last:].strip():
+        return parts[-1].strip() if parts else ""
+    return parts[-1].strip() if parts else ""
 
 
 def _explicit_quote_provenance(text: str, pkt_ctx: dict, spans: list, groundedness) -> list:
-    """Attribute every quoted span with the groundedness helpers directly, bypassing its speech-length filter."""
+    """Attribute every quoted span with the groundedness helpers directly, bypassing its speech-length filter.
+    The previous sentence is the real previous sentence, so pronoun attribution works on the first quote."""
     ctx = pkt_ctx.get("quote_ctx") or {}
-    masked = groundedness._masked_quotes(text, spans)
-    sentence_spans = [groundedness._sentence_span(masked, q["start"], q["end"]) for q in spans]
+    # Quote placeholders stay non-whitespace so sentence boundaries never merge across a blanked span.
+    chars = list(text or "")
+    for q in spans:
+        for i in range(max(0, q["start"]), min(len(chars), q["end"])):
+            if chars[i] != "\n":
+                chars[i] = "x"
+    masked = "".join(chars)
     out = []
     for idx, q in enumerate(spans):
-        start, end = sentence_spans[idx]
-        prev_start, prev_end = (sentence_spans[idx - 1] if idx > 0 else (0, 0))
-        prev_sentence = text[prev_start:prev_end].strip() if idx > 0 and prev_end <= start else ""
+        prev_sentence = _previous_sentence_before(text, q["start"])
         who = groundedness._resolve_speaker(text, masked, q, prev_sentence, ctx, ledger_index=None) or {}
         kind = who.get("speaker_kind")
+        if kind == "named_person":
+            ckey, cname = _resolve_head_coach_key(who, pkt_ctx, groundedness)
+            if ckey and ckey != (who.get("speaker_key") or "") and ckey in (ctx.get("head_coaches") or set()):
+                who = {**who, "speaker_key": ckey, "speaker": cname or who.get("speaker")}
+                kind = "head_coach"
         segments = groundedness._quote_segments(q["text"])
         if kind == "head_coach":
-            ok = bool(segments) and groundedness._matches_speaker_transcript(q["text"], who, ctx)
+            ckey, cname = _resolve_head_coach_key(who, pkt_ctx, groundedness)
+            if ckey:
+                who = {**who, "speaker_key": ckey, "speaker": cname or who.get("speaker")}
+            ok = bool(segments) and _transcript_matches(q["text"], who.get("speaker_key") or "", pkt_ctx, groundedness)
             prov, voiced = ("transcript" if ok else "invented_head_coach"), bool(ok)
         elif kind == "named_person":
             ok = bool(segments) and groundedness._matches_speaker_evidence(q["text"], who, ctx)
@@ -1019,16 +1164,73 @@ def _explicit_quote_provenance(text: str, pkt_ctx: dict, spans: list, groundedne
     return out
 
 
+def _normalize_quote_item(item, pkt_ctx: dict, groundedness):
+    """Align analyzer coach provenance with resolved role keys and the no-dropped-negation transcript rule."""
+    if not isinstance(item, dict):
+        return item
+    prov = item.get("provenance")
+    kind = item.get("speaker_kind")
+    quote_text = item.get("quote") or ""
+    ctx = pkt_ctx.get("quote_ctx") or {}
+    if prov == "transcript" and (kind == "head_coach" or groundedness._norm(item.get("speaker") or "")
+                                 in (ctx.get("head_coaches") or set())):
+        who = {"speaker_kind": "head_coach", "speaker": item.get("speaker"), "speaker_key": ""}
+        ckey, _ = _resolve_head_coach_key(who, pkt_ctx, groundedness)
+        if not _transcript_matches(quote_text, ckey, pkt_ctx, groundedness):
+            return {**item, "provenance": "invented_head_coach", "voiced_safe": False}
+        return item
+    if prov == "invented_head_coach" and kind == "head_coach":
+        who = {"speaker_kind": "head_coach", "speaker": item.get("speaker"), "speaker_key": ""}
+        ckey, _ = _resolve_head_coach_key(who, pkt_ctx, groundedness)
+        if ckey and _transcript_matches(quote_text, ckey, pkt_ctx, groundedness):
+            return {**item, "provenance": "transcript", "voiced_safe": True}
+    return item
+
+
+def _quote_is_speech_like(text: str, span: dict, groundedness) -> bool:
+    inner = span.get("text") or ""
+    if groundedness._speech_like_content(inner):
+        return True
+    before = (text or "")[max(0, span.get("start", 0) - 180):span.get("start", 0)]
+    after = (text or "")[span.get("end", 0):span.get("end", 0) + 120]
+    try:
+        return bool(groundedness._ledger_direct_context(before, after, inner))
+    except Exception:
+        return False
+
+
+def _take_mentions_head_coach(text: str, pkt_ctx: dict) -> bool:
+    ctx = pkt_ctx.get("quote_ctx") or {}
+    low = " " + re.sub(r"[^a-z0-9' ]+", " ", (text or "").lower()) + " "
+    for key in ctx.get("head_coaches") or set():
+        for tok in str(key).split():
+            if len(tok) >= 3 and f" {tok} " in low:
+                return True
+    return bool(re.search(r"\b(?:head\s+coach|our\s+coach|the\s+coach|coach)\b", text or "", re.I))
+
+
 def _check_quotes(text: str, pkt_ctx: dict) -> tuple:
-    """T-13 quote provenance: (issues, voiced_safe). Head-coach quotes must be verbatim transcript (short,
-    one-word and curly quotes included); invented named quotes are texture (voiced_safe False);
+    """T-13 quote provenance: (issues, voiced_safe). Head-coach speech must be verbatim transcript (short,
+    one-word, curly and newline quotes included; balanced supported marks required); invented named quotes are
+    texture (voiced_safe False); unattributed speech-like quotes next to a head-coach mention are rejected;
     transcript/evidence-backed quotes are voiced_safe True. Attribution is checked explicitly for every quoted
-    span independent of the analyzer's speech-length heuristic; a missing analyzer result, unknown provenance or
-    analyzer exception fails closed."""
+    span independent of the analyzer's speech-length heuristic; a missing analyzer result, unknown provenance,
+    unparsed quote marks or analyzer exception fails closed."""
     from newsroom import groundedness
     issues, voiced_safe = [], True
 
-    def flag(item):
+    spans, parse_error = _parse_quote_spans(text)
+    if parse_error:
+        return [{"kind": "quote_unparsed", "detail": f"quote marks could not be parsed: {parse_error}"}], False
+
+    def _span_for(item):
+        quote = str(item.get("quote") or "")[:300]
+        for sp in spans:
+            if sp.get("text") == quote or quote and quote in sp.get("text", ""):
+                return sp
+        return None
+
+    def flag(item, span=None):
         nonlocal voiced_safe
         if not isinstance(item, dict):
             issues.append({"kind": "quote_check_failed", "detail": "quote analysis returned an invalid result"})
@@ -1039,6 +1241,12 @@ def _check_quotes(text: str, pkt_ctx: dict) -> tuple:
             issues.append({"kind": "quote_provenance_unknown", "detail": "quote provenance is not recognized"})
             voiced_safe = False
         elif prov == "invented_head_coach":
+            sp = span or _span_for(item)
+            speech_like = _quote_is_speech_like(text, sp, groundedness) if sp is not None else \
+                groundedness._speech_like_content(str(item.get("quote") or ""))
+            if not speech_like:
+                voiced_safe = False
+                return
             issues.append({"kind": "head_coach_quote",
                            "detail": f"head-coach quote not in press transcript: "
                                      f"{str(item.get('quote', ''))[:120]}"})
@@ -1053,29 +1261,60 @@ def _check_quotes(text: str, pkt_ctx: dict) -> tuple:
         id_issues = groundedness.analyze_identity(text, pkt_ctx["quote_ctx"]) or []
         rec_issues = groundedness.analyze_records(text, pkt_ctx["quote_ctx"]) or []
         extracted = groundedness.extract_quotes(text) or []
-        spans = _quote_spans(text)
     except Exception:
         return [{"kind": "quote_check_failed",
                  "detail": "T-13 quote/identity/record analysis failed (fail closed)"}], False
+
+    explicit = []
+    if spans:
+        try:
+            explicit = _explicit_quote_provenance(text, pkt_ctx, spans, groundedness)
+        except Exception:
+            return [{"kind": "quote_check_failed",
+                     "detail": "explicit quote attribution failed (fail closed)"}], False
 
     covered = set()
     aligned = (len(quotes) == len(extracted) and all(
         isinstance(q, dict) and isinstance(e, dict) and "start" in e and "end" in e
         for q, e in zip(quotes, extracted)))
     for idx, item in enumerate(quotes):
+        item = _normalize_quote_item(item, pkt_ctx, groundedness)
         flag(item)
         if aligned:
             covered.add((extracted[idx]["start"], extracted[idx]["end"]))
     missing = [s for s in spans if (s["start"], s["end"]) not in covered]
     if missing:
-        try:
-            explicit = _explicit_quote_provenance(text, pkt_ctx, spans, groundedness)
-        except Exception:
-            return [{"kind": "quote_check_failed",
-                     "detail": "explicit quote attribution failed (fail closed)"}], False
         by_key = {(s["start"], s["end"]): item for s, item in zip(spans, explicit)}
         for span in missing:
-            flag(by_key.get((span["start"], span["end"]), {"provenance": "unknown"}))
+            item = _normalize_quote_item(by_key.get((span["start"], span["end"]), {"provenance": "unknown"}),
+                                         pkt_ctx, groundedness)
+            flag(item, span)
+    # A take that names/refers to a head coach cannot carry speech-like quotes that are neither that coach's
+    # transcript nor clearly another named speaker's (even when attribution stayed unattributed).
+    if explicit and _take_mentions_head_coach(text, pkt_ctx):
+        coaches = (pkt_ctx.get("quote_ctx") or {}).get("head_coaches") or set()
+        for span, info in zip(spans, explicit):
+            if not _quote_is_speech_like(text, span, groundedness):
+                continue
+            prov = info.get("provenance")
+            kind = info.get("speaker_kind")
+            if prov == "transcript" and info.get("voiced_safe"):
+                continue
+            if kind == "named_person":
+                skey = groundedness._norm(info.get("speaker") or "")
+                toks = skey.split()
+                is_alias = bool(skey) and (skey in coaches or any(
+                    t in p.split() for p in coaches for t in toks if len(t) >= 3))
+                if skey and not is_alias:
+                    continue          # clearly another named speaker (legal texture, voiced_safe False)
+            inner = span.get("text") or ""
+            if any(i.get("kind") == "head_coach_quote" and inner[:120] in str(i.get("detail", ""))
+                   for i in issues):
+                continue
+            issues.append({"kind": "head_coach_quote",
+                           "detail": "speech-like quote near a head coach is not a transcript quote or another "
+                                     f"speaker's: {inner[:120]}"})
+            voiced_safe = False
     for issue in list(id_issues) + list(rec_issues):
         if isinstance(issue, dict) and str(issue.get("verdict", "")).upper() == "CONTRADICTED":
             issues.append({"kind": "groundedness_" + str(issue.get("category") or "issue"),
@@ -1205,6 +1444,33 @@ def _validate_pick(pick, pkt_ctx: dict, config: dict):
     }, []
 
 
+def _nul_free(value) -> str:
+    """Strip NUL bytes so one bad model string can never break a PostgreSQL write."""
+    return str(value or "").replace("\x00", "")
+
+
+def _content_checks(text: str, pkt_ctx: dict, config: dict):
+    """Shared deterministic take-text checks: (issues, voiced_safe). Used for take text, change_note and call
+    detail so no unchecked free-text field can persist rejected content."""
+    issues = []
+    if re.search(r"https?://|www\.|\*\*|^#+\s", text, re.I | re.M):
+        issues.append({"kind": "format", "detail": "contains a link or markdown"})
+    for pat, msg in FORBIDDEN_PATTERNS:
+        if pat.search(text):
+            issues.append({"kind": "forbidden_content", "detail": msg})
+            break
+    cliches = [p for p in (config.get("cliche_phrases") or []) if p and p.lower() in text.lower()]
+    if cliches:
+        issues.append({"kind": "cliche", "detail": f"stock phrase: {cliches[0]}"})
+    issues += _check_numbers(text, pkt_ctx)
+    issues += _check_names(text, pkt_ctx, config)
+    issues += _check_positions(text, pkt_ctx)
+    issues += _check_status_and_transactions(text, pkt_ctx)
+    q_issues, voiced_safe = _check_quotes(text, pkt_ctx)
+    issues += q_issues
+    return issues, voiced_safe
+
+
 def _validate_calls(calls, pkt_ctx: dict, account: dict, season_call_phase, config: dict):
     from newsroom.agent_memory import CALL_TYPES
     if calls is None or calls == []:
@@ -1250,9 +1516,16 @@ def _validate_calls(calls, pkt_ctx: dict, account: dict, season_call_phase, conf
         key = (ctype, resolved["type"], resolved["id"])
         if key in seen:
             continue
+        detail = _nul_free(c.get("detail") or "").strip()
+        if detail:
+            detail_issues, _voiced = _content_checks(detail, pkt_ctx, config)
+            if detail_issues:
+                for i in detail_issues:
+                    issues.append({**i, "field": "calls"})
+                continue
         seen.add(key)
         out.append({"call_type": ctype, "subject_type": resolved["type"], "subject_id": resolved["id"],
-                    "subject_name": resolved["name"], "detail": str(c.get("detail") or "")[:200]})
+                    "subject_name": resolved["name"], "detail": detail[:200]})
     return out[:cap], issues
 
 
@@ -1316,34 +1589,22 @@ def _validate_take(item, pkt_ctx: dict, config: dict, account: dict, prior_takes
     issues = []
     if not isinstance(item, dict):
         return None, [{"kind": "invalid_take", "detail": "take must be an object"}], True
-    text = str(item.get("text") or "").strip()
+    text = _nul_free(item.get("text") or "").strip()
     voiced_safe = True
+    field_issues = []
     if not text:
         return None, [{"kind": "empty_take", "detail": "take text is empty"}], True
     if len(text) > MAX_TAKE_CHARS:
         issues.append({"kind": "too_long", "detail": f"take is {len(text)} characters (max {MAX_TAKE_CHARS})"})
-    if re.search(r"https?://|www\.|\*\*|^#+\s", text, re.I | re.M):
-        issues.append({"kind": "format", "detail": "take contains a link or markdown"})
-    for pat, msg in FORBIDDEN_PATTERNS:
-        if pat.search(text):
-            issues.append({"kind": "forbidden_content", "detail": msg})
-            break
-    cliches = [p for p in (config.get("cliche_phrases") or []) if p and p.lower() in text.lower()]
-    if cliches:
-        issues.append({"kind": "cliche", "detail": f"stock phrase: {cliches[0]}"})
-    issues += _check_numbers(text, pkt_ctx)
-    issues += _check_names(text, pkt_ctx, config)
-    issues += _check_positions(text, pkt_ctx)
-    issues += _check_status_and_transactions(text, pkt_ctx)
-    q_issues, voiced_safe = _check_quotes(text, pkt_ctx)
-    issues += q_issues
+    content_issues, voiced_safe = _content_checks(text, pkt_ctx, config)
+    issues += content_issues
 
     stype = str(item.get("subject_type") or "").strip().lower()
     if stype not in SUBJECT_TYPES:
         issues.append({"kind": "missing_subject", "detail": f"subject_type must be one of {SUBJECT_TYPES}"})
         return None, issues, voiced_safe
     sid = _int_or_none(item.get("subject_id"))
-    sname = str(item.get("subject_name") or item.get("subject") or "").strip()
+    sname = _nul_free(item.get("subject_name") or item.get("subject") or "").strip()
     team_id = None
     if stype != "league":
         resolved = _resolve_entity(pkt_ctx["entities"], stype, sid, sname)
@@ -1355,7 +1616,7 @@ def _validate_take(item, pkt_ctx: dict, config: dict, account: dict, prior_takes
         if stype == "team":
             team_id = sid
     else:
-        sid, sname = None, (sname or "league")
+        sid, sname = None, "league"
 
     lean = item.get("lean", 0)
     if isinstance(lean, bool) or lean is None:
@@ -1391,7 +1652,13 @@ def _validate_take(item, pkt_ctx: dict, config: dict, account: dict, prior_takes
             issues.append({"kind": "unsupported_fact_id", "detail": f"source fact id not in facts packet: {fid}"})
         elif fid not in clean_facts:
             clean_facts.append(fid)
-    change_note = str(item.get("change_note") or "").strip()[:300] or None
+    change_note = _nul_free(item.get("change_note") or "").strip()[:300] or None
+    if change_note:
+        note_issues, _note_voiced = _content_checks(change_note, pkt_ctx, config)
+        if note_issues:
+            for i in note_issues:
+                field_issues.append({**i, "field": "change_note"})
+            change_note = None
     supersedes = _int_or_none(item.get("supersedes", item.get("supersedes_id")))
     if supersedes is not None and all(p.get("id") != supersedes for p in prior_takes or ()):
         issues.append({"kind": "invalid_supersedes", "detail": f"supersedes id not a prior take of yours: {supersedes}"})
@@ -1421,13 +1688,13 @@ def _validate_take(item, pkt_ctx: dict, config: dict, account: dict, prior_takes
         if too_similar(text, near_corpus, threshold=float(config.get("similarity_threshold", 0.55))):
             issues.append({"kind": "too_similar", "detail": "too similar to another take this week or your recent takes"})
     if issues:
-        return None, issues, voiced_safe
+        return None, issues + field_issues, voiced_safe
     return {
         "text": text, "subject_type": stype, "subject_id": sid, "subject_name": sname, "lean": lean,
         "confidence": conf, "source_fact_ids": clean_facts, "voiced_safe": voiced_safe,
         "supersedes_id": supersedes, "change_note": change_note, "team_id": team_id,
         "player_id": sid if stype == "player" else None,
-    }, [], voiced_safe
+    }, field_issues, voiced_safe
 
 
 def validate_card(raw, account: dict, packet: dict, prior_takes: list = None, corpus: list = None,
@@ -1458,8 +1725,11 @@ def validate_card(raw, account: dict, packet: dict, prior_takes: list = None, co
         issues.append({"kind": "too_many_takes", "detail": f"wrote {len(raw_takes)} takes; max {max_takes}"})
     takes = []
     warnings = []
+    any_unsafe = False
     for idx, item in enumerate(raw_takes[:max_takes]):
         take, t_issues, _voiced = _validate_take(item, ctx, cfg, account, prior_takes or [], list(corpus or []))
+        if not _voiced:
+            any_unsafe = True
         for i in t_issues:
             issues.append({**i, "take_index": idx})
         if take is not None and verifier is not None:
@@ -1493,9 +1763,10 @@ def validate_card(raw, account: dict, packet: dict, prior_takes: list = None, co
         "takes": takes, "pick": pick, "calls": calls, "about": about,
     }
     status = "validated" if (takes or pick or calls or about) else "empty"
+    voiced_safe = (all(t.get("voiced_safe", True) for t in takes) and not any_unsafe) \
+        if (takes or any_unsafe) else True
     return {"parsed": True, "card": card, "issues": issues, "validation_status": status,
-            "voiced_safe": all(t.get("voiced_safe", True) for t in takes) if takes else True,
-            "warnings": warnings}
+            "voiced_safe": voiced_safe, "warnings": warnings}
 
 
 # -------------------------------------------------------------------------------------------- LLM helpers ---
@@ -1614,7 +1885,7 @@ def _persist_issues(issues) -> list:
         if isinstance(idx, int) and not isinstance(idx, bool):
             clean["take_index"] = idx
         field = issue.get("field")
-        if field in ("pick", "calls"):
+        if field in ("pick", "calls", "change_note"):
             clean["field"] = field
         if clean.get("kind") or "take_index" in clean or "field" in clean:
             out.append(clean)
@@ -1823,8 +2094,16 @@ def store_card(cur, record: dict, config: dict = None) -> dict:
         return {"card_id": None, "takes": 0, "picks": 0, "calls": 0, "about": 0}
     card_id = row[0] if isinstance(row, (tuple, list)) else row
     counts = {"card_id": card_id, "takes": 0, "picks": 0, "calls": 0, "about": 0}
-    takes = [t for t in (card.get("takes") or []) if isinstance(t, dict) and isinstance(t.get("text"), str)
-             and t.get("text").strip() and len(t["text"]) <= MAX_TAKE_CHARS] if validated else []
+    takes = []
+    if validated:
+        for t in card.get("takes") or []:
+            if not isinstance(t, dict) or not isinstance(t.get("text"), str):
+                continue
+            text = _nul_free(t["text"]).strip()
+            if not text or len(text) > MAX_TAKE_CHARS:
+                continue
+            takes.append({**t, "text": text, "subject_name": _nul_free(t.get("subject_name") or "").strip() or None,
+                          "change_note": _nul_free(t.get("change_note") or "").strip()[:300] or None})
     first_text = takes[0]["text"] if takes else ""
     for n, take in enumerate(takes, 1):
         cur.execute("""INSERT INTO agent_memory_entries (agent_id, season, week, kind, text, team_id, player_id)
@@ -1863,7 +2142,7 @@ def store_card(cur, record: dict, config: dict = None) -> dict:
                        (agent_id, person_key, season, made_week, article_id, call_type, subject_type, subject_id, detail)
                        VALUES (%s, %s, %s, %s, NULL, %s, %s, %s, %s)""",
                     (aid, person, season, week, call["call_type"], call.get("subject_type"), call["subject_id"],
-                     call.get("detail") or None))
+                     _nul_free(call.get("detail") or "")[:200] or None))
         counts["calls"] += 1
     about = []
     for item in (card.get("about") or []) if validated else []:
@@ -1984,8 +2263,18 @@ def run_opinion_desk_week(conn_info: str, season: int, week: int, model: str = N
                            season_call_phase=season_call_phase, existing_cards=existing_cards,
                            dry_run=False)
         counts = {"cards": 0, "takes": 0, "picks": 0, "calls": 0, "about": 0}
+        store_errors = []
         for rec in result["records"]:
-            c = store_card(cur, rec, cfg)
+            cur.execute("SAVEPOINT opinion_desk_card")
+            try:
+                c = store_card(cur, rec, cfg)
+            except Exception as exc:  # one bad card/string never loses the whole week
+                cur.execute("ROLLBACK TO SAVEPOINT opinion_desk_card")
+                cur.execute("RELEASE SAVEPOINT opinion_desk_card")
+                store_errors.append({"agent_id": rec.get("agent_id"),
+                                     "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
+                continue
+            cur.execute("RELEASE SAVEPOINT opinion_desk_card")
             if c.get("card_id") is not None:
                 counts["cards"] += 1
                 counts["takes"] += c.get("takes", 0)
@@ -1993,15 +2282,16 @@ def run_opinion_desk_week(conn_info: str, season: int, week: int, model: str = N
                 counts["calls"] += c.get("calls", 0)
                 counts["about"] += c.get("about", 0)
         conn.commit()
+    all_errors = list(result["errors"]) + store_errors
     out = {"status": "published", "season": season, "week": week, "model": model,
            "accounts": len(acct_rows), "planned": len(jobs), "skipped_existing": len(existing_cards),
            "facts_packet_hash": packet_hash(base_packet), "season_call_phase": season_call_phase,
            "public_posts": 0, "seconds": round(time.monotonic() - started, 2),
-           **counts, "errors": result["errors"], "stats": result["stats"]}
+           **counts, "errors": all_errors, "stats": result["stats"]}
     if log:
         log(f"[Opinion Desk] Season {season} Week {week}: {counts['cards']} cards, {counts['takes']} takes, "
             f"{counts['picks']} picks, {counts['calls']} calls, {counts['about']} about "
-            f"({len(result['errors'])} error(s)); private ledger only, 0 public posts.")
+            f"({len(all_errors)} error(s)); private ledger only, 0 public posts.")
     return out
 
 

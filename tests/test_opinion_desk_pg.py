@@ -185,3 +185,267 @@ def test_rejected_validation_persists_codes_only_and_replay_is_noop_on_scratch_p
             assert cur.fetchone()[0] == 1
     finally:
         cleanup()
+
+
+# ---------------------------------------------------- M-5913 recheck PG regressions (H1, H2, H3, L3) ---
+
+def _cleanup_agents(cur, agent_ids, extra_press_conf=None):
+    cur.execute("DELETE FROM opinion_desk_takes WHERE agent_id = ANY(%s)", (list(agent_ids),))
+    cur.execute("DELETE FROM opinion_desk_cards WHERE agent_id = ANY(%s)", (list(agent_ids),))
+    cur.execute("DELETE FROM agent_memory_entries WHERE agent_id = ANY(%s)", (list(agent_ids),))
+    cur.execute("DELETE FROM agent_predictions WHERE agent_id = ANY(%s)", (list(agent_ids),))
+    cur.execute("DELETE FROM agent_season_calls WHERE agent_id = ANY(%s)", (list(agent_ids),))
+    cur.execute("DELETE FROM persona_relationships WHERE persona_type = 'writer' AND persona_id = ANY(%s)",
+                (list(agent_ids),))
+
+
+def test_h1_close_effects_keeps_off_record_answer_out_of_memory_judgment_and_opinion_prompt():
+    import psycopg
+    from newsroom import agent_memory, opinion_desk as od2, press_room as pr, relationships
+    from tests.test_opinion_desk import account, augmented_ctx, card_json, cfg, take
+    assert "mu_scratch_" in DSN
+    _ensure_schema()
+    agent_id = "pg_h1_agent"
+    secret_answer = "I am going to retire tomorrow for sure."
+    secret_question = "Are you retiring tomorrow?"
+    with psycopg.connect(DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM teams WHERE name = 'PgHOne'")
+        row = cur.fetchone()
+        if row:
+            tid = row[0]
+        else:
+            cur.execute("INSERT INTO teams(name, city, abbreviation) VALUES ('PgHOne', 'PgCity', 'PHO') RETURNING id")
+            tid = cur.fetchone()[0]
+        cur.execute("SELECT id FROM teams WHERE name = 'PgHTwo'")
+        row = cur.fetchone()
+        if row:
+            oid = row[0]
+        else:
+            cur.execute("INSERT INTO teams(name, city, abbreviation) VALUES ('PgHTwo', 'PgCity', 'PHT') RETURNING id")
+            oid = cur.fetchone()[0]
+        cur.execute("DELETE FROM agent_memories WHERE agent_id = %s", (agent_id,))
+        cur.execute("INSERT INTO agent_memories(agent_id, archetype, handle, display_name) "
+                    "VALUES (%s, 'LOCAL_BEAT_REPORTER', '@pgh1', 'PG H One')", (agent_id,))
+        cur.execute("INSERT INTO games(season, week, home_team_id, away_team_id, home_score, away_score, status) "
+                    "VALUES (2087, 8, %s, %s, 20, 17, 'COMPLETED') RETURNING id", (tid, oid))
+        gid = cur.fetchone()[0]
+        cur.execute("INSERT INTO press_conferences(season, week, game_id, team_id, subject_name, controller, "
+                    "status, facts) VALUES (2087, 8, %s, %s, 'Dave Canales', 'USER', 'REVIEW', '{}') RETURNING id",
+                    (gid, tid))
+        pid = cur.fetchone()[0]
+        cur.execute("INSERT INTO press_attendees(conference_id, agent_id, person_key, role) "
+                    "VALUES (%s, %s, %s, 'BEAT')", (pid, agent_id, agent_id))
+        cur.execute("INSERT INTO press_turns(conference_id, seq, speaker, agent_id, kind, text, source) "
+                    "VALUES (%s, 1, 'REPORTER', %s, 'QUESTION', %s, 'AGENT') RETURNING id",
+                    (pid, agent_id, secret_question))
+        q1 = cur.fetchone()[0]
+        cur.execute("INSERT INTO press_turns(conference_id, seq, speaker, kind, text, source, reply_to) "
+                    "VALUES (%s, 2, 'SUBJECT', 'ANSWER', %s, 'USER', %s) RETURNING id", (pid, secret_answer, q1))
+        a1 = cur.fetchone()[0]
+        cur.execute("INSERT INTO press_turns(conference_id, seq, speaker, agent_id, kind, text, source) "
+                    "VALUES (%s, 3, 'REPORTER', %s, 'QUESTION', 'Injury update?', 'AGENT') RETURNING id",
+                    (pid, agent_id))
+        q2 = cur.fetchone()[0]
+        cur.execute("INSERT INTO press_turns(conference_id, seq, speaker, kind, text, source, reply_to) "
+                    "VALUES (%s, 4, 'SUBJECT', 'ANSWER', 'He is day to day and we will see.', 'AGENT', %s) "
+                    "RETURNING id", (pid, q2))
+        a2 = cur.fetchone()[0]
+        cur.execute("UPDATE press_conferences SET status = 'CLOSED' WHERE id = %s", (pid,))
+        cur.execute("DELETE FROM press_turns WHERE id IN (%s, %s)", (q1, a1))
+        cur.execute("INSERT INTO press_turns(id, conference_id, seq, speaker, agent_id, kind, text, source, on_record, reply_to) "
+                    "VALUES (%s, %s, 1, 'REPORTER', %s, 'QUESTION', %s, 'AGENT', TRUE, NULL)", (q1, pid, agent_id, secret_question))
+        cur.execute("INSERT INTO press_turns(id, conference_id, seq, speaker, kind, text, source, on_record, reply_to) "
+                    "VALUES (%s, %s, 2, 'SUBJECT', 'ANSWER', %s, 'USER', FALSE, %s)", (a1, pid, secret_answer, q1))
+    judged = {"exchanges": [{"turn_id": a2, "relationship_kind": "support", "outcome": "positive",
+                             "significance": "routine", "reason": "He answered the injury question."}],
+              "treatment": None,
+              "memory": f"{secret_answer} {secret_question}"}
+    prompts = []
+
+    def fake_judge(prompt):
+        prompts.append(prompt)
+        return json.dumps(judged)
+
+    try:
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            cur.execute("UPDATE press_conferences SET status = 'REVIEW' WHERE id = %s", (pid,))
+            conn.commit()
+        # edit_user(on_record=False) -> approve -> close_effects, as in the audit repro
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            pr.edit_user(cur, pid, a1, on_record=False)
+            pr.approve(cur, pid)
+            conn.commit()
+        res = pr.close_effects(DSN, pid, fake_judge)
+        assert res["status"] == "ok" and res["memories"] == 1
+        assert prompts and secret_answer not in prompts[0] and secret_question not in prompts[0]
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            cur.execute("SELECT kind, text FROM agent_memory_entries WHERE agent_id = %s", (agent_id,))
+            rows = cur.fetchall()
+            assert rows and all(secret_answer not in (r[1] or "") and secret_question not in (r[1] or "")
+                                for r in rows)
+            assert any("Injury update?" in r[1] and "He is day to day and we will see." in r[1] for r in rows)
+            cur.execute("SELECT judgment::text FROM press_attendees WHERE conference_id = %s AND agent_id = %s",
+                        (pid, agent_id))
+            judgment_text = cur.fetchone()[0] or ""
+            assert secret_answer not in judgment_text and secret_question not in judgment_text
+            assert "He answered the injury question." in judgment_text
+            block = agent_memory.build_memory_block(cur, agent_id, 2087, 9, tid) or ""
+            assert secret_answer not in block and secret_question not in block
+            assert "He is day to day and we will see." in block
+        captured = []
+        acct = account(agent_id, team_id=tid)
+        res2 = od2.run_opinion_desk_week(
+            DSN, 2087, 9, config=cfg(enabled=True, similarity_threshold=1.0, max_attempts=1),
+            accounts=[acct], facts_packet=od2.packet_from_context(augmented_ctx(week=9)),
+            llm_fn=lambda p, l: (captured.append(p), card_json([take("I like this team a lot right now.",
+                                                                    "league", None)]))[1],
+            existing_cards=set(), prior_takes={}, corpus=[], log=None)
+        assert res2["status"] == "published" and captured
+        assert secret_answer not in captured[0] and secret_question not in captured[0]
+        assert "He is day to day and we will see." in captured[0]
+    finally:
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            _cleanup_agents(cur, [agent_id])
+            cur.execute("DELETE FROM press_attendees WHERE conference_id = %s", (pid,))
+            cur.execute("DELETE FROM press_turns WHERE conference_id = %s", (pid,))
+            cur.execute("DELETE FROM press_conferences WHERE id = %s", (pid,))
+            cur.execute("DELETE FROM games WHERE id = %s", (gid,))
+            cur.execute("DELETE FROM agent_memories WHERE agent_id = %s", (agent_id,))
+            conn.commit()
+
+
+def test_quote_matrix_stores_zero_rows_and_controls_keep_on_scratch_pg():
+    import psycopg
+    from tests.test_opinion_desk import account, augmented_ctx, card_json, cfg, take
+    assert "mu_scratch_" in DSN
+    _ensure_schema()
+    pkt = od.packet_from_context(augmented_ctx())
+    bad = [
+        'Dave Canales said, "I quit today for good.',
+        'Dave Canales said, \u201cI quit today for good.',
+        'Dave Canales said, \u201cI quit today for good."',
+        "Dave Canales said, 'I don't care anymore.'",
+        'Dave Canales said, "I quit\ntoday for good."',
+        'Dave Canales said, \u201eI quit today for good.\u201c',
+        'Dave Canales said, \u00abI quit today for good.\u00bb',
+        'Dave Canales said, `I quit today for good.`',
+        'Dave Canales said, \uff02I quit today for good.\uff02',
+        'Dave Canales was blunt. "I quit today for good," he said.',
+        'Dave Canales walked to the podium. "I quit today for good."',
+        'Dave Canales joked, "I quit today for good."',
+        'Dave said, "I quit."',
+        'Dave Canales said, "We own it." Then came "I quit today for good."',
+    ]
+    controls = [
+        'The Team1\'s offense and Team2\'s defense both scare me.',
+        'Dave Canales said, "We own it. We have to play better."',
+        'Our coach said, "We own it."',
+    ]
+    bad_ids = [f"pg_quote_bad_{i}" for i in range(len(bad))]
+    good_ids = [f"pg_quote_ok_{i}" for i in range(len(controls))]
+    accounts = [account(aid, team_id=None) for aid in bad_ids + good_ids]
+    replies = {}
+    for aid, text in zip(bad_ids, bad):
+        replies[aid] = card_json([take(text, "league", None)])
+    for aid, text in zip(good_ids, controls):
+        replies[aid] = card_json([take(text, "league", None)])
+    all_ids = bad_ids + good_ids
+    with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+        _cleanup_agents(cur, all_ids)
+        conn.commit()
+    try:
+        res = od.run_opinion_desk_week(
+            DSN, 2088, 9, llm_fn=lambda p, l: replies[l.split()[-1]],
+            config=cfg(enabled=True, similarity_threshold=1.0, max_attempts=1),
+            accounts=accounts, facts_packet=pkt, existing_cards=set(), prior_takes={}, corpus=[], log=None)
+        assert res["status"] == "published" and res["cards"] == len(all_ids)
+        assert res["takes"] == len(controls)
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM opinion_desk_takes WHERE agent_id = ANY(%s)", (bad_ids,))
+            assert cur.fetchone()[0] == 0
+            cur.execute("SELECT count(*) FROM agent_memory_entries WHERE agent_id = ANY(%s)", (bad_ids,))
+            assert cur.fetchone()[0] == 0
+            cur.execute("SELECT count(*) FROM opinion_desk_takes WHERE agent_id = ANY(%s)", (good_ids,))
+            assert cur.fetchone()[0] == len(controls)
+            cur.execute("SELECT count(*) FROM agent_memory_entries WHERE agent_id = ANY(%s)", (good_ids,))
+            assert cur.fetchone()[0] == len(controls)
+    finally:
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            _cleanup_agents(cur, all_ids)
+            conn.commit()
+
+
+def test_h3_free_text_fields_and_nul_do_not_persist_or_lose_week_on_scratch_pg():
+    import psycopg
+    from newsroom import agent_memory
+    from tests.test_opinion_desk import account, augmented_ctx, card_json, cfg, take
+    assert "mu_scratch_" in DSN
+    _ensure_schema()
+    pkt = od.packet_from_context(augmented_ctx())
+    secret = 'Dave Canales said, "I quit today for good."'
+    mixed_reply = json.dumps({
+        "takes": [take(secret, "team", 1),
+                  take("I like this team a lot right now.", "league", None,
+                       subject_name=secret, change_note=secret + " 99-0 Vontavious")],
+        "pick": None,
+        "calls": [{"call_type": "MVP", "subject_type": "player", "subject_id": 10, "detail": secret}],
+        "about": []})
+    onlycall_reply = json.dumps({
+        "takes": [],
+        "calls": [{"call_type": "MVP", "subject_type": "player", "subject_id": 10, "detail": secret}],
+        "pick": None, "about": []})
+    clean_reply = json.dumps({
+        "takes": [take("Give me the running game every single day.", "league", None,
+                       subject_name="x" * 161, change_note="I was wrong about the defense.")],
+        "pick": None,
+        "calls": [{"call_type": "MVP", "subject_type": "player", "subject_id": 10, "detail": "will win it"}],
+        "about": []})
+    nul_reply = card_json([take("Nobody wants\x00 to say it but this is fun.", "league", None)])
+    good_reply = card_json([take("My gut says the defense wins this thing.", "league", None)])
+    ids = ["pg_h3_mixed", "pg_h3_onlycall", "pg_h3_clean", "pg_l3_good", "pg_l3_nul"]
+    replies = dict(zip(ids, [mixed_reply, onlycall_reply, clean_reply, good_reply, nul_reply]))
+    accounts = [account(aid, team_id=None) for aid in ids]
+    with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+        _cleanup_agents(cur, ids)
+        conn.commit()
+    try:
+        res = od.run_opinion_desk_week(
+            DSN, 2089, 9, llm_fn=lambda p, l: replies[l.split()[-1]],
+            config=cfg(enabled=True, similarity_threshold=1.0, max_attempts=1),
+            accounts=accounts, facts_packet=pkt, existing_cards=set(), prior_takes={}, corpus=[], log=None)
+        assert res["status"] == "published"
+        assert res["cards"] == len(ids)
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            for table in ("opinion_desk_cards", "opinion_desk_takes", "agent_memory_entries",
+                          "agent_season_calls", "agent_predictions"):
+                cur.execute(f"SELECT agent_id, row_to_json(t)::text FROM {table} t WHERE agent_id = ANY(%s)",
+                            (ids,))
+                for aid, rowtext in cur.fetchall():
+                    assert secret not in rowtext, (table, aid, rowtext)
+                    assert "99-0" not in rowtext and "Vontavious" not in rowtext, (table, aid, rowtext)
+            cur.execute("SELECT subject_name, change_note FROM opinion_desk_takes WHERE agent_id = %s",
+                        ("pg_h3_mixed",))
+            assert cur.fetchone() == ("league", None)
+            cur.execute("SELECT count(*) FROM agent_season_calls WHERE agent_id = %s", ("pg_h3_mixed",))
+            assert cur.fetchone()[0] == 0
+            cur.execute("SELECT subject_name, change_note FROM opinion_desk_takes WHERE agent_id = %s",
+                        ("pg_h3_clean",))
+            assert cur.fetchone() == ("league", "I was wrong about the defense.")
+            cur.execute("SELECT detail FROM agent_season_calls WHERE agent_id = %s", ("pg_h3_clean",))
+            assert cur.fetchone() == ("will win it",)
+            cur.execute("SELECT count(*) FROM opinion_desk_cards WHERE agent_id = %s", ("pg_h3_onlycall",))
+            assert cur.fetchone()[0] == 1
+            # L3: NUL stripped and the good card beside it still stored
+            cur.execute("SELECT text FROM agent_memory_entries WHERE agent_id = %s", ("pg_l3_nul",))
+            nul_texts = [r[0] for r in cur.fetchall()]
+            assert nul_texts and all("\x00" not in t for t in nul_texts)
+            cur.execute("SELECT count(*) FROM agent_memory_entries WHERE agent_id = %s", ("pg_l3_good",))
+            assert cur.fetchone()[0] == 1
+            block = agent_memory.build_memory_block(cur, "pg_h3_onlycall", 2089, 10, None) or ""
+            assert secret not in block and "Vontavious" not in block
+            block2 = agent_memory.build_memory_block(cur, "pg_h3_mixed", 2089, 10, None) or ""
+            assert secret not in block2 and "Vontavious" not in block2
+    finally:
+        with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+            _cleanup_agents(cur, ids)
+            conn.commit()
