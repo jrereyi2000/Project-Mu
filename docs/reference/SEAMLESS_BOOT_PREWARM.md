@@ -209,9 +209,84 @@ The prewarm's job is to hide the whole `pack + launch + cold boot + tile load + 
 GAMEDAY/PLAY/READY` sum (roughly **1.5–2 min typical, up to ~5+ min on a pack switch**) before
 the click.
 
-## 2. PC pre-warm rehearsal
+## 2. PC pre-warm rehearsal (PC-1, 2026-12-18)
 
-_(filled in from the timed PC run below)_
+**Setup.** `pc:pc1` claimed at 00:41:36 EST after `advance-sim-log-hunt` released. Fresh clone
+`CAREER-TUNE-PREWARM` from `CAREER-TUNE-FULL26` (sha256 `2d75b1a9…`, save header 2027 WEEK 2),
+deleted afterwards. Pack `Mu Base` (already selected/applied; `datapath.old` read
+`ModData\Mu Base`, manager_config sha `401dec80…` unchanged before and after; backed up in
+scratch). Production saves were never loaded or written. A scratch wrapper ran the CLI with the
+splash kill narrowed to `EALaunchHelper.exe`/`EALauncher.exe` only, so the splash dismissal
+happened (`EALaunchHelper.exe` pid 67048 killed at 00:42:53) and `EADesktop.exe` was left alive.
+
+**Command.** `boot-game --save CAREER-TUNE-PREWARM --pack "Mu Base" --to pregame --timeout 240
+--launch-timeout 600 --launch-grace 120 --launch-stall 300` on run
+`data/pilot_runs/2026-12-18_0043_seamless_prewarm`. Result: `status: ok`, `screen:
+GAME_PREGAME_READY`, `screen_checks` cold-boot `FRANCHISE_LANDING`, load `HUB_WEEKLY`
+(save week 2 == hub week 2), game-week 2027/2, gameday `PLAY SEASON GAME`, pregame
+`GAME_PREGAME_READY`; `football_key: none`; `launch_route: mmc`, `launch_start: cmd-start`;
+minutes 2.53 (started 00:42:07, READY at **150.9 s**). This is the leg-by-leg breakdown of the
+actual warm (timestamps from the step `t`s and the splash receipt):
+
+| Leg (actual checkpoints) | Duration |
+|---|---:|
+| start → `Madden27.exe` seen / splash helper killed (same poll) | **46.0 s** (00:42:07 → 00:42:53) |
+| process seen → first game frame (window + load art: first look at 61.5 s) | **15.5 s** |
+| cold boot frames: first look 61.5 s → TITLE_SCREEN 72.7 → ACCOUNT_ERROR 76.3 (Space) → FRANCHISE_LANDING 81.3 | **19.8 s** |
+| landing → CURRENT FRANCHISES opened (right, Space) | **12.9 s** (81.3 → 94.2) |
+| list → back to landing (backspace) → list again (right, Space) — the `_load_franchise` path backs out to the menu and re-enters once; observed redundant on a fresh landing | **14.3 s** (94.2 → 108.5) |
+| final list → PROGRESSION_WARNING (Space at 114.1) → HUB_WEEKLY (124.6) (the "about 25 s" load) | **16.1 s** |
+| hub verify (week/year) → GAMEDAY (Tab/Z at 140.8) | **16.2 s** |
+| GAMEDAY → pregame card (right, Space at 146.9) | **6.1 s** |
+| pregame card → READY (Space at 150.9) | **4.0 s** |
+| **total start → `GAME_PREGAME_READY`** | **150.9 s** |
+
+(Every look is a capture + OCR + classify of ~1–4 s on CPU OCR; e.g. 72 steps in 150.9 s.)
+
+**Click → pregame visible.** The game was already parked on `GAME_PREGAME_READY`; the pilot's
+last look left Madden foreground, and our simulated reveal click (`reveal_click.py`, same
+`SetForegroundWindow` pattern) at 00:44:47 measured **0.0 ms** (already foreground). In a second
+test with our "Mu Reading Sim" window foreground and Madden running, the same focus-only click
+measured **10.7 ms** to foreground. No key, OCR, launch or menu followed the click; the pregame
+was already drawn. `boot-game` recorded `football_key: none`.
+
+**Focus steal in practice: it interrupts.** A second launch
+(`data/pilot_runs/2026-12-18_0046_seamless_pointer_launch`) ran with a foreground probe that
+created a small "Mu Reading Sim" window and forced it to the foreground every 3 s (Alt tap +
+AttachThreadInput + SetForegroundWindow, the same mechanism the driver uses), logging every
+foreground change. During the pilot's active drive, **every successful simulated return to Mu
+was stolen back by the driver** at the next look/key: holds of **0.28, 4.15, 2.62, 0.66, 1.18,
+0.41 s** (median 0.92 s), with Madden receiving the foreground at the next look. The raw
+transition log of the rehearsal also shows foreground changing through other windows while a
+same-desktop launch is in progress (`tasklist.exe`, `MMCModManager.exe`, `EADesktop.exe`,
+`EALaunchHelper.exe`, a terminal, and a pre-existing Cheat Engine window), before Madden's own
+first foreground at +71.5 s. So on one desktop the prewarm **cannot** run while JR is reading Mu:
+his window loses focus every couple of seconds and the game ends in front. It is tolerable only
+with a distinct focus window/desktop (or while Mu is hidden/unfocused and the user is not
+reading), with the cooperative pause + restore-focus-on-park from §1.5.
+
+**Proposed acceptance bar for the finished feature.**
+
+1. **Click reveal:** when the prewarm state is `pregame_ready` for the current prewarm key
+   (team, season, week, save sha256, pack fingerprint, presentation mode), `POST /game/launch`
+   performs **zero launches, zero keys, zero looks** and brings the existing
+   `GAME_PREGAME_READY` window to the foreground in **≤ 250 ms** (measured 10.7 ms focus-only;
+   0.0 ms when already foreground); the visible frame is `GAME_PREGAME_READY`.
+2. **Warm latency:** arm → `GAME_PREGAME_READY` completes without interaction in **≤ 180 s** on
+   an already-applied pack (measured **150.9 s** on PC-1 with `Mu Base`), and **≤ 420 s**
+   including a pack apply, with each leg in the receipt and the launch route/caps recorded.
+3. **Focus:** **zero focus steals** attributable to the prewarm while Mu is the user's
+   foreground window. Accept either a distinct Windows desktop/seat (no focus change on JR's
+   desktop) or a same-desktop quiet/absence start with a cooperative pause that never calls
+   `look`/`key` while Mu is foreground; after parking at READY the foreground is restored to
+   the window that had it before the prewarm, until the click.
+4. **Staleness / safety:** if the save sha256, next game/week, pack fingerprint or pending-move
+   state changes before the click, or the TTL (15 min) expires, the click **never reveals the
+   old screen** — it returns stale and falls back to the normal launch/boot path. Prewarm never
+   touches a production save, never kills `EADesktop` (splash dismissal kills the EA helper
+   holders only), keeps `--direct-exe` as an opt-in route with the same key/receipt and its
+   applied-pack proof (direct-exe is not the default until its 2026-12-17 no-window failure is
+   fixed), and keeps the production press distribution untouched until the click.
 
 ## 3. Startup landing pointer search
 
