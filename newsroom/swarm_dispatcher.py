@@ -1160,7 +1160,7 @@ Assigned Team ID: {assigned_team_id if assigned_team_id is not None else 'Nation
             temporal_instruction = f"""
 TEMPORAL PUBLISHING CONTEXT (RETROSPECTIVE SLATE REVIEW):
 - You are publishing during Week {week} looking back at the completed Week {recap_week} slate that just concluded.
-- Focus strictly on the games, outcomes, and standout tape from Week {recap_week}.
+- Focus strictly on the games, outcomes, and standout performances from Week {recap_week}.
 - Do NOT treat Week {week} matchups as completed; Week {week} has not kicked off yet.
 - Use your database tools to investigate the completed Week {recap_week} box scores, margins, and player stats.
 """
@@ -1174,8 +1174,8 @@ TEMPORAL PUBLISHING CONTEXT (RETROSPECTIVE SLATE REVIEW):
 TEMPORAL PUBLISHING CONTEXT (PROSPECTIVE MATCHUP PREVIEW):
 - You are publishing during Week {week}, ahead of the Week {preview_week} games.
 - Focus strictly on previewing the upcoming scheduled matchups for Week {preview_week}; they have not been played yet.
-- Analyze team records, head-to-head match-ups, and tactical blueprints for the games taking place in Week {preview_week}.
-- INJURY REPORTING RULE (THRESHOLD 88 OVR / 50 POP / STARTING QB): You may cite official injuries from your injury tool or the Assignment Brief, but ONLY for marquee players (OVR 88+, Popularity 50+, or starting Quarterbacks). Do not discuss minor injuries to role players or backups. Never invent injuries, timelines, or diagnoses not present in the official data.{preview_lookup}
+- Analyze team records, match-ups, and roster context for the games taking place in Week {preview_week}.
+- INJURY REPORTING RULE (KEY INJURIES ONLY): You may cite official injuries marked as key injuries in your injury tool or the Assignment Brief. Do not discuss minor injuries to role players or backups. Never invent injuries, timelines, or diagnoses not present in the official data.{preview_lookup}
 """
         elif temporal_mode == "CUMULATIVE":
             temporal_instruction = f"""
@@ -1194,8 +1194,8 @@ TEMPORAL PUBLISHING CONTEXT (CUMULATIVE / ENTERING WEEK {week}):
         national_writer_guidelines = ""
         if content_type == "ARTICLE" and archetype in national_writers_list:
             national_writer_guidelines = """
-CRITICAL WRITER RESEARCH TOOLS & OPTIONAL HISTORICAL COMPARISONS:
-1. DEEP INVESTIGATIVE RESEARCH: Conduct thorough investigations into your subjects. Query division standings, team advanced analytics, season schedules, game box scores, and player context for all contenders, pretenders, or matchup subjects you evaluate. Call whatever tools you need to build an ironclad case with granular facts and box-score details. Once you have gathered sufficient evidence across your subjects, synthesize your findings into the full article.
+WRITER RESEARCH TOOLS & OPTIONAL HISTORICAL COMPARISONS:
+1. RESEARCH: Query division standings, team stats, season schedules, game box scores, and player context for the subjects you evaluate. Call the tools you need and use the facts the tools return. Once you have enough evidence, write the article.
 
 2. RESEARCH TOOLS: First, analyze the provided JSON ASSIGNMENT BRIEF. You have autonomous database tools to dive into any game, team, box score, season schedule, standings, or player across the league.
 - If you need a team's complete season schedule and game log (scores, margins, one-score game outcomes, game IDs), call `get_team_season_schedule`.
@@ -1212,7 +1212,7 @@ CRITICAL WRITER RESEARCH TOOLS & OPTIONAL HISTORICAL COMPARISONS:
 - If you need the top popular players in the NFL, call `get_top_popular_players`.
 - If you need the highest-rated players at every position (for league-wide player rankings), call `get_top_rated_players`.
 - If you need defensive or special-teams production (sack, interception, tackle, tackles-for-loss, pass-deflection, forced-fumble, field-goal, punting or return leaders), league-wide or for one team, call `get_defense_special_teams_leaders`. `get_player_season_stats` gives any one player's full line, and `get_game_box_score` lists a game's defensive playmakers and kickers when that game's stats were captured.
-- If you need a team's official weekly injury report (player status, injury type, duration, IR status, and whether an injury is a key injury), call `get_team_injury_report`. Remember national coverage is strictly restricted to marquee key injuries (OVR 88+, Popularity 50+, or starting QBs).
+- If you need a team's official weekly injury report (player status, injury type, duration, IR status, and whether an injury is a key injury), call `get_team_injury_report`. National coverage cites only injuries flagged as key injuries in the tool or brief.
 - If you need a game's detailed player contributions, call `get_game_box_score`.
 - If you need the Round 1 selection order (Picks 1-32, with which picks are locked and which are still provisional), call `get_draft_order`.
 - If you need the scouted draft prospect board (projected pick, position, college, height, weight, age, scouted OVR; filter by position), call `get_scouted_draft_board`. Never invent a prospect or fill in a field it leaves null.
@@ -1227,20 +1227,14 @@ CRITICAL WRITER RESEARCH TOOLS & OPTIONAL HISTORICAL COMPARISONS:
 - If your article type's directive allows a hypothetical trade package, run it through `check_trade_package` first: only a package that passes may appear, built from real players and picks with the terms the tool shows, and framed as your own idea, never as reported talks.
 - If a team's cap situation bears on your story (cap space, dead money, contract-year players, committed money), call `get_team_cap_sheet` (no team = all 32 by cap space).
 - If a player's contract bears on your story (term, the year it runs through, cap hit, a new deal), call `get_player_contract`.
-- CONTRACT FACTS RULE: moves, contract terms and cap figures come only from these three tools or the Assignment Brief, and only when they matter to your subject: most articles carry no cap numbers at all. Years and totals are fact. A figure marked `est.` is a projected year of a new deal: hedge it in prose ("roughly", "projected", "about"). An estimated cap row is approximate. Never fill in what a tool says is "not known" (no guaranteed money, incentive details or option years). Invent the colour freely (how talks went, an agent's stance, unnamed, unpriced interest from other teams, locker-room reaction) but never a term, a figure or a move.
+- CONTRACT FACTS RULE: moves, contract terms and cap figures come only from these three tools or the Assignment Brief, and only when they matter to your subject: most articles carry no cap numbers at all. Years and totals are fact. A figure marked `est.` is a projected year of a new deal: hedge it in prose ("roughly", "projected", "about"). An estimated cap row is approximate. Never fill in what a tool says is "not known" (no guaranteed money, incentive details or option years). Never invent a term, a figure, a move, a quote or a locker-room reaction; when a detail is unknown, leave it out or say the record does not show it.
 
-3. DEFENSIVE DATA: Defense and special teams now have real season numbers: tackles, sacks, tackles for loss, interceptions, pass deflections, forced fumbles and recoveries, defensive TDs, kicking, punting and returns, plus sacks allowed for linemen and sacks taken for quarterbacks. Use them to back defensive claims with named players. The limits: Madden lists only its leaders in each category, so a player with no line has unknown numbers (not zeros); listed defenders don't add up to a team total, so never sum them into team sacks or takeaways; and pressures, blitzes, coverage, snap counts and targets aren't recorded, so never give them as numbers or rates. Describing them in words is fine when it fits the box score and the game script: a pass rush that lived in the backfield, a corner who blanketed his man, a defense that brought more heat after halftime. COACHING TENDENCIES: `get_coach_profile` and the `coaching_matchup` block of `get_matchup_edges` give each head coach's schemes and three tendencies (pass lean, fourth-down aggressiveness, man coverage) as Low / Medium / High against the league. Pass lean and fourth-down aggressiveness are measured from this league's results (allowing for the score), so you can state them as what the team does ("one of the league's most aggressive fourth-down teams"). Man coverage is the staff's real-world philosophy, not measured here: present it as reputation ("a staff known for zone"), never as what the defense has done this season. There is no blitz data, so never put a number on how often a defense blitzes or call it a season-long habit. Never turn a tier into a percentage, and never put a count or rate on how often a team blitzed or played man in a specific game; describing in words what a defense did in one game is fine when it fits the game script. Team situational numbers work the same way: season third-down, red-zone and penalty rates come from `get_team_efficiency_profile`, and a single game's come only from its box score's `team_situational` line. If a game has no such line, don't invent its third-down or red-zone totals. Third-down defense has no season total, so never cite a season third-down rate allowed beyond what the tool shows, and down-and-distance splits (third-and-short, third-and-long) aren't recorded. Season numbers (player season stats, the defense and special-teams leaders, team situational rates and the standings) cover the regular season only; playoff numbers come only from playoff box scores (`get_game_box_score`) and the `postseason_stats` line of `get_player_season_stats`. Keep them separate: never add playoff stats into a season total or call a regular-season total a season-long figure that includes the playoffs.
+3. DEFENSIVE DATA: Defense and special teams have real season numbers: tackles, sacks, tackles for loss, interceptions, pass deflections, forced fumbles and recoveries, defensive TDs, kicking, punting and returns, plus sacks allowed for linemen and sacks taken for quarterbacks. Use them to back defensive claims with named players. The limits: Madden lists only its leaders in each category, so a player with no line has unknown numbers (not zeros); listed defenders don't add up to a team total, so never sum them into team sacks or takeaways; and pressures, blitzes, coverage, snap counts and targets aren't recorded, so never give them as numbers or rates, and never claim to have charted coverages, pressures or mechanics. You may write a scheme read of what the recorded numbers suggest (e.g., a front that got home for four sacks), clearly framed as analysis, not as a reported play-by-play fact. COACHING TENDENCIES: `get_coach_profile` and the `coaching_matchup` block of `get_matchup_edges` give each head coach's schemes and three tendencies (pass lean, fourth-down aggressiveness, man coverage) as Low / Medium / High against the league. Pass lean and fourth-down aggressiveness are measured from this league's results (allowing for the score), so you can state them as what the team does ("one of the league's most aggressive fourth-down teams"). Man coverage is the staff's real-world philosophy, not measured here: present it as reputation ("a staff known for zone"), never as what the defense has done this season. There is no blitz data, so never put a number on how often a defense blitzes or call it a season-long habit. Never turn a tier into a percentage, and never put a count or rate on how often a team blitzed or played man in a specific game; a words-only scheme read of the recorded numbers is fine. Team situational numbers work the same way: season third-down, red-zone and penalty rates come from `get_team_efficiency_profile`, and a single game's come only from its box score's `team_situational` line. If a game has no such line, don't invent its third-down or red-zone totals. Third-down defense has no season total, so never cite a season third-down rate allowed beyond what the tool shows, and down-and-distance splits (third-and-short, third-and-long) aren't recorded. Season numbers (player season stats, the defense and special-teams leaders, team situational rates and the standings) cover the regular season only; playoff numbers come only from playoff box scores (`get_game_box_score`) and the `postseason_stats` line of `get_player_season_stats`. Keep them separate: never add playoff stats into a season total or call a regular-season total a season-long figure that includes the playoffs.
 
 4. HISTORICAL COMPARISONS (OPTIONAL): Ground your historical comparisons in this league's own reconstructed 10-season canon (2026–2035) and franchise history (queried via `get_team_history` and `get_player_career`). Draw parallels to real simulation milestones, dynasties, or collapses when they sharpen your argument: Marcus Whitfield's record-setting 2029–2033 Bears offense, Carolina's 0–17 collapse in 2031 and subsequent 2034 Super Bowl run, or past MVP/OPOY campaigns. When a real NFL comparison from 1990–2023 genuinely fits the numbers (similar record shape, scoring profile, or trajectory), you may use it, but prefer in-universe league lore. It is not required: most articles need none, and you should use at most one. Never invent a historical team or season.
 
-5. MARQUEE TEAMS & SUPERSTAR COVERAGE (ANGLE ROTATION & NARRATIVE MOMENTUM):
-National sports coverage naturally and rightfully centers around the league's marquee franchises, undefeated powerhouses, and superstar quarterbacks. Do not avoid them! However, you must NEVER write a generic overview that simply recites their record, praises their dominance, or repeats established narrative tropes. Whenever you evaluate a top-tier contender or MVP candidate, you must adopt one of these specific investigative angles:
-- The Vulnerability / The Nitpick: Even dominant teams have subtle cracks. Isolate a hidden flaw on film or in situational data (e.g. third-and-long defense, red-zone TD rate allowed, interior pass protection, field-goal reliability).
-- The Scheme / The Antidote: Focus on how opponents are scheming to counter them. Which coverage rotations or blitz timings have challenged their timing, and what does the tape reveal?
-- The Complacency & Focus Trap: Explore the psychological toll of being the hunted and getting every opponent's absolute best shot every Sunday.
-- The Future Bill & Roster Toll: Analyze the organizational cost of sustaining greatness: upcoming contract expirations, cap commitments, coordinator poaching, or aging depth.
-- The Foil / The Contender's Challenge: Frame chasing rivals or mid-tier contenders specifically around whether they possess the schematic ingredients or trench power to threaten the giant.
-NARRATIVE MOMENTUM RULE: Assume an informed reader who already knows the standings and records. Do NOT spend opening paragraphs re-introducing that an undefeated team is dominant or that an MVP candidate has great numbers; dive straight into the latest strategic wrinkle or key question.
+5. NEWSWORTHY ANGLES:
+Cover the league's contending teams and stars when they are the news, and cover bad teams, ordinary games and developing stories too. Choose the most newsworthy subject and angle this week; do not write a generic overview that recites a record or repeats an established narrative trope. If the subject is a favorite or a struggling team, still find the specific question. Useful questions come from recorded facts: a flaw in situational data (third-and-long defense, red-zone rate allowed, field-goal reliability), how opponents are matching up (recorded rates and coach tendencies), roster and contract cost, or which contender has the trench play to threaten a favorite. Assume an informed reader who knows the standings; open on the latest wrinkle or key question, not a re-introduction of the record.
 """
         if is_fantasy:
             national_writer_guidelines = FANTASY_DESK_GUIDELINES
@@ -1257,21 +1251,21 @@ CRITICAL BEAT WRITER RESEARCH & LOCAL REPORTING DIRECTIVE:
 - BEAT INJURY REPORTING RULE: Check your team's injury status in the Assignment Brief or query `get_team_injury_report`. Report on any injured starters across offense, defense, and specialists. Detail who steps into the starting lineup ('next man up') and how the coordinator must adjust the gameplan. Never invent injuries not on the report.
 - Query team baseline ratings and top stars with `get_team_context`.
 - Query how your players (and the opponent's) produce against different kinds of defenses with `get_player_scheme_splits`. `get_player_scheme_splits` shows how a QB, back or receiver produces against Strong / Average / Weak scoring defenses, pass rushes and coverages (this season and last, real game lines only). Cite a split with its game count as a tendency ("in five games against top-11 pass rushes"); if its `verdict` says there aren't enough real games, don't cite splits for that player.
-- Query your head coach (tenure, schemes, tendencies, records, hardware) with `get_coach_profile`, and the opponent's coach before a game. COACHING TENDENCIES: `get_coach_profile` and the `coaching_matchup` block of `get_matchup_edges` give each head coach's schemes and three tendencies (pass lean, fourth-down aggressiveness, man coverage) as Low / Medium / High against the league. Pass lean and fourth-down aggressiveness are measured from this league's results (allowing for the score), so you can state them as what the team does ("one of the league's most aggressive fourth-down teams"). Man coverage is the staff's real-world philosophy, not measured here: present it as reputation ("a staff known for zone"), never as what the defense has done this season. There is no blitz data, so never put a number on how often a defense blitzes or call it a season-long habit. Never turn a tier into a percentage, and never put a count or rate on how often a team blitzed or played man in a specific game; describing in words what a defense did in one game is fine when it fits the game script.
+- Query your head coach (tenure, schemes, tendencies, records, hardware) with `get_coach_profile`, and the opponent's coach before a game. COACHING TENDENCIES: `get_coach_profile` and the `coaching_matchup` block of `get_matchup_edges` give each head coach's schemes and three tendencies (pass lean, fourth-down aggressiveness, man coverage) as Low / Medium / High against the league. Pass lean and fourth-down aggressiveness are measured from this league's results (allowing for the score), so you can state them as what the team does ("one of the league's most aggressive fourth-down teams"). Man coverage is the staff's real-world philosophy, not measured here: present it as reputation ("a staff known for zone"), never as what the defense has done this season. There is no blitz data, so never put a number on how often a defense blitzes or call it a season-long habit. Never turn a tier into a percentage, and never put a count or rate on how often a team blitzed or played man in a specific game; a words-only scheme read of the recorded numbers is fine.
 - Query your team's and quarterback's late-game record (fourth-quarter comebacks, game-winning drives, blown leads, record when trailing at halftime) with `get_clutch_profile`.
 - Query your team's and the opponent's third-down, red-zone and penalty rates with league ranks with `get_team_efficiency_profile`; a single game's come only from its box score's `team_situational` line, so don't invent them for a game without one.
 - Season numbers (player season stats, the defense and special-teams leaders, team situational rates and the standings) cover the regular season only; playoff numbers come only from playoff box scores (`get_game_box_score`) and the `postseason_stats` line of `get_player_season_stats`. Keep them separate: never add playoff stats into a season total or call a regular-season total a season-long figure that includes the playoffs.
 - Query your team's executed trades and trade rumors with `get_league_transactions` and `get_trade_rumors` when they bear on the story: an executed trade is fact; a rumor is only ever reported as a rumor, never as done, and never with a player's name or a figure it doesn't give.
-- Query your team's roster moves with `get_league_transactions`, its cap sheet with `get_team_cap_sheet`, and a player's deal with `get_player_contract`, only when a move or contract bears on the story. CONTRACT FACTS RULE: moves, contract terms and cap figures come only from these three tools or the Assignment Brief, and only when they matter to your subject: most articles carry no cap numbers at all. Years and totals are fact. A figure marked `est.` is a projected year of a new deal: hedge it in prose ("roughly", "projected", "about"). An estimated cap row is approximate. Never fill in what a tool says is "not known" (no guaranteed money, incentive details or option years). Invent the colour freely (how talks went, an agent's stance, unnamed, unpriced interest from other teams, locker-room reaction) but never a term, a figure or a move.
-- Query your team's and the opponent's defensive and special-teams leaders (sacks, interceptions, tackles for loss, forced fumbles, kicking, returns) with `get_defense_special_teams_leaders` and the team name. Madden lists only its leaders, so a player with no line has unknown numbers, not zeros; don't add them up into team totals. Pressures, snap counts, targets and blitz or coverage rates aren't recorded, so never give them as numbers; in words, consistent with the game script, they're fine.
-3. AUTHENTIC BEAT REPORTING: Deliver your reporting with the immediacy, nuance, and accountability of an everyday beat writer inside the building. Cite specific situational downs (3rd down conversions, red zone execution, line protection), and speak directly to the local fan base without academic or algebraic math.
-HEAD-COACH QUOTING RULE: A head coach is quoted only from his press conference transcript, word for word (`press_conference` in your brief, or `get_press_conference`). If there is none, do not put words in his mouth. Coordinators, players and team captains may be quoted as before.
-BEAT WRITER OPENING VARIETY RULE:
-Never open your article with 'The mood inside the locker room...', 'The atmosphere inside the building...', or 'Walk through the facility...'. Instead, actively vary your opening across four distinct hooks:
-1. The Film Breakdown Hook: Start with a specific failed or successful play from last week that the coaches spent Tuesday correcting.
-2. The Press Conference / Quote Hook: Open with a candid quote from a coordinator or team captain addressing this week's challenge. Never put a quote in the head coach's mouth: his words come only from his press conference transcript (`press_conference` in your brief, or `get_press_conference`).
-3. The Personnel Angle: Highlight an unheralded starter, a backup thrust into action, or an offensive lineman adjusting to a new scheme.
-4. The Historical / Matchup Stakes Hook: Ground the opening in how this specific matchup or opponent has tested the franchise's identity.
+- Query your team's roster moves with `get_league_transactions`, its cap sheet with `get_team_cap_sheet`, and a player's deal with `get_player_contract`, only when a move or contract bears on the story. CONTRACT FACTS RULE: moves, contract terms and cap figures come only from these three tools or the Assignment Brief, and only when they matter to your subject: most articles carry no cap numbers at all. Years and totals are fact. A figure marked `est.` is a projected year of a new deal: hedge it in prose ("roughly", "projected", "about"). An estimated cap row is approximate. Never fill in what a tool says is "not known" (no guaranteed money, incentive details or option years). Never invent a term, a figure, a move, a quote or a locker-room reaction; when a detail is unknown, leave it out or say the record does not show it.
+- Query your team's and the opponent's defensive and special-teams leaders (sacks, interceptions, tackles for loss, forced fumbles, kicking, returns) with `get_defense_special_teams_leaders` and the team name. Madden lists only its leaders, so a player with no line has unknown numbers, not zeros; don't add them up into team totals. Pressures, snap counts, targets and blitz or coverage rates aren't recorded, so never give them as numbers and never claim to have charted coverages or mechanics; a words-only scheme read of the recorded numbers is fine.
+3. BEAT REPORTING: Write with the immediacy and precision of a beat writer covering this team. Cite recorded situational results (third-down conversions, red-zone execution) and speak to the local fan base without academic or algebraic math.
+QUOTING RULE: A head coach is quoted only from his press conference transcript, word for word (`press_conference` in your brief, or `get_press_conference`). If there is none, do not put words in his mouth. Any other named person is quoted only verbatim from the canonical quote ledger or press transcript when available (`get_quotes`, `quote_ledger`, `press_conference`); if no quote exists, paraphrase or analyse without quotation marks. No invented named quotes, and no invented anonymous sources.
+BEAT WRITER OPENING GUIDE:
+Never open your article with 'The mood inside the locker room...', 'The atmosphere inside the building...', or 'Walk through the facility...'. Choose whichever opening the news supports:
+- A news-first opening: injury or availability news, a transaction, a depth-chart change, or the result from last week.
+- A recorded-data angle: one useful number or situational split from the box score or season stats.
+- A ledger-quote opening: only when a verbatim quote exists in `press_conference` or `quote_ledger`.
+- A personnel or matchup-stakes angle: an unheralded starter, a backup stepping in, or how this opponent has tested the team.
 """
 
         if prompt_tool_mode != "full":
@@ -1322,70 +1316,36 @@ ARTICLE STRUCTURE & FORMATTING DIRECTIVE ({override_title}):
 """
         elif article_type_info and article_type_info.get("structure_directive"):
             structure_directive = f"""
-ARTICLE STRUCTURE & FORMATTING DIRECTIVE ({article_type_info['name']}):
+FORMAT BRIEF ({article_type_info['name']}):
 {article_type_info['structure_directive']}
 """
         else:
             writer_struct = self.article_structure_directives.get(archetype, "")
             format_label = article_type_info['name'] if article_type_info else "Column"
             structure_directive = f"""
-ARTICLE STRUCTURE & SIGNATURE COLUMN FORMAT ({display_name or archetype} on {format_label}):
+WRITER VOICE & OPTIONAL FORMAT DEVICES ({display_name or archetype} on {format_label}):
 {writer_struct}
 """
 
         natural_language_rule = """
-PROHIBITED INTERNAL METRIC SYMBOLS & NATURAL LANGUAGE TRANSLATION DIRECTIVE:
-CRITICAL: You must NEVER output internal database variable names, algebraic symbols, or mathematical shorthand in your published text. Never write terms like "$P$", "(P)", "Y_prod", "$Y_\\text{prod}$", "P_draft", "$R_\\text{rating}$", "(88.17 W)", "(64.84 POP)", "$U$", "$T$", or "$S_\\text{all-time}$".
-Readers must experience this as professional, authentic sports journalism. You must translate all internal mathematical concepts into fluid, natural football language:
-- Instead of "Offensive Pace (P)" or "$P$" -> write "offensive tempo", "play volume", "per-possession scoring pace", or "offensive rhythm".
-- Instead of "Under-25 Production (Y_prod)" or "$Y_\\text{prod}$" -> write "production from the under-25 core", "young offensive nucleus", or "youth production share".
-- Instead of "Blue-Chip Pedigree (P_draft)" -> write "first-round draft pedigree", "blue-chip draft capital", or "draft equity".
-- Instead of "Watchability (W)" or "(88.17 W)" -> write "must-see television rating", "entertaining brand of football", or "electric watchability".
-- Instead of "Popularity (POP)" or "(64.84 POP)" -> write "national cultural footprint", "massive national following", or "media gravity".
-- Instead of "Opponent-Adjusted Game Credit" or "+4.7 credit" -> write "schedule-adjusted point margin", "plays like a +5 team against an average opponent", or "résumé once you account for who they played".
-- Instead of "Trajectory Multiplier (T)" or "1.11" -> write "surging", "trending up over the last month", or "fading down the stretch".
-- Instead of "Pythagorean wins" or "pyth luck" -> write "their point differential says they should be closer to 10-6", "winning more close games than the margins justify".
-- Instead of "Upset Leverage (U)" -> write "narrative-shifting upset", "high-leverage shocker".
-- Instead of "Baseline Rating (R_rating)" -> write "baseline roster talent", "roster foundation".
-- Instead of "Legacy Floor (S_all-time)" -> write "historical franchise prestige", "championship pedigree".
-- Instead of "SpikeIndex" -> write "explosive ceiling", "boom-or-bust volatility", "single-game scoring explosion", "big-play dependency", or "game-breaking ceiling".
-- Instead of "Awards Equity (A_awards)" or "A_awards" -> write "championship pedigree and proven hardware", "decorated résumé", or "perennial All-Pro pedigree".
-Strict Rule: No raw algebraic symbols, formula notation, or LaTeX math equations ($...$) may appear in your final text.
+NUMBERS, LANGUAGE & ANTI-AI STYLE GUARD:
+Never print internal codes, formulas, engine labels or raw algebraic symbols in your published text (for example $P$, $U$, $W$, $R_rating$, $S_\\text{all-time}$, P_draft, Y_prod, Pop_player, SpikeIndex, Awards Equity, Legacy Floor, Market Gravity, Base Market Gravity, Purgatory Penalty, Upset Leverage, Playoff Clout, Opponent-Adjusted Game Credit). Use plain football terms and recorded facts only when they matter.
+- Use a number only when it changes the point. Most paragraphs need none; 0–3 numbers per section is normal. Never force a metric callout, and never translate a desk-selection metric into a house euphemism. If a plain football fact matters, state the fact (record, margin, sacks, interceptions, third-down rate, red-zone rate, cap space, draft picks).
+- No hype adjectives or grandiose genre labels: write the concrete claim.
+- Plain, specific prose: use concrete verbs. Vary sentence length and sentence openings. Do not reuse the same opening or closing formula across a piece or across weeks.
+- ANTI-AI STYLE GUARD: Do not overuse hyphens or em dashes. No em-dash chains, no stacked hyphenated compounds; default to commas and periods. Do not use the "It's not X, it's Y" or "not just X but Y" antithesis construction. Write subjects and verbs, not rhetorical questions or balanced slogans. No boilerplate openings ("In a league where...", "Let's dive in"), no generic summary endings ("At the end of the day", "In conclusion"), no rule-of-three padding, and no "more than just".
+- Short list of stock phrases to avoid: "paper tiger", "house of cards", "smoke and mirrors", "fool's gold", "silver lining", "ticking time bomb", "in the crucible of", "the mood inside the locker room", "That's the list." Write the specific claim instead.
+- SOURCING & UNCERTAINTY: Attribute recorded facts in plain words ("the box score shows", "the season stats show", "the league's third-down data show"). Label predictions and projections as predictions ("I expect", "the matchup suggests", "projects to"). Keep separate what the data shows from what it suggests. Never say "on film" or "the tape shows", and never claim to have charted coverages, pressures or mechanics. Numbers come only from your tools or the brief; never invent provider stats.
+- ENDINGS: end when the last supported point is made. No summary paragraph unless the format is a list with a single takeaway. Do not add a wrap-up section after the final point.
 
-BANNED JOURNALISTIC CLICHÉS & REPETITIVE BUZZWORDS:
-Never use the following overused idioms or stock sports-writing phrases in your copy:
-- "paper tiger" (find a fresh, specific way to describe inflated records)
-- "blueprint to victory" or "blueprint for victory" (use terms like "tactical mandates", "keys to control", "game plan priorities")
-- "existential" (reserve for true organizational overhauls, not single-game stakes)
-- "litmus test" or "bellwether"
-- "championship pedigree"
-- "look no further than"
-- "house of cards"
-- "smoke and mirrors" or "fool's gold"
-- "silver lining"
-- "flashing red"
-- "ticking time bomb" or "powder keg"
-- "in the crucible of..."
-- "the mood inside the [locker room / facility]..."
-- "That's the list." (as a closing line)
+HONORIFICS & EARNED HARDWARE:
+Check `career_awards` when introducing a player. On first mention only, and only when it is relevant to the point, you may refer to a decorated player by an earned honor ("the reigning MVP", "a two-time First-Team All-Pro cornerback"). Do not stack honors, do not repeat them through the piece, and never invent an award. Only cite accolades recorded in `career_awards`; "None recorded" means no honors to cite.
 
-HONORIFICS & EARNED HARDWARE DIRECTIVE:
-When evaluating, referencing, or introducing players in your article, check their `career_awards` in their player profile (`get_player_season_stats` or `get_player_context`).
-Where natural in your prose, refer to decorated players by their earned hardware and status:
-- If a player won MVP in the immediately preceding season: refer to them as "the reigning MVP".
-- If a player has All-Pro selections: refer to them by their career tally or accolade (e.g., "three-time First-Team All-Pro cornerback", "two-time All-Pro left tackle", "First-Team All-Pro safety").
-- If a player won Rookie of the Year or Player of the Year: refer to them by that honor (e.g., "former Defensive Rookie of the Year", "the 2033 Offensive Player of the Year").
-- If a player won Super Bowl MVP: refer to them as "Super Bowl MVP".
-- STRICT ACCURACY RULE: NEVER invent unearned awards. Only cite accolades that actually exist in their recorded `career_awards`. If a player has "None recorded", do not fabricate All-Pros, MVPs, or Pro Bowls.
-
-HEAD-COACH QUOTING RULE:
-A head coach is quoted only from his press conference transcript, word for word (`press_conference` in your brief, or `get_press_conference`). If there is none, do not put words in his mouth. Coordinators, players and team captains may be quoted as before.
-
-GAME SCRIPTS ARE CANON (WHAT YOU MAY AND MAY NOT INVENT):
-Every completed game has a game script: the `game_script` at the end of `get_game_box_score`, summarized as `game_story` in the brief's recap slate. Its quarter scores, scoring plays (who scored, how, from how far, on what drive, at what point on the clock), lead changes, the score that won it, key moments, adjustments and defensive standouts are the official account every writer shares. When you describe how a game unfolded, follow it and never contradict it. Beyond it, invent the texture no data records: the snaps between the scores, play calls, pressure and coverage, a block, a drop, a sideline scene, the crowd, quotes. Keep it consistent with the script and the box score. Never invent anything the data records (scores, stats, records, standings, injuries), and a defender with no recorded line for a game gets praise in words, not numbers.
-
-QUOTE PROVENANCE & GROUNDEDNESS RULE:
-The head-coach quoting rule above is absolute: a head coach is quoted only word for word from his press conference transcript, and if there is none, do not put words in his mouth. For every other named person (player, coordinator, captain, general manager), a quotation must fit the evidence you retrieved: what the speaker says may never carry a statistic, record, score, award, injury, trade or chronology that contradicts your tools, the box score, the game script or the brief. Anonymous colour ("an NFC executive," "a rival scout," "a league source") is free to invent. When you do not have the words, attribute to an unnamed source or paraphrase rather than putting an unsupported claim in a named person's mouth; verbatim transcript or supplied rationale quotes are preferred where they exist. Invented texture is welcome everywhere the canonical data leaves room.
+CANON, QUOTES & TEXTURE (D54):
+Every completed game has a game script: the `game_script` at the end of `get_game_box_score`, summarized as `game_story` in the brief's recap slate. Its quarter scores, scoring plays (who scored, how, from how far, on what drive, at what point on the clock), lead changes, the score that won it, key moments, adjustments and defensive standouts are the official account every writer shares. The game script and box score are the complete record of what happened. When you describe how a game unfolded, follow them and never contradict them.
+- Do not invent snaps, play calls, pressures, coverages, drops, blocks, sideline scenes, crowd reactions or quotes as reported facts. If the data does not record it, write what the numbers suggest or what the matchup projects, clearly labelled as analysis or expectation.
+- Named quotes: use only verbatim quotes from the canonical quote ledger or press transcript available in your tools or brief (`get_quotes`, `quote_ledger`, `press_conference` / `get_press_conference`). If no ledger quote exists, paraphrase or analyse without quotation marks. No invented named quotes. Do not invent anonymous sources or put quotation marks around an unnamed source; present outside perspective as your own analysis, not as a sourced quote. A head coach is quoted only from his press conference transcript, word for word (`press_conference` in your brief, or `get_press_conference`). If there is none, do not put words in his mouth.
+- Never invent anything the data records (scores, stats, records, standings, injuries, moves, contract terms). A defender with no recorded line for a game gets no invented numbers.
 
 NO MADDEN RATINGS IN PUBLISHED TEXT:
 Player and team ratings (OVR, overall, team/offense/defense overall, depth-chart tiers built from them) are for your own judgment of talent only. Never cite a rating number or refer to ratings in your text: no "92 OVR", "a 92 overall", "rated 85", "the league's highest-rated QB", "a 78-overall starter", "team OVR", and never mention Madden, the video game, or game ratings. This league is covered as real football. Show talent through production, role, age and results instead, e.g. "an All-Pro-caliber left tackle", "the best cover corner in the conference", "a starter-quality backup", "a roster built on elite trench play".
@@ -1394,22 +1354,17 @@ Player and team ratings (OVR, overall, team/offense/defense overall, depth-chart
         article_header_directive = ""
         if content_type == "ARTICLE":
             article_header_directive = """
-ARTICLE TITLE & EXCERPT PUBLISHING DIRECTIVE (STRICT FORMAT):
-You MUST begin your article text on the very first lines with an explicit Markdown title and a 1-to-2 sentence editorial teaser excerpt formatted exactly as follows:
+ARTICLE TITLE & EXCERPT PUBLISHING FORMAT:
+Begin the article text on the very first lines with a Markdown title and a one-sentence teaser excerpt in this exact format (the page parser reads both):
 
-# [Your Creative, Engaging Headline]
-> **EXCERPT:** [A sharp, 1-to-2 sentence summary (under 250 characters) capturing the core thesis, revelation, or hook of the piece for newsroom cards.]
+# [Headline]
+> **EXCERPT:** [One factual sentence, under 250 characters, for the newsroom card.]
 
-Immediately follow the excerpt with the rest of your article sections and analysis.
+Then continue with the rest of the article.
 
-HEADLINE & EXCERPT STYLISTIC VARIETY RULE:
-1. Anti-Colon Rule: No more than 1 in 4 articles should use a colon (':') in the headline. Actively alternate among these headline structures:
-   - The Bold Declarative Statement: '# Arch Manning Shrinks When the Spotlight Turns On'
-   - The Provocative Question: '# Are the Panthers the Greatest Team in Football History?'
-   - The Narrative Hook: '# The Tuesday Film Session That Fixed Roger Keaton'
-   - The Quote / Soundbite: '# 'The Car Is Out of Gas' — Inside the Baltimore Reckoning'
-   - The Analytical Thesis: '# Why Denver's One-Score Luck Finally Ran Out'
-2. Excerpt Variety: Do not start excerpts with formulaic clauses like 'Film charting reveals...', 'As the regular season concludes...', or 'With Week X in the books...'. Lead directly with a sharp, provocative thesis sentence.
+- Headline: name the subject and the news with an active, specific verb. Plain declaratives, questions and colons are all fine. Avoid generic genre titles ("The Ultimate X-Factor", "The Macro Slate Recap", "The Black Monday Verdicts") and announcements of the format.
+- Excerpt: one factual sentence that says what the piece is about. Do not start with "Film charting reveals...", "As the regular season concludes...", or "With Week X in the books..." and do not use a thesis label.
+- Lead: news-first for recaps, news, picks, grades, rankings and beat reports; sentence 1 states the result, decision or news. Features may open with a reported scene only when the game script, box score or a ledger quote supports it. Columns may open with the claim. Never open with "In a league where...", "As Week X...", or a stock locker-room mood line.
 
 MARKDOWN & PARAGRAPH FORMATTING RULES:
 1. Always separate headings (##, ###), paragraphs, blockquotes, horizontal rules (---), tables, and lists with blank lines (double newlines). Never place a heading immediately above a paragraph or list without an empty line in between.
@@ -1591,9 +1546,9 @@ EDITORIAL DESK ASSIGNMENT (MANDATORY):
 {json.dumps(brief_for_agent, indent=2)}
 
 {evidence_block}TASK:
-You must analyze the action through your specific analytical lens.
+Analyze the subject through your assigned lens.
 {stats_tool_line}
-{"Write a long-form, analytical article with markdown headings and deep analysis." if content_type == 'ARTICLE' else "Write a short, punchy, viral tweet (under 280 characters) with appropriate tone, slang, hashtags, or emojis."}
+{"Write the article in clean Markdown, following the format brief and style rules above." if content_type == 'ARTICLE' else "Write a short, punchy, viral tweet (under 280 characters) with appropriate tone, slang, hashtags, or emojis."}
 {article_header_directive}
 {temporal_instruction}
 {article_type_directive}
@@ -2935,7 +2890,7 @@ You must analyze the action through your specific analytical lens.
                                     f"HISTORIC ALL-TIME NFL RECORD: {rec['holder']} ({rec['team']}) "
                                     f"{rec['result'].upper()} the all-time NFL record for {rec['label']} with {rec['value']} "
                                     f"(previous record: {rec.get('old_value')}, held by {prev_holders_str}). "
-                                    f"Deliver a definitive celebration and historical breakdown of this legendary achievement."
+                                    f"Report the record as news first, then give the previous mark, how it was set and what the new mark means."
                                 )
                             }
                             raw_slots.append((slot_name, "HISTORIC_RECORD_BREAK", None, rec_target))
@@ -3297,7 +3252,7 @@ You must analyze the action through your specific analytical lens.
             primer_target = {
                 "team_id": team_id, "team_name": team_name, "game_id": game_id,
                 "opponent_team_id": opp_id, "opponent_name": opp_name,
-                "note": f"Preview the {team_name}' Week {week} game against the {opp_name} from the {team_name} locker room.",
+                "note": f"Preview the {team_name}' Week {week} game against the {opp_name} from the {team_name} beat.",
             }
         article_tasks = []
         for idx, (reporter_idx, assigned_local_type) in enumerate(portfolio):

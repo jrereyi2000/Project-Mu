@@ -134,7 +134,7 @@ class NewsroomInjuriesTest(unittest.TestCase):
         )
         task_inst = prompt["task_instruction"]
         self.assertNotIn("There is no injury data in this league: do not mention injuries", task_inst)
-        self.assertIn("INJURY REPORTING RULE (THRESHOLD 88 OVR / 50 POP / STARTING QB)", task_inst)
+        self.assertIn("INJURY REPORTING RULE (KEY INJURIES ONLY)", task_inst)
         self.assertIn("get_team_injury_report", task_inst)
 
         # Beat reporter prompt

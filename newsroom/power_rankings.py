@@ -169,6 +169,6 @@ POWER RANKINGS CONTINUITY (MANDATORY):
 
 def fix_prompt(errors: list) -> str:
     return ("Your Power Rankings did not pass validation, so it can't be published:\n- " + "\n- ".join(errors) +
-            "\nRewrite the COMPLETE article (headline, excerpt, all 32 teams, walk-off) fixing these problems. Rank all "
+            "\nRewrite the COMPLETE article (headline, excerpt, all 32 teams, optional closing note) fixing these problems. Rank all "
             "32 teams exactly once, ranks 1 to 32, each with a header formatted ## [Rank]. [City] [Team] ([W-L]). "
             "Do not call any more tools.")

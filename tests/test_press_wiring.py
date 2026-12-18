@@ -23,7 +23,7 @@ from pipeline.gpu_queue import process_check
 ROUTER_PATH = "/api/franchise/{abbr}/press"
 QUOTING_RULE = ("A head coach is quoted only from his press conference transcript, word for word "
                 "(`press_conference` in your brief, or `get_press_conference`). If there is none, do not put words "
-                "in his mouth. Coordinators, players and team captains may be quoted as before.")
+                "in his mouth.")
 
 
 # ----------------------------------------------------------------------------------------------- server wiring

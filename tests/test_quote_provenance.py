@@ -530,9 +530,17 @@ def test_a_generic_a_coach_said_is_anonymous_texture_not_a_head_coach_quote():
     assert result["issues"] == []
 
 
-def test_the_writer_prompt_adds_the_quote_provenance_rule_and_keeps_the_coach_rule():
+def test_the_writer_prompt_adds_the_d54_quote_and_canon_rule():
     from pathlib import Path
     src = (Path(__file__).resolve().parent.parent / "newsroom" / "swarm_dispatcher.py").read_text()
-    assert "QUOTE PROVENANCE & GROUNDEDNESS RULE:" in src
+    assert "CANON, QUOTES & TEXTURE (D54):" in src
     assert "A head coach is quoted only from his press conference transcript, word for word" in src
-    assert "Anonymous colour" in src
+    assert "canonical quote ledger or press transcript" in src
+    assert "`get_quotes`, `quote_ledger`, `press_conference`" in src
+    assert "No invented named quotes" in src
+    assert "Do not invent anonymous sources" in src
+    assert "Do not invent snaps, play calls, pressures, coverages" in src
+    # The T-13 conflicting instructions are gone from the prompt.
+    for old in ("QUOTE PROVENANCE & GROUNDEDNESS RULE:", "Anonymous colour",
+                "invent the texture", "may be quoted as before", "GAME SCRIPTS ARE CANON"):
+        assert old not in src

@@ -406,7 +406,7 @@ Please include the official Super Bowl MVP announcement using an exact Markdown 
 ## Super Bowl MVP: [Player Full Name], [Position], [Team Name]
 
 Make sure the player's full name, position, and team match an active roster player from the game.
-Under this header, deliver the definitive case for the award winner based on their recorded Super Bowl box-score line, pivotal second-half or drive-sustaining plays, and game-clinching impact."""
+Under this header, give a short case for the award winner based on his recorded Super Bowl box-score line, pivotal second-half or drive-sustaining plays, and game-clinching impact."""
 
 
 def store_sb_mvp(cur, season: int, week: int, article_id: int, persona: str, entry: dict) -> int:

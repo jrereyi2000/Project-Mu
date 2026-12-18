@@ -226,7 +226,7 @@ def _primer_targets(snap: LeagueSnapshot, count: int, used: set, used_games: set
                 f"Preview {_team_label(snap, team_id)} vs. "
                 f"{_team_label(snap, game['away_team_id'] if team_id == game['home_team_id'] else game['home_team_id'])} "
                 f"(game ID {game['game_id']}, {_excitement_phrase(game)}{', division game' if game['division_game'] else ''}) "
-                f"from the {snap.teams.get(team_id, {}).get('name', 'home')} locker room."
+                f"from the {snap.teams.get(team_id, {}).get('name', 'home')} beat."
             )
             targets.append(_game_target(snap, "MATCHUP_PRIMER", game, team_id, note))
     return targets
@@ -247,7 +247,7 @@ def _super_bowl_primer_targets(snap: LeagueSnapshot, used: set) -> list:
         used.add(team_id)
         targets.append(_game_target(
             snap, "SUPER_BOWL_PRIMER", game, team_id,
-            f"Preview the Super Bowl from the locker room of the {conf} champion, {_team_label(snap, team_id)}."
+            f"Preview the Super Bowl from the beat covering the {conf} champion, {_team_label(snap, team_id)}."
         ))
     return targets
 
@@ -336,15 +336,15 @@ def _crisis_beat_target(snap: LeagueSnapshot, used: set) -> dict | None:
     if game:
         opp_id = game["away_team_id"] if team_id == game["home_team_id"] else game["home_team_id"]
         note = (
-            f"Crisis beat / hot seat accountability: {_team_label(snap, team_id)} {crisis_reason}. "
+            f"Accountability story: {_team_label(snap, team_id)} {crisis_reason}. "
             f"Preview their matchup vs. {_team_label(snap, opp_id)} (game ID {game['game_id']}, {_excitement_phrase(game)}) "
-            f"from the {_team_label(snap, team_id)} locker room, interrogating coaching accountability and structural failure."
+            f"from the {_team_label(snap, team_id)} beat, examining coaching accountability and the team's recorded problems."
         )
         return _game_target(snap, "CRISIS_BEAT", game, team_id, note)
     else:
         note = (
-            f"Crisis beat / hot seat accountability: {_team_label(snap, team_id)} {crisis_reason}. "
-            f"Audit the coaching staff hot seat and structural crisis from the {_team_label(snap, team_id)} locker room."
+            f"Accountability story: {_team_label(snap, team_id)} {crisis_reason}. "
+            f"Examine the coaching staff's seat and the team's recorded problems from the {_team_label(snap, team_id)} beat."
         )
         return _team_target(snap, "CRISIS_BEAT", team_id, note)
 

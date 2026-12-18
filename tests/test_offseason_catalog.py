@@ -36,7 +36,7 @@ EXPECTED_OFFSEASON_TYPES = {
     },
     "FREE_AGENCY_SIGNING_GRADES": {
         "writers": ["YATES", "BARNWELL", "SANDO"],
-        "expected_hook": "Grade the marquee signings entered for this offseason, weighing player fit and team need against the risks supported by available information.",
+        "expected_hook": "Grade the notable signings supplied for this offseason, weighing fit, role and risk against the available facts.",
     },
     "NFL_DRAFT_CLASS_RECAP": {
         "writers": ["MEL_KIPER", "YATES", "BARNWELL"],
@@ -157,9 +157,8 @@ class TestOffseasonCatalog(unittest.TestCase):
     def test_free_agency_signing_grades_rules(self):
         """Strictly test FREE_AGENCY_SIGNING_GRADES rules:
         - Ban on numeric OVR
-        - Qualitative tiers defined (95-99, 90-94)
+        - Use the qualitative tier supplied in the facts packet; no OVR thresholds in prose
         - Prohibit calling players All-Pro without verification in awards table
-        - 90+ OVR scope only
         """
         entry = self.article_types["FREE_AGENCY_SIGNING_GRADES"]
         combined_text = (
@@ -173,11 +172,11 @@ class TestOffseasonCatalog(unittest.TestCase):
         )
 
         self.assertIn("STRICT NUMERIC OVR BAN", combined_text)
-        self.assertIn("Tier 1 superstar", combined_text)
-        self.assertIn("High-impact marquee starter", combined_text)
+        self.assertIn("qualitative tier", combined_text.lower())
         self.assertIn("awards", combined_text.lower())
         self.assertIn("All-Pro", combined_text)
-        self.assertIn("90+", combined_text)
+        self.assertNotIn("90+", combined_text)
+        self.assertNotIn("95–99", combined_text)
 
     def test_nfl_draft_class_recap_rules(self):
         """Strictly test NFL_DRAFT_CLASS_RECAP rules:

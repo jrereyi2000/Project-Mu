@@ -89,8 +89,8 @@ def prompt_rule() -> str:
         "CANONICAL QUOTE LEDGER RULE (D54): Every named quotation must come verbatim from the canonical quote "
         "ledger (`quote_ledger` in your brief or `get_quotes`). If the ledger has no quote for that person, "
         "paraphrase or analyze; never invent a named quote. Head coaches are quoted only word for word from "
-        "their press conference transcript (`press_conference` / `get_press_conference`). Anonymous colour "
-        "('an NFC executive,' 'a rival scout') may still be invented for prose only; it is never voiced."
+        "their press conference transcript (`press_conference` / `get_press_conference`). Do not invent anonymous "
+        "sources or quote them; present outside perspective as your own analysis, never as a sourced quote."
     )
 
 

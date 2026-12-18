@@ -5,6 +5,7 @@ Run: python3 -m unittest tests.test_writer_config
 import ast
 import json
 import os
+import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -184,19 +185,18 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn('brief_for_agent["team_transactions"]', src)
 
     def test_playoff_autopsy_audits_the_coaching_staff(self):
-        """Section 4 is a coaching-staff accountability audit with a concrete verdict (Agent 2)."""
+        """The format brief keeps the coaching-staff accountability audit without a mandated numbered skeleton."""
         entry = self.article_types["PLAYOFF_AUTOPSY"]
         autonomy = entry["curatorial_autonomy"]
-        for phrase in ("get_coach_profile", "Tenure:", "Playoff record with the team:", "Game management:"):
+        for phrase in ("get_coach_profile", "Tenure:", "Playoff record with the team:", "Game management:",
+                       "fourth-down", "red-zone", "third-down"):
             self.assertIn(phrase, autonomy)
         structure = entry["structure_directive"]
-        self.assertIn("4. Coaching Staff Accountability & Seat Temperature:\n"
-                      "Use a ## header (e.g., ## The Hot Seat & Coordinator Cross-Examination).", structure)
-        section4 = structure.split("4. Coaching Staff Accountability")[1].split("5. The Spring Mandate")[0]
-        for phrase in ("ultimatum", "red-zone", "fourth-down", "third-down", "get_team_efficiency_profile",
-                       "dismissal, coordinator overhaul, or ascending foundation patience"):
-            self.assertIn(phrase, section4)
-        self.assertNotIn("Front Office & Coaching Seat Temperature", structure)
+        self.assertIn("get_coach_profile", structure)
+        self.assertIn("get_team_efficiency_profile", structure)
+        self.assertIn("no fixed numbered template", structure)
+        self.assertNotIn("4. Coaching Staff Accountability & Seat Temperature:", structure)
+        self.assertNotIn("1. The Scene of the Crash", structure)
 
     def test_player_splits_are_registered_and_hooked_up(self):
         with open(os.path.join(ROOT, "newsroom", "swarm_dispatcher.py")) as f:
@@ -221,15 +221,18 @@ class WriterConfigTests(unittest.TestCase):
         self.assertEqual(info["allowed_writers"], ["SANDO", "BARNWELL"])
         self.assertEqual(info["structure_source"], "article")
         queried = " ".join(info["data_queried"])
-        for tool in ("R_rating", "Picks 1-18", "get_coach_of_the_year_race", "get_coach_profile"):
+        for tool in ("Picks 1-18", "get_coach_of_the_year_race", "get_coach_profile"):
             self.assertIn(tool, queried)
-        headers = ["# The Black Monday Verdicts", "## The Firing Line: Severe Underperformance vs. Talent",
-                   "## On the Bubble: Ultimatum Years & Scheme Mandates", "### The Safe Seats: Talent Deficit Pardons"]
         st = info["structure_directive"]
-        self.assertEqual([st.index(h) for h in headers], sorted(st.index(h) for h in headers))
+        self.assertIn("FORMAT BRIEF", st)
+        self.assertNotIn("using these exact headers", st)
+        self.assertNotIn("# The Black Monday Verdicts", st)
+        for phrase in ("Firing Line", "On the Bubble", "Safe Seats", "descriptive headings of your own choosing"):
+            self.assertIn(phrase, st)
         cur = info["curatorial_autonomy"]
-        for phrase in ("get_draft_order", "get_coach_of_the_year_race", "-1.5", "COACHING DATA:", "never turn them into percentages"):
+        for phrase in ("get_draft_order", "get_coach_of_the_year_race", "COACHING DATA:", "never turn them into percentages"):
             self.assertIn(phrase, cur)
+        self.assertNotIn("-1.5", cur)
 
     def test_roundtable_is_always_the_panel(self):
         self.assertEqual(self.article_types["SUPER_BOWL_ROUNDTABLE_CONSENSUS"]["allowed_writers"], ["ROUNDTABLE_PANEL"])
@@ -393,9 +396,9 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn("picks 1–28", autonomy)
         for field in ("`locked`", "`selection_status`", "`position` filter"):
             self.assertIn(field, autonomy)
-        self.assertIn("0.35", autonomy)
-        self.assertIn("Purgatory Penalty", autonomy)
-        self.assertIn("picks 12–20", autonomy)
+        # Internal selection thresholds stay in the desk/brief, not the prose instructions.
+        for old_threshold in ("0.35", "Purgatory Penalty", "picks 12–20"):
+            self.assertNotIn(old_threshold, autonomy)
         self.assertIn("Never invent a prospect", autonomy)
         self.assertIn("null", autonomy)
         structure = blueprint["structure_directive"]
@@ -404,8 +407,7 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn("3–4 Featured Franchises", structure)
 
     def test_super_bowl_media_interview_audit_coach_milestones(self):
-        """SUPER_BOWL_MEDIA_INTERVIEW_AUDIT queries get_coach_profile, mandates it in curatorial autonomy,
-        and contrasts dynasty validation vs first-time participant pressure in structure Sections 1 & 2."""
+        """The media notebook is quote-led and uses ledger/press-transcript quotes only, with coach profiles."""
         info = self.article_types["SUPER_BOWL_MEDIA_INTERVIEW_AUDIT"]
         queried = " ".join(info.get("data_queried", []))
         self.assertIn("Career Postseason & Super Bowl Coaching Records (get_coach_profile)", queried)
@@ -415,16 +417,16 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn("get_coach_profile", curatorial)
         for phrase in ("both head coaches", "career postseason records", "Super Bowl wins/losses", "tenure length"):
             self.assertIn(phrase.lower(), curatorial.lower())
+        self.assertIn("quote-led", curatorial.lower())
+        self.assertIn("no invented named or anonymous quotes", curatorial.lower())
 
         structure = info.get("structure_directive", "")
-        sections = structure.split("\n\n")
-        sec1 = [s for s in sections if s.strip().startswith("1.")][0]
-        sec2 = [s for s in sections if s.strip().startswith("2.")][0]
-
-        for sec in (sec1, sec2):
-            self.assertIn("dynasty validation", sec)
-            self.assertIn("first-time participant", sec)
-            self.assertIn("Super Bowl media circus", sec)
+        self.assertIn("FORMAT BRIEF", structure)
+        self.assertIn("verbatim quotes", structure.lower())
+        self.assertIn("do not score who won the media week", structure.lower())
+        self.assertNotIn("1. The Temperature Check", structure)
+        self.assertNotIn("body-language psychology", structure)
+        self.assertNotIn("psychological and narrative audit", structure.lower())
 
     def test_franchise_state_of_the_union_rookie_coach_alignment(self):
         """FRANCHISE_STATE_OF_THE_UNION includes draft order and mock draft tools in data_queried and Coach-Rookie Alignment Test."""
@@ -445,7 +447,7 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn("clean coaching break", curatorial)
 
     def test_super_bowl_comprehensive_preview_coaching_and_efficiency(self):
-        """SUPER_BOWL_COMPREHENSIVE_PREVIEW mandates coaching matchup tendencies and situational efficiency."""
+        """The Super Bowl preview brief covers coaching tendencies and situational efficiency without a mega-template."""
         sb_config = self.article_types["SUPER_BOWL_COMPREHENSIVE_PREVIEW"]
         queried = " ".join(sb_config["data_queried"])
         self.assertIn("get_matchup_edges", queried)
@@ -461,7 +463,7 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn("get_team_efficiency_profile", curatorial)
 
         structure = sb_config["structure_directive"]
-        self.assertIn("4. The Chess Match: Coordinators and Scheme Exploitation:", structure)
+        self.assertIn("FORMAT BRIEF", structure)
         self.assertIn("pass lean", structure)
         self.assertIn("fourth-down aggressiveness", structure)
         self.assertIn("defensive front", structure)
@@ -469,25 +471,26 @@ class WriterConfigTests(unittest.TestCase):
         self.assertIn("red-zone touchdown conversion rates", structure)
         self.assertIn("third-down ranks", structure)
         self.assertIn("get_team_efficiency_profile", structure)
+        self.assertNotIn("4. The Chess Match", structure)
+        self.assertNotIn("mega-preview", structure.lower())
 
     def test_super_bowl_historical_stakes_config(self):
-        """Week 22 Slot 8 legacy column: HC + QB joint historical stakes (CHADIHA & SIMMONS)."""
+        """Week 22 Slot 8 legacy column: HC + QB legacy stakes (CHADIHA & SIMMONS), no metric names or #1 section."""
         self.assertIn("SUPER_BOWL_HISTORICAL_STAKES", self.article_types)
         info = self.article_types["SUPER_BOWL_HISTORICAL_STAKES"]
         self.assertEqual(sorted(info["allowed_writers"]), ["CHADIHA", "SIMMONS"])
-        for metric in (
-            "Quarterback Playoff Clout (S_playoff)",
-            "Awards Equity (A_awards)",
-            "Head-Coach Profile (get_coach_profile)",
-            "Legacy Floor (S_all-time)",
-        ):
-            self.assertIn(metric, info["data_queried"])
+        self.assertIn("Head-Coach Profile (get_coach_profile)", info["data_queried"])
+        self.assertNotIn("S_all-time", " ".join(info["data_queried"]))
+        self.assertNotIn("A_awards", " ".join(info["data_queried"]))
+        self.assertNotIn("S_playoff", " ".join(info["data_queried"]))
 
         st = info["structure_directive"]
-        self.assertIn("# 1. The Historical Crucible", st)
-        self.assertIn("## 2. Tandem A: [Coach] & [QB] (Dynasty vs. Validation)", st)
-        self.assertIn("## 3. Tandem B: [Coach] & [QB] (The Breakthrough)", st)
-        self.assertIn("### 4. Hall of Fame & Canton Implications", st)
+        self.assertIn("FORMAT BRIEF", st)
+        self.assertIn("coach-quarterback tandems", st)
+        self.assertIn("never use a top-level # section header", st)
+        self.assertNotIn("# 1. The Historical Crucible", st)
+        self.assertNotIn("## 2. Tandem A", st)
+        self.assertNotIn("### 4. Hall of Fame", st)
 
         self.assertIn("get_coach_profile", info["curatorial_autonomy"])
         self.assertIn("COACHING DATA:", info["curatorial_autonomy"])
@@ -497,16 +500,241 @@ class WriterConfigTests(unittest.TestCase):
         w22_slots = dict(postseason_slates[22])
         self.assertEqual(w22_slots["Slot 8"], "SUPER_BOWL_HISTORICAL_STAKES")
 
-    def test_progress_reports_query_draft_order_and_weigh_purgatory_capital(self):
+    def test_progress_reports_query_draft_order_and_weigh_draft_capital(self):
         """LOCAL_SEASON_PROGRESS_REPORT and SEASON_PROGRESS_AUDIT query get_draft_order
-        and weigh remaining schedule against projected draft capital for purgatory teams (handoff, Agent 9)."""
+        and weigh remaining schedule against projected draft capital in plain terms."""
         for key in ("LOCAL_SEASON_PROGRESS_REPORT", "SEASON_PROGRESS_AUDIT"):
             config = self.article_types[key]
             queried = " ".join(config["data_queried"])
             self.assertIn("get_draft_order", queried, f"{key} missing get_draft_order in data_queried")
             curatorial = config["curatorial_autonomy"]
-            self.assertIn("Purgatory Penalty", curatorial, f"{key} missing Purgatory Penalty in curatorial_autonomy")
+            self.assertNotIn("Purgatory Penalty", curatorial, f"{key} still names an internal selection metric")
             self.assertIn("draft capital", curatorial, f"{key} missing draft capital weighing in curatorial_autonomy")
+
+
+class PromptRealismTests(unittest.TestCase):
+    """Track A prompt/config realism pass (HANDOFF M-5939): style guard, quotes/canon, no skeletons, quotas, metrics, cliches."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.article_types = load("article_types.json", "article_types")
+        cls.writer_structures = load("article_structure_directives.json")
+        cls.curatorial = load("curatorial_autonomy_directives.json")
+        cls.fantasy_writers = load("fantasy_writers.json")
+        cls.overrides = load("playoff_overrides.json", "playoff_overrides")
+        with open(os.path.join(ROOT, "newsroom", "swarm_dispatcher.py")) as f:
+            cls.dispatcher_src = f.read()
+        cls.config_files = ["article_types.json", "article_structure_directives.json",
+                            "curatorial_autonomy_directives.json", "fantasy_writers.json",
+                            "playoff_overrides.json"]
+        cls.config_texts = {}
+        for name in cls.config_files:
+            with open(os.path.join(CONFIG_DIR, name)) as f:
+                raw = f.read()
+            if name.endswith(".json") and name != "article_types.json":
+                data = json.loads(raw)
+                texts = []
+
+                def collect(x):
+                    if isinstance(x, str):
+                        texts.append(x)
+                    elif isinstance(x, list):
+                        for i in x:
+                            collect(i)
+                    elif isinstance(x, dict):
+                        for i in x.values():
+                            collect(i)
+                collect(data)
+                cls.config_texts[name] = "\n".join(texts)
+            elif name == "article_types.json":
+                texts = []
+                for info in cls.article_types.values():
+                    for k, v in info.items():
+                        if k in ("allowed_writers", "writer_display_names", "structure_source"):
+                            continue
+                        if isinstance(v, str):
+                            texts.append(v)
+                        elif isinstance(v, list):
+                            texts.extend(str(i) for i in v)
+                cls.config_texts[name] = "\n".join(texts)
+            else:
+                cls.config_texts[name] = raw
+
+    def _structure_directives(self):
+        return [(k, v["structure_directive"]) for k, v in self.article_types.items() if v.get("structure_directive")]
+
+    def _override_texts(self):
+        return [(o["override_name"], f, o.get(f) or "")
+                for entries in self.overrides.values() for o in entries
+                for f in ("directive_override", "curatorial_autonomy_override", "structure_directive_override")]
+
+    def test_jr_anti_ai_style_guard_is_in_the_shared_prompt(self):
+        src = self.dispatcher_src
+        self.assertIn("ANTI-AI STYLE GUARD:", src)
+        self.assertIn("Do not overuse hyphens or em dashes", src)
+        self.assertIn("No em-dash chains, no stacked hyphenated compounds; default to commas and periods", src)
+        self.assertIn('Do not use the "It\'s not X, it\'s Y" or "not just X but Y" antithesis construction', src)
+        self.assertIn('No boilerplate openings ("In a league where...", "Let\'s dive in")', src)
+        self.assertIn('no generic summary endings ("At the end of the day", "In conclusion")', src)
+        self.assertIn("no rule-of-three padding", src)
+        self.assertIn('no "more than just"', src)
+        self.assertIn("Vary sentence length and sentence openings", src)
+        self.assertIn("use concrete verbs", src)
+
+    def test_d54_quote_and_canon_rule_replaces_invented_texture(self):
+        src = self.dispatcher_src
+        self.assertIn("CANON, QUOTES & TEXTURE (D54):", src)
+        self.assertIn("canonical quote ledger or press transcript", src)
+        self.assertIn("`get_quotes`, `quote_ledger`, `press_conference`", src)
+        self.assertIn("No invented named quotes", src)
+        self.assertIn("Do not invent anonymous sources", src)
+        self.assertIn("Do not invent snaps, play calls, pressures, coverages", src)
+        self.assertIn("The game script and box score are the complete record", src)
+        for old in ("invent the texture", "Anonymous colour", "free to invent",
+                    "may be quoted as before", "Coordinators, players and team captains",
+                    "GAME SCRIPTS ARE CANON", "QUOTE PROVENANCE & GROUNDEDNESS RULE",
+                    "invent an anonymous quote", "must invent an anonymous"):
+            self.assertNotIn(old, src)
+            for name, text in self.config_texts.items():
+                self.assertNotIn(old, text, f"{old} still in {name}")
+
+    def test_film_and_tape_claims_are_removed(self):
+        for name, text in self.config_texts.items():
+            low = text.lower()
+            for old in ("film room", "cover 3 match", "quarters, cover 1 robber",
+                        "footwork, release point", "interior pass rush vs. center/guard",
+                        "psychological and narrative audit", "film-charting observations"):
+                self.assertNotIn(old, low, f"{old} still in {name}")
+            if name != "article_structure_directives.json":
+                pass
+        self.assertIn("never claim to have charted coverages, pressures or mechanics", self.dispatcher_src)
+        self.assertIn("Never say \"on film\" or \"the tape shows\"", self.dispatcher_src)
+        self.assertIn("Never claim charted footwork", self.writer_structures["JOYNER"])
+
+    def test_forced_numbered_skeletons_removed_across_types(self):
+        for tid, st in self._structure_directives():
+            self.assertNotRegex(st, r"(?m)^\s*1\.\s", f"{tid} still has a numbered section skeleton")
+            self.assertIn("FORMAT BRIEF", st, tid)
+        for name, text in self.writer_structures.items():
+            self.assertNotRegex(text, r"(?m)^\s*1\.\s", f"{name} writer directive still has a numbered skeleton")
+            self.assertIn("OPTIONAL FORMAT DEVICES", text, name)
+        for oname, field, text in self._override_texts():
+            self.assertNotRegex(text, r"(?m)^\s*1\.\s", f"{oname} {field} still has a numbered skeleton")
+
+    def test_word_quotas_are_target_ranges_and_contradictions_fixed(self):
+        for tid, st in self._structure_directives():
+            self.assertNotIn("approx.", st, tid)
+            self.assertNotRegex(st.lower(), r"at least \d[\d,]* words", f"{tid} still has a word floor")
+        slate = self.article_types["SLATE_LOOKAHEAD_PREDICTIONS"]["structure_directive"]
+        self.assertIn("900–1,400 words", slate)
+        self.assertNotIn("2,000–2,500", slate)
+        self.assertIn("15–45 word reason", slate)
+        power = self.article_types["POWER_RANKINGS"]["structure_directive"]
+        self.assertIn("1,200–1,800 words", power)
+        self.assertNotIn("1,800–2,400", power)
+        self.assertNotIn("exactly 3 to 4", power)
+        for tid in ("FANTASY_START_SIT", "FANTASY_RANKINGS_TIERS", "FANTASY_WAIVER_WIRE"):
+            st = self.article_types[tid]["structure_directive"]
+            self.assertIn("table", st.lower(), tid)
+        self.assertIn("compact table", self.article_types["FANTASY_START_SIT"]["structure_directive"].lower())
+        self.assertIn("500–600 words of prose", self.article_types["FANTASY_RANKINGS_TIERS"]["structure_directive"])
+
+    def test_internal_metrics_and_translation_table_removed_from_prompts(self):
+        src = self.dispatcher_src
+        for old in ("Instead of \"Offensive Pace (P)\"", "national cultural footprint",
+                    "media gravity", "perennial All-Pro pedigree", "championship pedigree",
+                    "Empty Calories Suppressor", "PROHIBITED INTERNAL METRIC SYMBOLS",
+                    "tactical mandates"):
+            self.assertNotIn(old.lower(), src.lower(), old)
+        metrics = ("Pop_player", "Awards Equity", "Legacy Floor", "Base Market Gravity",
+                   "Market Gravity", "SpikeIndex", "Purgatory Penalty", "Blue-Chip Pedigree",
+                   "Under-25 Production", "Y_prod", "P_draft", "R_rating", "M_pos",
+                   "Upset Leverage", "Playoff Clout", "Empty Calories", "Trajectory Multiplier",
+                   "Opponent-Adjusted Game Credit", "S_all-time", "A_awards", "S_playoff",
+                   "T_success")
+        for name, text in self.config_texts.items():
+            for metric in metrics:
+                self.assertNotIn(metric, text, f"{metric} still in {name}")
+        self.assertIn("Use a number only when it changes the point", src)
+        self.assertIn("Never force a metric callout", src)
+
+    def test_banned_cliche_contradictions_and_hype_words_removed_from_configs(self):
+        clichés = ("paper tiger", "championship pedigree", "existential", "litmus test",
+                   "house of cards", "blueprint to victory", "look no further than",
+                   "smoke and mirrors", "fool's gold", "silver lining", "ticking time bomb",
+                   "in the crucible of", "the mood inside the locker room", "That's the list.")
+        hype = ("definitive", "comprehensive", "authoritative", "exhaustive", "rigid",
+                "epic", "pantheon", "immortal", "mega", "prestige")
+        for name, text in self.config_texts.items():
+            low = text.lower()
+            for phrase in clichés:
+                self.assertNotIn(phrase.lower(), low, f"{phrase} still in {name}")
+            for word in hype:
+                self.assertNotRegex(low, r"\b" + re.escape(word) + r"\b", f"{word} still in {name}")
+        self.assertIn("Plain, specific prose: use concrete verbs", self.dispatcher_src)
+        self.assertIn("Short list of stock phrases to avoid", self.dispatcher_src)
+
+    def test_selection_thresholds_removed_from_prose_instructions(self):
+        text = "\n".join(self.config_texts.values())
+        for threshold in ("0.35", "-1.5", "90+", "picks 12–20"):
+            self.assertNotIn(threshold, text, threshold)
+        for phrase in ("must adopt one of", "Do not select a stable", "Do not pick the star Quarterback"):
+            self.assertNotIn(phrase, text, phrase)
+        self.assertIn("Choose the most newsworthy", self.dispatcher_src +
+                      "\n".join(self.config_texts.values()))
+
+    def test_headline_lead_and_ending_rules_are_natural(self):
+        src = self.dispatcher_src
+        self.assertIn("ARTICLE TITLE & EXCERPT PUBLISHING FORMAT", src)
+        self.assertIn("# [Headline]", src)
+        self.assertIn("> **EXCERPT:**", src)
+        self.assertIn("news-first for recaps, news, picks, grades, rankings and beat reports", src)
+        self.assertIn("Plain declaratives, questions and colons are all fine", src)
+        self.assertIn("ENDINGS: end when the last supported point is made", src)
+        for old in ("Anti-Colon Rule", "Bold Declarative Statement", "Provocative Question",
+                    "Narrative Hook", "Quote / Soundbite", "Analytical Thesis",
+                    "no more than 1 in 4"):
+            self.assertNotIn(old, src)
+        for name, text in self.config_texts.items():
+            low = text.lower()
+            for old in ("walk-off conclusion", "poetic outro", "the final whistle",
+                        "the bad beat", "the sunday mandate", "five-template headline"):
+                self.assertNotIn(old, low, f"{old} still in {name}")
+        cur = self.article_types["LOCAL_POSTGAME_REPORT_CARD"]["structure_directive"].lower()
+        self.assertIn("do not force a composite grade", cur)
+        self.assertIn("unit grades", cur)
+        self.assertIn("stock report", cur)
+
+    def test_sourcing_and_uncertainty_block_present(self):
+        src = self.dispatcher_src
+        self.assertIn("SOURCING & UNCERTAINTY:", src)
+        self.assertIn("Attribute recorded facts in plain words", src)
+        self.assertIn("Label predictions and projections as predictions", src)
+        self.assertIn("Keep separate what the data shows from what it suggests", src)
+
+    def test_parse_required_machine_lines_still_specified(self):
+        self.assertIn("Projected Final: [Winner] [Score], [Loser] [Score]",
+                      self.article_types["SLATE_LOOKAHEAD_PREDICTIONS"]["structure_directive"])
+        self.assertIn("Projected Final: [Team Name] [Score], [Opponent Name] [Score]",
+                      self.article_types["LOCAL_MATCHUP_PRIMER"]["structure_directive"])
+        self.assertIn("## Super Bowl MVP: [Player Full Name], [Position], [Team Name]",
+                      self.article_types["SUPER_BOWL_GAME_RECAP"]["structure_directive"])
+        self.assertIn("## [Rank]. [City] [Team] ([W-L]) (Previous: N | Change: ±N)",
+                      self.article_types["POWER_RANKINGS"]["structure_directive"])
+        self.assertIn("## [Pick Number]. [Team Name]: [Prospect Name], [Position], [School]",
+                      self.article_types["OFFSEASON_MOCK_DRAFT"]["structure_directive"])
+        self.assertIn("- **[Slot]**: [Player Full Name], [City Team Name or Abbreviation] — [1-sentence rationale]",
+                      self.article_types["OFFICIAL_AP_ALL_PRO_ROSTER"]["structure_directive"])
+        self.assertIn("[Analyst Name]: [Winning Team] [Score], [Losing Team] [Score]",
+                      self.article_types["SUPER_BOWL_ROUNDTABLE_CONSENSUS"]["structure_directive"])
+        winners = [o for o in self.overrides["AWARDS_TRACKER"] if o["override_name"] == "AWARDS_WINNERS"][0]
+        for header in ("## MVP: [Player Full Name], [Position], [Team Name]",
+                       "## OPOY: [Player Full Name], [Position], [Team Name]",
+                       "## OROY: [Player Full Name], [Position], [Team Name]",
+                       "## DPOY: [Player Full Name], [Position], [Team Name]",
+                       "## DROY: [Player Full Name], [Position], [Team Name]",
+                       "## Coach of the Year: [Coach Full Name], [Team Name]"):
+            self.assertIn(header, winners["structure_directive_override"])
 
 
 if __name__ == "__main__":
