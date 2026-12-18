@@ -445,6 +445,7 @@ namespace MuHarness
         {
             var project = new Frosty.Core.FrostyProject();
             if (!File.Exists(path)) return project;
+            EbxWriterUnblock.EnsureTypeTablesRepaired();
             var t = typeof(Frosty.Core.FrostyProject);
             Field(t, "filename").SetValue(project, path);
             var mig = t.GetField("requiresSchemaMigrationBackup", AnyField);
@@ -485,6 +486,7 @@ namespace MuHarness
 
         internal static void Save(Frosty.Core.FrostyProject project, string path)
         {
+            EbxWriterUnblock.EnsureTypeTablesRepaired();
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             project.Save(path, true);
@@ -1516,8 +1518,10 @@ namespace MuHarness
                 throw new HarnessException(writerBlockError + " | raw RIFF clone fallback unavailable: " + reason);
 
             EbxAsset readback = RawRiffEbx.ReadBackRiff(patched);
+            Guid expectedRoot;
+            bool rootMatch = original.RootInstanceGuid == Guid.Empty || !exportedMap.TryGetValue(original.RootInstanceGuid, out expectedRoot) || readback == null || readback.RootInstanceGuid == expectedRoot;
             if (readback == null || !readback.IsValid || readback.Objects.Count() != original.Objects.Count() ||
-                readback.FileGuid != newFileGuid)
+                readback.FileGuid != newFileGuid || !rootMatch)
                 throw new HarnessException(writerBlockError + " | raw RIFF clone failed read-back verification");
 
             var added = Boot.Am.AddEbx(destination, readback, bundles);
@@ -4684,12 +4688,25 @@ namespace MuHarness
             foreach (var kv in exportedMap)
             {
                 var hits = FindAll(patched, efix.DataOffset, efix.Size, kv.Key.ToByteArray());
-                if (hits.Count != 1)
+                if (hits.Count == 1)
+                {
+                    Buffer.BlockCopy(kv.Value.ToByteArray(), 0, patched, hits[0], 16);
+                    continue;
+                }
+                if (hits.Count > 1)
                 {
                     reason = "expected 1 exported ClassGuid " + kv.Key + " in EFIX, found " + hits.Count;
                     return null;
                 }
-                Buffer.BlockCopy(kv.Value.ToByteArray(), 0, patched, hits[0], 16);
+                // RIFF EBX stores each exported instance's 16-byte GUID inline in EBXD
+                // at the start of that exported object's data block, not in EFIX.
+                var ebxdHits = FindAll(patched, ebxd.DataOffset, ebxd.Size, kv.Key.ToByteArray());
+                if (ebxdHits.Count != 1)
+                {
+                    reason = "expected 1 exported ClassGuid " + kv.Key + " in EFIX or EBXD, found EFIX=" + hits.Count + " EBXD=" + ebxdHits.Count;
+                    return null;
+                }
+                Buffer.BlockCopy(kv.Value.ToByteArray(), 0, patched, ebxdHits[0], 16);
             }
 
             var oldNameBytes = Encoding.UTF8.GetBytes(oldName + "\0");
@@ -5344,14 +5361,40 @@ namespace MuHarness
             TryRepairTypeTables();
         }
 
+        static void EnsureSharedTypeDescriptorsLoaded()
+        {
+            var r2 = FindFrostyType("FrostySdk.IO.EbxReaderV2");
+            if (r2 == null || Boot.Fs == null || !Boot.InitfsLoaded) return;
+            var stdField = r2.GetField("std", AnyMember);
+            var patchField = r2.GetField("patchStd", AnyMember);
+            if (stdField == null || stdField.GetValue(null) != null) return;
+            var stdType = FindFrostyType("FrostySdk.IO.EbxSharedTypeDescriptors");
+            if (stdType == null) return;
+            try
+            {
+                var ctor2 = stdType.GetConstructor(AnyMember, null, new[] { typeof(FileSystemManager), typeof(string) }, null);
+                var ctor3 = stdType.GetConstructor(AnyMember, null, new[] { typeof(FileSystemManager), typeof(string), typeof(bool) }, null);
+                if (ctor2 != null && Boot.Fs.HasFileInMemoryFs("SharedTypeDescriptors.ebx"))
+                    stdField.SetValue(null, ctor2.Invoke(new object[] { Boot.Fs, "SharedTypeDescriptors.ebx" }));
+                if (patchField != null && patchField.GetValue(null) == null && Boot.Fs.HasFileInMemoryFs("SharedTypeDescriptors_patch.ebx"))
+                {
+                    if (ctor3 != null) patchField.SetValue(null, ctor3.Invoke(new object[] { Boot.Fs, "SharedTypeDescriptors_patch.ebx", true }));
+                    else if (ctor2 != null) patchField.SetValue(null, ctor2.Invoke(new object[] { Boot.Fs, "SharedTypeDescriptors_patch.ebx" }));
+                }
+            }
+            catch { }
+        }
+
         /// <summary>
         /// Attempts in-process reconciliation between FrostySdk's SharedTypeDescriptors (std vs
-        /// patchStd) and TypeLibrary GUID tables so 3487906 patch descriptors are visible to
-        /// EbxWriterRiff.GetClass(Guid). Non-destructive: never overwrites existing entries.
+        /// patchStd) and TypeLibrary GUID tables so 3487906/3495249 patch descriptors and missing
+        /// SDK enum/type descriptors are visible to EbxWriterRiff.GetClass(Guid). Non-destructive:
+        /// never overwrites existing entries.
         /// </summary>
         static JObj TryRepairTypeTables()
         {
             repairAttempted = true;
+            EnsureSharedTypeDescriptorsLoaded();
             int patched = 0;
             var actions = new List<string>();
             var tables = new List<KeyValuePair<string, object>>();
@@ -5414,6 +5457,15 @@ namespace MuHarness
             {
                 patched += aliased;
                 actions.Add("registered " + aliased + " TypeLibrary/descriptor Guid alias(es)");
+            }
+
+            // Register concrete SDK types (e.g. enums like ThemeType / ScoreHud) whose TypeInfoGuid
+            // is absent from SharedTypeDescriptors.ebx so EbxWriterRiff.GetClass(Guid) does not throw.
+            int synthesized = RegisterMissingSdkDescriptors();
+            if (synthesized > 0)
+            {
+                patched += synthesized;
+                actions.Add("registered " + synthesized + " missing SDK descriptor(s) in EbxReaderV2.std");
             }
 
             lastRepairReport = new JObj()
@@ -5577,9 +5629,84 @@ namespace MuHarness
                     {
                         try { map[sdkPair.Key] = kv.Value; added++; } catch { }
                     }
+                    foreach (var tig in sdkPair.Value.GetCustomAttributes(typeof(FrostySdk.Attributes.TypeInfoGuidAttribute), false)
+                        .Cast<FrostySdk.Attributes.TypeInfoGuidAttribute>())
+                    {
+                        if (!map.Contains(tig.Guid))
+                        {
+                            try { map[tig.Guid] = kv.Value; added++; } catch { }
+                        }
+                    }
                 }
             }
             return added;
+        }
+
+        static int RegisterMissingSdkDescriptors()
+        {
+            var r2 = FindFrostyType("FrostySdk.IO.EbxReaderV2");
+            if (r2 == null) return 0;
+            var stdField = r2.GetField("std", AnyMember);
+            var stdObj = stdField == null ? null : stdField.GetValue(null);
+            if (stdObj == null) return 0;
+
+            var stdClasses = FindListByFieldName(stdObj, "classes");
+            var stdFields = FindListByFieldName(stdObj, "fields");
+            var stdGuids = FindListByFieldName(stdObj, "guid");
+            var stdMapping = FindGuidDict(stdObj);
+            if (stdClasses == null || stdFields == null || stdGuids == null || stdMapping == null) return 0;
+
+            int registered = 0;
+            foreach (var sdkType in TypeLibrary.GetConcreteTypes())
+            {
+                var tigs = sdkType.GetCustomAttributes(typeof(FrostySdk.Attributes.TypeInfoGuidAttribute), false)
+                    .Cast<FrostySdk.Attributes.TypeInfoGuidAttribute>().ToList();
+                if (tigs.Count == 0) continue;
+                bool alreadyMapped = false;
+                for (int i = 0; i < tigs.Count; i++)
+                {
+                    if (stdMapping.Contains(tigs[i].Guid)) { alreadyMapped = true; break; }
+                }
+                if (alreadyMapped) continue;
+
+                var meta = (FrostySdk.Attributes.EbxClassMetaAttribute)Attribute.GetCustomAttribute(
+                    sdkType, typeof(FrostySdk.Attributes.EbxClassMetaAttribute), false);
+                if (meta == null) continue;
+
+                var newCls = new EbxClass();
+                newCls.Name = sdkType.Name;
+                newCls.NameHash = unchecked((uint)Frosty.Hash.Fnv1.HashString(sdkType.Name));
+                newCls.Type = meta.Flags;
+                newCls.Alignment = sdkType.IsEnum ? (byte)0 : meta.Alignment;
+                newCls.Size = sdkType.IsEnum ? (ushort)0 : meta.Size;
+                newCls.FieldIndex = stdFields.Count;
+                newCls.FieldCount = 0;
+
+                if (sdkType.IsEnum)
+                {
+                    foreach (var en in Enum.GetNames(sdkType))
+                    {
+                        var ef = new EbxField();
+                        ef.Name = en;
+                        ef.NameHash = unchecked((uint)Frosty.Hash.Fnv1.HashString(en));
+                        ef.DataOffset = unchecked((uint)(Convert.ToInt64(Enum.Parse(sdkType, en)) & 0xFFFFFFFFL));
+                        stdFields.Add(ef);
+                        newCls.FieldCount++;
+                    }
+                }
+
+                int idx = stdClasses.Count;
+                newCls.Index = idx;
+                stdClasses.Add(newCls);
+                while (stdGuids.Count < idx) stdGuids.Add(Guid.Empty);
+                stdGuids.Add(tigs[tigs.Count - 1].Guid);
+                for (int i = 0; i < tigs.Count; i++)
+                {
+                    if (!stdMapping.Contains(tigs[i].Guid)) stdMapping[tigs[i].Guid] = idx;
+                }
+                registered++;
+            }
+            return registered;
         }
 
         static bool VerifyRoundTrip(byte[] bytes, EbxAsset original)

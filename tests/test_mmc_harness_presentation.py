@@ -1179,3 +1179,80 @@ def test_mmc_harness_import_cas_chunk_requires_owner_graph_reference():
     modify = body.index("Boot.Am.ModifyChunk(chunkGuid")
     assert check < modify
     assert "is not referenced by owner" in body
+
+
+def test_mmc_harness_unblocks_3495249_sdk_descriptors_and_patches_ebxd_guids():
+    """M-5959: RegisterMissingSdkDescriptors unblocks ThemeType/ScoreHud EbxWriterRiff.GetClass(Guid),
+    Projects.Open/Save repair EbxReaderV2.std, and RawRiffEbx.PatchCloneIdentity falls back to EBXD."""
+    src = MMC_CS.read_text(encoding="utf-8")
+    assert "EnsureSharedTypeDescriptorsLoaded()" in src
+    assert "RegisterMissingSdkDescriptors()" in src
+    assert "TypeInfoGuidAttribute" in src
+    assert "newCls.Index = idx;" in src
+    assert "newCls.Alignment = sdkType.IsEnum ? (byte)0 : meta.Alignment;" in src
+    assert "newCls.Size = sdkType.IsEnum ? (ushort)0 : meta.Size;" in src
+
+    m_open = re.search(r"internal static Frosty\.Core\.FrostyProject Open\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_open is not None and "EbxWriterUnblock.EnsureTypeTablesRepaired();" in m_open.group("body")
+    m_save = re.search(r"internal static void Save\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_save is not None and "EbxWriterUnblock.EnsureTypeTablesRepaired();" in m_save.group("body")
+
+    m_patch = re.search(r"internal static byte\[\] PatchCloneIdentity\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_patch is not None
+    patch_body = m_patch.group("body")
+    assert "ebxd.DataOffset, ebxd.Size" in patch_body
+    assert "expected 1 exported ClassGuid" in patch_body
+
+
+def test_real_harness_ebx_clone_unblocks_3495249_presentation_templates(
+    real_harness_exe: Path, tmp_path: Path
+):
+    """M-5959 real-binary regression: ScoreHud_MH/TN/SN/FOX, ScoreHud_Flag_MH, watermark, and BottomlineTickerController."""
+    def run(*argv: str) -> dict:
+        reason = _game_running_skip_reason()
+        if reason:
+            _loud_skip(reason)
+        proc = subprocess.run(
+            [str(real_harness_exe), *argv], capture_output=True, text=True, timeout=180
+        )
+        lines = [ln for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
+        assert lines, f"no JSON from {argv}: {proc.stdout!r} {proc.stderr[-400:]!r}"
+        payload = json.loads(lines[-1])
+        assert proc.returncode == 0 and payload.get("ok") is True, payload
+        return payload
+
+    diag = run("ebx-diag", "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH")
+    assert diag["verdict"] == "UNBLOCKED"
+    assert diag["unblock_probe"]["unblocked"] is True
+
+    proj = _windows_path(tmp_path / "ebx_clone_regression.fbproject")
+    targets = [
+        ("UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+         "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_flag_mh_cbs"),
+        ("ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+         "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh"),
+        ("ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+         "mu/presentation/fox/scorehud/scorehud_mh_fox"),
+        ("ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_tn",
+         "mu/presentation/tnf/scorebug/scorehud_tn"),
+        ("ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_sn",
+         "mu/presentation/snf/scorebug/scorehud_sn"),
+        ("presentation/banners/screens/maddenhero/networkbugwatermarkbannerwidget_mh",
+         "mu/presentation/cbs/watermark/networkbugwatermarkbannerwidget_cbs"),
+        ("content/ui/BottomlineTicker/BottomlineTickerController",
+         "mu/presentation/cbs/ticker/bottomlineticker_supersimobserver_shared"),
+        ("UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_Flag_MN",
+         "mu/research/regression/scorehud_flag_mn"),
+    ]
+    for src_asset, dst_asset in targets:
+        res = run("ebx-clone", proj, src_asset, dst_asset)
+        assert res["file_guid"] != res["source_file_guid"]
+        assert res["object_count"] > 0
+
+    out_mod = _windows_path(tmp_path / "ebx_clone_regression.fbmod")
+    exp = run(
+        "export-mod", proj, out_mod,
+        "--title", "MuHarnessEbxRegression", "--author", "Mu", "--version", "1.0",
+        "--category", "UI", "--description", "Regression",
+    )
+    assert exp["bytes"] > 0 and exp["modified_assets"] == len(targets)
