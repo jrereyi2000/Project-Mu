@@ -923,10 +923,10 @@ def rewrite_prompt(contradicted: list) -> str:
              "introduce a fact the evidence does not state.", ""]
     if any(str(c.get("category") or "") == "quote_provenance" for c in chosen):
         checks = {str(c.get("check") or "") for c in chosen}
-        if "head_coach_quote" in checks or not (checks & {"named_quote_ledger", "named_quote_strict"}):
+        if "head_coach_quote" in checks or not (checks & {"named_quote_ledger"}):
             lines.append("For a head-coach quotation, replace it with words from his press conference "
                          "transcript or remove the quotation; never invent a head-coach quote.")
-        if checks & {"named_quote_ledger", "named_quote_strict"}:
+        if checks & {"named_quote_ledger"}:
             lines.append("For a named quotation, use a quote verbatim from the canonical quote ledger "
                          "(get_quotes / the quote_ledger brief block), or paraphrase and remove the quotation; "
                          "never invent a named quote.")
@@ -972,3 +972,45 @@ def strip_rewrite_preamble(text: str, original: str = "") -> str:
     if H1_LINE.search(original or "") is None:
         return reply                        # the replaced article had no title line: leave it alone
     return reply[first.start():]
+
+
+# ---------------------------------------------------------------- D54 ledger-mode checker-down fallback
+# M-5800 M1: when the LLM checker is unavailable/unparsable in D54 ledger-only mode, the deterministic
+# ledger gate still runs (it must not skip behind a checker outage). Wrapped here so the existing check()
+# signature/behavior in T-13 mode stays byte-identical.
+_base_check = check
+
+
+def _ledger_deterministic_check(text: str, evidence: str, resolved: str, grounding: bool = True,
+                                strict_named=None, ledger_quotes=None, ledger_only: bool = False) -> dict:
+    try:
+        analysis = (grounding_findings(text, evidence, strict_named=strict_named, ledger_quotes=ledger_quotes,
+                                       ledger_only=ledger_only)
+                    if grounding else {"quotes": [], "issues": [], "summary": {}})
+        claims, added_findings = merge_grounding_findings([], analysis.get("issues") or [])
+        counts = count_claims(claims)
+        return {"claims": claims, "counts": counts, "ok": counts["CONTRADICTED"] == 0, "model": resolved,
+                "truncated": False, "truncation": {},
+                "quote_provenance": analysis.get("quotes") or [],
+                "grounding": {"issues": added_findings, "summary": analysis.get("summary") or {}},
+                "checker_skipped": "no checker"}
+    except Exception:
+        return _skipped(resolved)
+
+
+def check(text: str, evidence: str, model: str | None = None, client=None, grounding: bool = True,
+          strict_named=None, session=None, ledger_quotes=None, ledger_only: bool = False,
+          partial: bool = False) -> dict:
+    """Judge `text` against `evidence`; in D54 ledger-only mode a checker outage falls back to the
+    deterministic ledger gate instead of skipping (M-5800 M1). T-13 behavior is unchanged."""
+    result = _base_check(text, evidence, model=model, client=client, grounding=grounding,
+                         strict_named=strict_named, session=session, ledger_quotes=ledger_quotes,
+                         ledger_only=ledger_only, partial=partial)
+    if ledger_only and ledger_quotes is not None and result.get("skipped"):
+        return _ledger_deterministic_check(text, evidence, result.get("model") or resolve_model(model),
+                                           grounding=grounding, strict_named=strict_named,
+                                           ledger_quotes=ledger_quotes, ledger_only=ledger_only)
+    return result
+
+
+check.__doc__ = _base_check.__doc__

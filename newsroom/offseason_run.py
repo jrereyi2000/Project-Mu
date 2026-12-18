@@ -177,6 +177,20 @@ def run_offseason_package(
         "articles": [],
     }
 
+    # D54 canonical quote ledger: sync settled Week 23 (Super Bowl) press transcripts at the Week 24
+    # offseason stop, since weekly_run only syncs press rows strictly before its publication week (M-5800 L5a).
+    if not dry_run:
+        try:
+            from newsroom import quote_desk, quote_ledger
+            if quote_desk.enabled():
+                with psycopg.connect(conn_str) as qconn, qconn.cursor() as qcur:
+                    qsync = quote_ledger.sync_press_transcripts(qcur, season=season, before_week=24)
+                qconn.commit()
+                print(f"\n🧾 Quote ledger press sync through Week 23: {qsync.get('inserted', 0)} inserted, "
+                      f"{qsync.get('retired', 0)} retired.")
+        except Exception as exc:  # noqa: BLE001 - the quote ledger never blocks the offseason package
+            print(f"⚠️  Quote ledger press sync failed ({type(exc).__name__}: {exc}); continuing.")
+
     # 5. Dispatch each article under strict event cutoff context
     for item in target_articles:
         slot = item["slot"]

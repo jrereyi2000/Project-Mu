@@ -26,8 +26,9 @@ from concurrent.futures import ThreadPoolExecutor
 from newsroom.social_desk import (REGULAR_SEASON_FINAL_WEEK, Week, format_plan, load_week_context, plan_replies,
                                   plan_social_week, plan_team_wakeup)
 from newsroom import media_guard
-from newsroom.social_writer import (MONEY_PROBLEM, RUMOR_PROBLEM, allowed_money, build_post_prompt, kind_key,
-                                    money_values, pick_shape, write_post)
+from newsroom.social_writer import (MONEY_PROBLEM, RUMOR_PROBLEM, UNLEDGERED_QUOTE_PROBLEM,
+                                    allowed_money, build_post_prompt, kind_key, money_values, pick_shape,
+                                    write_post)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEEKLY_SLOT = "Agent Wire"
@@ -551,8 +552,9 @@ def publishable(post: dict, fantasy_active: bool = True) -> bool:
     if post.get("error") or not post.get("text"):
         return False
     blocking = ("empty", "mentions ratings or Madden", "mentions fantasy after season is over")
-    if any(p.startswith((MONEY_PROBLEM, RUMOR_PROBLEM)) for p in post.get("problems", [])):
-        return False                       # the money / rumor guards: still wrong after its one rewrite
+    if any(p.startswith((MONEY_PROBLEM, RUMOR_PROBLEM, UNLEDGERED_QUOTE_PROBLEM))
+           for p in post.get("problems", [])):
+        return False                       # money / rumor / D54 ledger guards: still wrong after its one rewrite
     if not fantasy_active and re.search(r"\b(?:fantasy|full-ppr|\bppr\b|start/sit|waiver\s*wire)\b", post.get("text", ""), re.I):
         return False
     return not any(p in blocking or "over 280" in p for p in post.get("problems", []))

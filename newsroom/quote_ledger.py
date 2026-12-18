@@ -84,6 +84,47 @@ def _is_speech(text: str) -> bool:
     return len(clean) >= 8 and len(re.findall(r"[A-Za-z0-9]+", clean)) >= 2
 
 
+def _clean_str(value) -> str:
+    """PostgreSQL text/JSONB rejects NUL: strip NUL bytes before storage (M-5800 M6)."""
+    return str(value if value is not None else "").replace("\x00", "")
+
+
+def _clean_json(value):
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_clean_json(v) for v in value]
+    if isinstance(value, dict):
+        return {_clean_str(k): _clean_json(v) for k, v in value.items()}
+    return value
+
+
+def _savepoint(cur, name: str) -> bool:
+    try:
+        cur.execute(f"SAVEPOINT {name}")
+        return True
+    except Exception:
+        return False
+
+
+def _release(cur, name: str, ok: bool) -> None:
+    if not ok:
+        return
+    try:
+        cur.execute(f"RELEASE SAVEPOINT {name}")
+    except Exception:
+        pass
+
+
+def _rollback_sp(cur, name: str, ok: bool) -> None:
+    if not ok:
+        return
+    try:
+        cur.execute(f"ROLLBACK TO SAVEPOINT {name}")
+    except Exception:
+        pass
+
+
 def _row_quote(row) -> dict:
     item = dict(zip(QUOTE_FIELDS, row))
     item["source_fact_ids"] = _loads(item.get("source_fact_ids"), []) or []
@@ -93,9 +134,11 @@ def _row_quote(row) -> dict:
 
 
 def _fetch_quote_row(cur, where: str, params: tuple, order: str = "q.week DESC, q.id DESC", limit: int = None):
-    """
+    """Query ``quote_ledger_quotes`` with the shared column list.
 
-    Query ``quote_ledger_quotes`` with the shared column list; returns [] on any read error (fail-open)."""
+    Returns ``None`` on any read error (an unreadable ledger, distinct from an empty one) and rolls back to
+    a savepoint so the caller's transaction and cursor stay usable; ``[]`` is a readable empty/filtered result."""
+    sp = _savepoint(cur, "quote_ledger_read")
     try:
         sql = f"/* q:quote_ledger_select */ SELECT {QUOTE_COLUMNS} FROM quote_ledger_quotes q"
         if where:
@@ -105,9 +148,32 @@ def _fetch_quote_row(cur, where: str, params: tuple, order: str = "q.week DESC, 
             sql += " LIMIT %s"
             params = tuple(params) + (int(limit),)
         cur.execute(sql, tuple(params))
-        return [_row_quote(r) for r in cur.fetchall()]
+        rows = [_row_quote(r) for r in cur.fetchall()]
+        _release(cur, "quote_ledger_read", sp)
+        return rows
     except Exception:
-        return []
+        _rollback_sp(cur, "quote_ledger_read", sp)
+        return None
+
+
+def _filter_as_of(rows, week: int) -> list:
+    """D54 as-of-publication-week cutoff: press transcripts strictly before week N, quote cards through N."""
+    if rows is None:
+        return None
+    w = int(week)
+    out = []
+    for r in rows:
+        wk = r.get("week")
+        try:
+            wk = int(wk) if wk is not None else None
+        except (TypeError, ValueError):
+            wk = None
+        if r.get("source_kind") == "press_transcript":
+            if wk is not None and wk < w:
+                out.append(r)
+        elif wk is None or wk <= w:
+            out.append(r)
+    return out
 
 
 # ------------------------------------------------------------------------------------------ transcript sync
@@ -118,8 +184,10 @@ def sync_press_transcripts(cur, season=None, week=None, before_week=None) -> dic
     Only ``pc.status = 'CLOSED'`` conferences, ``pt.speaker = 'SUBJECT'`` turns of kind ``ANSWER`` or ``OPENING``
     with ``pt.on_record`` true are ingested; reporter questions, off-record answers, NO_COMMENT and declined
     pressers are never stored. Idempotent per ``press:<conference>:turn:<turn>`` source_ref; a changed turn text
-    supersedes the old row. Returns counts; never commits (caller manages the transaction)."""
-    out = {"scanned": 0, "inserted": 0, "skipped": 0, "superseded": 0}
+    supersedes the old row. Active press rows in the synced scope whose source turn is missing or no longer
+    eligible are retired (lifecycle='retired'). A failed turn rolls back to its own savepoint and is counted in
+    ``errors`` so later turns still land. Returns counts; never commits (caller manages the transaction)."""
+    out = {"scanned": 0, "inserted": 0, "skipped": 0, "superseded": 0, "retired": 0, "errors": 0}
     if not tables_ready(cur) or not _press_tables_ready(cur):
         return out
     try:
@@ -145,30 +213,36 @@ def sync_press_transcripts(cur, season=None, week=None, before_week=None) -> dic
         cur.execute(sql, tuple(params))
         rows = cur.fetchall()
     except Exception:
+        out["errors"] += 1
         return out
+    eligible_refs = set()
     for (conf_id, conf_season, conf_week, game_id, team_id, team_abbr, subject_type, subject_id,
          subject_name, turn_id, kind, text) in rows:
         out["scanned"] += 1
-        clean = (text or "").strip()
-        if not _is_speech(clean) or not (subject_name or "").strip():
+        clean = _clean_str(text).strip()
+        clean_name = _clean_str(subject_name).strip()
+        if not _is_speech(clean) or not clean_name:
             out["skipped"] += 1
             continue
         stype = "head_coach" if str(subject_type or "").lower() == "coach" else (
             "player" if str(subject_type or "").lower() == "player" else "other")
         if subject_type == "coach":
-            person_key = f"coach:{subject_id}" if subject_id is not None else f"coach:{_slug(subject_name)}"
+            person_key = f"coach:{subject_id}" if subject_id is not None else f"coach:{_slug(clean_name)}"
         elif subject_type == "player":
-            person_key = f"player:{subject_id}" if subject_id is not None else f"player:{_slug(subject_name)}"
+            person_key = f"player:{subject_id}" if subject_id is not None else f"player:{_slug(clean_name)}"
         else:
-            person_key = f"other:{_slug(subject_name)}"
+            person_key = f"other:{_slug(clean_name)}"
         source_ref = f"press:{conf_id}:turn:{turn_id}"
         topic = "opening statement" if str(kind).upper() == "OPENING" else "postgame press conference"
+        eligible_refs.add(source_ref)
+        sp = _savepoint(cur, "quote_ledger_sync_turn")
         try:
             cur.execute("/* q:quote_ledger_active */ SELECT id, version, quote_text "
                         "FROM quote_ledger_quotes WHERE source_ref = %s AND lifecycle = 'active'",
                         (source_ref,))
             existing = cur.fetchone()
-            if existing and _norm(existing[2]) == _norm(clean):
+            if existing and _norm(_clean_str(existing[2])) == _norm(clean):
+                _release(cur, "quote_ledger_sync_turn", sp)
                 out["skipped"] += 1
                 continue
             supersedes_id, version = None, 1
@@ -177,6 +251,12 @@ def sync_press_transcripts(cur, season=None, week=None, before_week=None) -> dic
                             "SET lifecycle = 'superseded' WHERE id = %s", (existing[0],))
                 supersedes_id, version = existing[0], int(existing[1] or 1) + 1
                 out["superseded"] += 1
+            else:
+                cur.execute("SELECT COALESCE(MAX(version), 0) FROM quote_ledger_quotes WHERE source_ref = %s",
+                            (source_ref,))
+                maxv = cur.fetchone()
+                if maxv and maxv[0]:
+                    version = int(maxv[0]) + 1
             voiced = derive_voiced_safe("press_transcript", "validated", "active")
             cur.execute(
                 """/* q:quote_ledger_insert */ INSERT INTO quote_ledger_quotes
@@ -188,40 +268,97 @@ def sync_press_transcripts(cur, season=None, week=None, before_week=None) -> dic
                            'press_transcript', %s, %s, %s, NULL, '[]'::jsonb, 'validated', %s, %s, %s,
                            'active', NULL, 'press_ingest_v1')
                    RETURNING id""",
-                (stype, subject_id, person_key, str(subject_name).strip(), team_id, team_abbr,
+                (stype, subject_id, person_key, clean_name, team_id, team_abbr,
                  int(conf_season), int(conf_week), game_id, topic, clean, source_ref, int(conf_id),
                  int(turn_id), voiced, supersedes_id, version))
             cur.fetchone()
+            _release(cur, "quote_ledger_sync_turn", sp)
             out["inserted"] += 1
         except Exception:
+            _rollback_sp(cur, "quote_ledger_sync_turn", sp)
+            out["errors"] += 1
             continue
+    # Retire active press rows in this sync scope whose source turn is gone or no longer eligible.
+    try:
+        rs = ("/* q:quote_ledger_press_active */ SELECT id, source_ref FROM quote_ledger_quotes "
+              "WHERE lifecycle = 'active' AND source_kind = 'press_transcript' AND source_ref LIKE %s")
+        rparams = ["press:%"]
+        if season is not None:
+            rs += " AND season = %s"
+            rparams.append(int(season))
+        if week is not None:
+            rs += " AND week = %s"
+            rparams.append(int(week))
+        if before_week is not None:
+            rs += " AND week < %s"
+            rparams.append(int(before_week))
+        cur.execute(rs, tuple(rparams))
+        active_rows = cur.fetchall()
+    except Exception:
+        out["errors"] += 1
+        return out
+    for qid, source_ref in active_rows:
+        if source_ref in eligible_refs:
+            continue
+        sp = _savepoint(cur, "quote_ledger_sync_retire")
+        try:
+            cur.execute("/* q:quote_ledger_retire */ UPDATE quote_ledger_quotes "
+                        "SET lifecycle = 'retired' WHERE id = %s AND lifecycle = 'active'", (qid,))
+            _release(cur, "quote_ledger_sync_retire", sp)
+            out["retired"] += 1
+        except Exception:
+            _rollback_sp(cur, "quote_ledger_sync_retire", sp)
+            out["errors"] += 1
     return out
 
 
 # --------------------------------------------------------------------------------------------- card store
 
-def store_card(cur, record: dict) -> dict:
+def store_card(cur, record: dict, replace_rejected: bool = False) -> dict:
     """Store one validated (or empty/rejected provenance-only) quote card and its quote row.
 
     Never stores unvalidated quote text: a card not marked ``validated`` records only its provenance. Replaying
-    the same team-week speaker is a no-op (returns ``card_id: None``). Never commits."""
+    the same team-week speaker is a no-op (returns ``card_id: None``); ``replace_rejected=True`` (on-demand
+    retry) refreshes an existing rejected card in place. Work runs inside one savepoint per card so a database
+    error leaves the caller's transaction usable and returns the error. Never commits."""
     if not tables_ready(cur):
         return {"card_id": None, "quote_id": None, "quotes": 0}
     speaker = record.get("speaker") or {}
-    team_abbr = str(record.get("team_abbr") or "\u2014")[:8].upper()
+    team_abbr = _clean_str(record.get("team_abbr") or "\u2014")[:8].upper()
     season, week = int(record["season"]), int(record["week"])
     stype = str(speaker.get("speaker_type") or record.get("speaker_type") or "player").lower()
     if stype not in ("player", "coordinator", "gm"):
         stype = "player"
-    person = str(speaker.get("person_key") or record.get("person_key")
-                 or f"{stype}:{_slug(speaker.get('speaker_name') or speaker.get('name'))}")
-    speaker_name = str(speaker.get("speaker_name") or speaker.get("name") or person)[:160]
+    person = _clean_str(speaker.get("person_key") or record.get("person_key")
+                        or f"{stype}:{_slug(speaker.get('speaker_name') or speaker.get('name'))}")[:100]
+    speaker_name = _clean_str(speaker.get("speaker_name") or speaker.get("name") or person)[:160]
     speaker_id = speaker.get("speaker_id") if speaker.get("speaker_id") is not None else speaker.get("id")
-    topic = (record.get("topic") or "")[:160] or None
+    topic_val = _clean_str(record.get("topic") or "")[:160]
+    topic = topic_val or None
     validation_status = str(record.get("validation_status") or "validated")
     if validation_status not in ("validated", "empty", "rejected"):
         validation_status = "rejected"
     voiced_device_safe = bool(record.get("voiced_safe", True))
+    model = _clean_str(record.get("model") or "") or None
+    prompt_version = _clean_str(record.get("prompt_version") or "quote_card_v1")[:32]
+    packet_hash = _clean_str(record.get("facts_packet_hash") or "")[:64]
+    validation = record.get("validation") or {}
+    if validation_status != "validated":
+        topic = None
+        issues = validation.get("issues") if isinstance(validation, dict) else None
+        kinds = list(validation.get("issue_kinds") or []) if isinstance(validation, dict) else []
+        counts = dict(validation.get("issue_counts") or {}) if isinstance(validation, dict) else {}
+        if not kinds and not counts:
+            for issue in issues or []:
+                kind = _clean_str((issue or {}).get("kind") if isinstance(issue, dict) else issue)[:64] or "issue"
+                kinds.append(kind)
+                counts[kind] = counts.get(kind, 0) + 1
+        validation = {"issue_kinds": [_clean_str(k)[:64] for k in kinds],
+                      "issue_counts": {_clean_str(k)[:64]: int(v) for k, v in counts.items()},
+                      "attempts": int(validation.get("attempts") or 0)
+                      if isinstance(validation, dict) else 0}
+    validation_json = json.dumps(_clean_json(validation), ensure_ascii=False, default=str)
+    sp = _savepoint(cur, "quote_ledger_card")
     try:
         cur.execute(
             """/* q:quote_ledger_card_insert */ INSERT INTO quote_ledger_cards
@@ -231,30 +368,39 @@ def store_card(cur, record: dict) -> dict:
                ON CONFLICT (team_abbr, season, week, speaker_type, person_key) DO NOTHING
                RETURNING id""",
             (record.get("team_id"), team_abbr, season, week, stype, speaker_id, person, speaker_name,
-             topic, record.get("model"), record.get("prompt_version") or "quote_card_v1",
-             record.get("facts_packet_hash") or "", validation_status, voiced_device_safe,
-             json.dumps(record.get("validation") or {}, ensure_ascii=False, default=str)))
+             topic, model, prompt_version, packet_hash, validation_status, voiced_device_safe, validation_json))
         row = cur.fetchone()
-    except Exception:
-        return {"card_id": None, "quote_id": None, "quotes": 0}
-    if not row:
-        return {"card_id": None, "quote_id": None, "quotes": 0}
-    card_id = row[0] if isinstance(row, (tuple, list)) else row
-    text = str(record.get("quote_text") or "").strip()
-    if validation_status != "validated" or not text:
-        return {"card_id": card_id, "quote_id": None, "quotes": 0}
-    source_kind = str(record.get("source_kind") or "quote_card")
-    if source_kind not in SOURCE_KINDS:
-        source_kind = "quote_card"
-    event = str(record.get("event") or "weekly_availability")
-    if event not in ("postgame_press", "weekly_availability", "quote_card", "other"):
-        event = "weekly_availability"
-    voiced = derive_voiced_safe(source_kind, "validated", "active")
-    source_ref = f"card:{card_id}"
-    fact_ids = record.get("source_fact_ids") or []
-    if not isinstance(fact_ids, list):
-        fact_ids = []
-    try:
+        if not row and replace_rejected:
+            cur.execute(
+                """/* q:quote_ledger_card_replace */ UPDATE quote_ledger_cards
+                   SET topic = %s, model = %s, prompt_version = %s, facts_packet_hash = %s,
+                       validation_status = %s, voiced_safe = %s, validation = %s::jsonb
+                   WHERE team_abbr = %s AND season = %s AND week = %s AND speaker_type = %s
+                     AND person_key = %s AND validation_status = 'rejected'
+                   RETURNING id""",
+                (topic, model, prompt_version, packet_hash, validation_status, voiced_device_safe,
+                 validation_json, team_abbr, season, week, stype, person))
+            row = cur.fetchone()
+        if not row:
+            _release(cur, "quote_ledger_card", sp)
+            return {"card_id": None, "quote_id": None, "quotes": 0}
+        card_id = row[0] if isinstance(row, (tuple, list)) else row
+        text = _clean_str(record.get("quote_text") or "").strip()
+        if validation_status != "validated" or not text:
+            _release(cur, "quote_ledger_card", sp)
+            return {"card_id": card_id, "quote_id": None, "quotes": 0}
+        source_kind = str(record.get("source_kind") or "quote_card")
+        if source_kind not in SOURCE_KINDS:
+            source_kind = "quote_card"
+        event = str(record.get("event") or "weekly_availability")
+        if event not in ("postgame_press", "weekly_availability", "quote_card", "other"):
+            event = "weekly_availability"
+        voiced = derive_voiced_safe(source_kind, "validated", "active")
+        source_ref = f"card:{card_id}"
+        fact_ids = record.get("source_fact_ids") or []
+        if not isinstance(fact_ids, list):
+            fact_ids = []
+        fact_ids = [_clean_str(x) for x in fact_ids]
         cur.execute(
             """/* q:quote_ledger_quote_insert */ INSERT INTO quote_ledger_quotes
                (card_id, speaker_type, speaker_id, person_key, speaker_name, team_id, team_abbr,
@@ -266,21 +412,24 @@ def store_card(cur, record: dict) -> dict:
                RETURNING id""",
             (card_id, stype, speaker_id, person, speaker_name, record.get("team_id"), team_abbr,
              season, week, event, record.get("game_id"), topic, text, source_kind, source_ref,
-             record.get("facts_packet_hash"), json.dumps(fact_ids, ensure_ascii=False),
-             voiced, record.get("model"), record.get("prompt_version") or "quote_card_v1"))
+             packet_hash, json.dumps(fact_ids, ensure_ascii=False), voiced, model, prompt_version))
         qrow = cur.fetchone()
         qid = qrow[0] if qrow and isinstance(qrow, (tuple, list)) else (qrow if qrow is not None else None)
+        _release(cur, "quote_ledger_card", sp)
         return {"card_id": card_id, "quote_id": qid, "quotes": 1 if qid is not None else 0}
-    except Exception:
-        return {"card_id": card_id, "quote_id": None, "quotes": 0}
+    except Exception as exc:
+        _rollback_sp(cur, "quote_ledger_card", sp)
+        return {"card_id": None, "quote_id": None, "quotes": 0,
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
 # ------------------------------------------------------------------------------------------------ readers
 
 def fetch_ledger_quotes(cur, *, season=None, week=None, before_week=None, week_lte=None, team_id=None,
                         team_ids=None, team_abbr=None, speaker=None, topic=None, include_superseded=False,
-                        limit=None) -> list:
-    """Canonical ledger rows matching the filters, newest first; [] when the tables are absent/unreadable."""
+                        limit=None):
+    """Canonical ledger rows matching the filters, newest first; [] when the tables are absent or the result is
+    empty, None when an existing tables read fails (unreadable ledger, savepoint rolled back)."""
     if not tables_ready(cur):
         return []
     where, params = [], []
@@ -322,24 +471,34 @@ def fetch_ledger_quotes(cur, *, season=None, week=None, before_week=None, week_l
 def ledger_entries_for_gate(cur, season: int, week: int, team_ids=None):
     """Canonical ledger rows as-of publication ``week`` for the strict deterministic gate.
 
-    Returns None when the ledger tables are absent (fail-open: the caller keeps T-13 behaviour). Returns a list
-    (possibly empty) when the ledger is active; an empty list still rejects invented named quotes under D54."""
+    Returns None when the ledger tables are absent or unreadable (fail-open: the caller keeps T-13 behaviour).
+    Returns a list (possibly empty) when the ledger is readable; an empty list still rejects invented named
+    quotes under D54. Press transcripts count only from strictly earlier weeks; quote cards through week N.
+    No row cap: every active as-of row must reach the gate (M-5800 M2)."""
     if not tables_ready(cur):
         return None
-    rows = fetch_ledger_quotes(cur, season=season, week_lte=week, team_ids=team_ids, limit=500)
+    rows = fetch_ledger_quotes(cur, season=season, week_lte=week, team_ids=team_ids)
+    if rows is None:
+        return None
+    rows = _filter_as_of(rows, week)
     return [{
         "quote_id": r.get("quote_id"), "speaker": r.get("speaker_name"), "person_key": r.get("person_key"),
         "text": r.get("text"), "source_kind": r.get("source_kind"), "season": r.get("season"),
         "week": r.get("week"), "team_id": r.get("team_id"), "team_abbr": r.get("team_abbr"),
         "event": r.get("event"), "topic": r.get("topic"), "voiced_safe": bool(r.get("voiced_safe")),
+        "speaker_type": r.get("speaker_type"),
     } for r in rows]
 
 
 def brief_block(cur, team_id, season: int, week: int, limit: int = 8):
-    """The beat/article brief's ``quote_ledger`` block (D54), or None when there are no quotes/table missing."""
+    """The beat/article brief's ``quote_ledger`` block (D54), or None when there are no quotes/table missing/
+    unreadable. As-of week: press transcripts strictly before N, quote cards through N."""
     if team_id is None:
         return None
-    rows = fetch_ledger_quotes(cur, season=season, week_lte=week, team_id=team_id, limit=limit)
+    rows = fetch_ledger_quotes(cur, season=season, week_lte=week, team_id=team_id)
+    if rows is None:
+        return None
+    rows = _filter_as_of(rows, week)[:max(1, int(limit or 8))]
     if not rows:
         return None
     return {
@@ -377,37 +536,26 @@ def get_quotes(team_identifier: str = "", season: int = 0, week: int = 0, speake
                topic: str = "", limit: int = 20) -> str:
     """Read-only writer/social tool: canonical quote ledger entries as-of publication week.
 
-    Returns JSON text; never writes. Missing ledger tables return a plain no-ledger message (fail-open)."""
+    H4: the article writer's run context always clamps the read (never a future week), and a season later than
+    the context season returns no quotes. Press transcripts count only before the as-of week; quote cards
+    through it. Missing/unreadable ledger tables fail open. Never writes."""
     try:
         import psycopg
         from db.db_handler import DatabaseHandler
         with psycopg.connect(DatabaseHandler().db_conn_info) as conn, conn.cursor() as cur:
             if not tables_ready(cur):
                 return json.dumps({"quotes": [], "note": "Canonical quote ledger tables are not installed."})
-            if not season:
-                try:
-                    from newsroom.run_context import context_season
-                    ctx = context_season()
-                except Exception:
-                    ctx = None
-                if ctx:
-                    season = int(ctx)
-                else:
-                    cur.execute("SELECT current_season FROM league_state ORDER BY id LIMIT 1")
-                    row = cur.fetchone()
-                    season = int(row[0]) if row and row[0] else 0
-            as_of = int(week) if week else None
-            if as_of is None:
-                try:
-                    from newsroom.run_context import cutoff_week
-                    cut = cutoff_week(int(season))
-                    as_of = int(cut) if cut is not None else None
-                except Exception:
-                    as_of = None
-            if as_of is None:
-                cur.execute("SELECT current_week FROM league_state ORDER BY id LIMIT 1")
+            from newsroom import run_context as rc
+            ctx_season = rc.context_season()
+            ctx_week = rc.context_week()
+            if season and int(season):
+                season_i = int(season)
+            elif ctx_season is not None:
+                season_i = int(ctx_season)
+            else:
+                cur.execute("SELECT current_season FROM league_state ORDER BY id LIMIT 1")
                 row = cur.fetchone()
-                as_of = int(row[0]) if row and row[0] else 23
+                season_i = int(row[0]) if row and row[0] else 0
             team_id, team_label = None, None
             if team_identifier:
                 cur.execute("SELECT id, abbreviation, name, city FROM teams "
@@ -417,9 +565,37 @@ def get_quotes(team_identifier: str = "", season: int = 0, week: int = 0, speake
                 if not trow:
                     return json.dumps({"quotes": [], "error": f"No team matches '{team_identifier}'."})
                 team_id, team_label = trow[0], f"{trow[3] or ''} {trow[2] or ''}".strip() or trow[1]
-            rows = fetch_ledger_quotes(cur, season=int(season), week_lte=as_of, team_id=team_id,
-                                       speaker=speaker or None, topic=topic or None, limit=max(1, int(limit or 20)))
-            return json.dumps(format_ledger_brief(rows, int(season), int(as_of), team_label),
+            if ctx_season is not None and season_i > int(ctx_season):
+                return json.dumps(format_ledger_brief([], season_i, 0, team_label),
+                                  ensure_ascii=False, indent=2, default=str)
+            requested = int(week) if week and int(week) > 0 else None
+            if ctx_season is not None and season_i == int(ctx_season) and ctx_week is not None:
+                cutoff = int(ctx_week)
+            else:
+                try:
+                    cut = rc.cutoff_week(season_i)
+                    cutoff = int(cut) if cut is not None else None
+                except Exception:
+                    cutoff = None
+            if cutoff is not None:
+                as_of = min(requested, cutoff) if requested is not None else cutoff
+            elif requested is not None:
+                as_of = requested
+            else:
+                try:
+                    cur.execute("SELECT current_week FROM league_state ORDER BY id LIMIT 1")
+                    row = cur.fetchone()
+                    as_of = int(row[0]) if row and row[0] is not None else 23
+                except Exception:
+                    as_of = 23
+            rows = fetch_ledger_quotes(cur, season=season_i, week_lte=as_of, team_id=team_id,
+                                       speaker=speaker or None, topic=topic or None)
+            if rows is None:
+                return json.dumps({"quotes": [], "note": "Canonical quote ledger is unreadable; fail open."})
+            rows = _filter_as_of(rows, as_of)
+            max_rows = max(1, int(limit or 20))
+            rows = rows[:max_rows]
+            return json.dumps(format_ledger_brief(rows, season_i, as_of, team_label),
                               ensure_ascii=False, indent=2, default=str)
     except Exception as exc:  # noqa: BLE001 - tool failure is fail-open, never a write-path error
         return f"Error: {str(exc)}"

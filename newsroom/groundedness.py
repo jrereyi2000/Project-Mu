@@ -223,6 +223,255 @@ _QUOTE_RE = re.compile(
     r"|(?<![A-Za-z0-9])'([^'\n]{8,600})'(?![A-Za-z0-9])"
 )
 
+# D54 ledger-mode extraction: spans may be short, long, or multi-paragraph; non-speech quoted phrases are
+# filtered later by speech construction/content (T-13 mode keeps _QUOTE_RE/_quote_is_speech unchanged).
+_QUOTE_RE_LEDGER = re.compile(
+    r'"([^"]{1,10000})"'
+    r'|\u201c([^\u201d]{1,10000})\u201d'
+    r'|\u2018([^\u2019]{1,10000})\u2019'
+    r"|(?<![A-Za-z0-9])'([^'\n]{1,10000})'(?![A-Za-z0-9])"
+)
+
+_LEDGER_EXTRA_VERBS = (
+    "joked|jokes|teased|teases|grinned|grins|snapped|snaps|stressed|stresses|emphasized|emphasises|"
+    "reiterated|reiterates|suggested|suggests|argued|argues|boasted|boasts|bragged|brags|"
+    "remembered|remembers|recalled|recalls|commented|comments|posted|posts|tweeted|tweets|"
+    "texted|texts|agreed|agrees|snorted|snorts|muttered|mutters|whispered|whispers|barked|barks|"
+    "shot\\s+back|fired\\s+back|replied|replies|answered|answers|responded|responds"
+)
+_NEGATION_TOKENS = frozenset({
+    "not", "no", "never", "none", "nothing", "nobody", "neither", "nor", "without", "cannot",
+    "cant", "wont", "dont", "didnt", "isnt", "arent", "wasnt", "werent", "hasnt", "havent",
+    "hadnt", "shouldnt", "wouldnt", "couldnt", "aint", "barely", "hardly", "scarcely",
+})
+
+
+def _strip_possessive(name: str) -> str:
+    clean = re.sub(r"['\u2019]s$", "", (name or "").strip()).strip()
+    return re.sub(r"[.,:;!?]+$", "", clean).strip()
+
+
+def _ledger_names_in(text: str) -> list:
+    out = []
+    for n in _names_in(text or ""):
+        clean = _strip_possessive(n)
+        if clean and clean not in out:
+            out.append(clean)
+    return out
+
+
+def _teams_mentioned(text: str) -> set:
+    found = set()
+    for m in _TEAM_RE.finditer(text or ""):
+        abbr = _team_abbr(m.group(0))
+        if abbr:
+            found.add(abbr)
+    for m in re.finditer(r"(?<![A-Za-z])(ARI|ATL|BAL|BUF|CAR|CHI|CIN|CLE|DAL|DEN|DET|GB|HOU|IND|JAX|JAC|KC|"
+                         r"LV|LAC|LAR|MIA|MIN|NE|NO|NYG|NYJ|PHI|PIT|SF|SEA|TB|TEN|WAS)(?![A-Za-z])",
+                         text or ""):
+        abbr = m.group(1)
+        found.add("JAX" if abbr == "JAC" else ("WAS" if abbr == "WSH" else abbr))
+    return found
+
+
+def _speech_like_content(text: str) -> bool:
+    """Whether a quoted span reads like a spoken utterance rather than a title/phrase nickname."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    if re.search(r'[.!?]["\'\u201d\u2019]?$', t):
+        return True
+    return bool(re.search(
+        r"\b(?:i|i'm|im|i've|ive|i'll|ill|i'd|id|me|my|mine|we|we're|we've|we'll|us|our|ours|"
+        r"you|you're|you've|you'll|your|yours)\b", t, re.I))
+
+
+def _ledger_direct_context(before: str, after: str, quote_text: str = "") -> bool:
+    """True when the quotation sits in a speech construction (trailing/leading speech tag or colon)."""
+    b, a = before or "", after or ""
+    if re.search(rf"(?:{_VERB_RE_LEDGER.pattern})\b[^.!?;\n]{{0,140}}?[,:]\s*$", b, re.I):
+        return True
+    # Name: "quote" and Coach Name: "quote"
+    if re.search(r"(?:[A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2})\s*:\s*$", b):
+        return True
+    tail = a.strip()
+    if re.match(r"^(?:[,:]\s*)?(?:according\s+to|per)\b", tail, re.I):
+        return True
+    if re.match(r"^[,:]\s*", a):
+        rest = re.sub(r"^[,:]\s*", "", a)
+        if _VERB_RE_LEDGER.search(rest[:160]):
+            # "..., he said" / "..., said Name" / "..., Name said"
+            return True
+    if (quote_text or "").rstrip().endswith((",", ":", ";")) and tail:
+        if re.match(r"^(?:he|she|they)\b", tail, re.I) and _VERB_RE_LEDGER.search(tail[:120]):
+            return True
+        if _VERB_RE_LEDGER.search(tail[:120]):
+            return True
+    return False
+
+
+def _role_speaker(text: str, ctx: dict) -> str:
+    """Resolve a role phrase like 'The Panthers quarterback' to the unique evidence player."""
+    phrase = text or ""
+    teams = _teams_mentioned(phrase)
+    if not teams:
+        return ""
+    kinds = set()
+    for m in re.finditer(rf"\b({_ROLE_ALT})\b", phrase, re.I):
+        kind = _ROLE_PHRASE_TO_KIND.get(m.group(1).lower())
+        if kind:
+            kinds.add(kind)
+    if not kinds:
+        return ""
+    matches = []
+    for key, person in (ctx.get("people") or {}).items():
+        if person.get("is_coach"):
+            continue
+        if not ((person.get("teams") or set()) & teams):
+            continue
+        p_kinds = set()
+        for pos in person.get("positions") or []:
+            p_kinds |= _POSITION_KINDS.get(str(pos).upper(), set())
+        if p_kinds & kinds:
+            matches.append((key, ctx.get("display", {}).get(key) or key))
+    if len(matches) == 1:
+        return matches[0][1]
+    return ""
+
+
+def _name_from_attr(before: str, after: str, ctx: dict) -> str:
+    """Best named speaker from immediate attribution context (verb, colon, 'according to')."""
+    for segment in (before or "", after or ""):
+        m = re.search(r"\baccording\s+to\s+(?:the\s+)?([A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2})",
+                      segment, re.I)
+        if m:
+            clean = _strip_possessive(m.group(1))
+            if clean:
+                return clean
+    m = re.search(r"([A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2})\s*:\s*$",
+                  (before or "").strip())
+    if m:
+        clean = _strip_possessive(m.group(1))
+        if clean:
+            return clean
+    # Last speech verb in before/after: prefer a name on its left, then its right.
+    for segment in (before or "", after or ""):
+        verbs = list(_VERB_RE_LEDGER.finditer(segment))
+        for vm in reversed(verbs):
+            left_names = _ledger_names_in(segment[:vm.start()])
+            if left_names:
+                return left_names[-1]
+            right_names = _ledger_names_in(segment[vm.end():])
+            if right_names:
+                return right_names[0]
+    return _role_speaker(before, ctx) or _role_speaker(after, ctx)
+
+
+def _previous_sentence_text(article: str, masked: str, sentence_start: int) -> str:
+    prefix = masked[:max(0, int(sentence_start))]
+    para = prefix.rfind("\n\n")
+    base = para + 2 if para >= 0 else 0
+    tail = masked[base:int(sentence_start)]
+    parts, last = [], 0
+    for m in re.finditer(r'(?<=[.!?])["\'\u201d\u2019]?\s+|\n+', tail):
+        if m.start() > last:
+            parts.append((last, m.start()))
+        last = m.end()
+    if last < len(tail):
+        parts.append((last, len(tail)))
+    for a, b in reversed(parts):
+        piece = masked[base + a:base + b].strip()
+        if piece:
+            return article[base + a:base + b].strip()
+    return ""
+
+
+def _ledger_make_who(name: str, window: str, ctx: dict, ledger_index: dict) -> dict:
+    clean = _strip_possessive((name or "").strip())
+    if not clean:
+        return {"speaker": "", "speaker_key": "", "speaker_kind": "unattributed",
+                "role_phrase": None, "attribution": (window or "")[:160]}
+    key = _norm(clean)
+    if len(clean.split()) == 1:
+        matches = [p for p in ctx.get("people", {}) if p.split()[-1] == key]
+        if len(matches) == 1:
+            key = matches[0]
+            clean = ctx.get("display", {}).get(matches[0]) or clean
+        elif not matches and ledger_index:
+            led = [p for p in (ledger_index.get("by_speaker") or {}) if p.split()[-1] == key]
+            if len(led) == 1:
+                key = led[0]
+                clean = (ledger_index.get("display") or {}).get(led[0]) or clean
+    is_coach = bool(
+        _coach_phrase(window or "") or key in ctx.get("head_coaches", set())
+        or (clean.lower().startswith("coach ") and len(clean.split()) >= 2)
+    )
+    return {"speaker": clean, "speaker_key": key,
+            "speaker_kind": "head_coach" if is_coach else "named_person",
+            "role_phrase": "coach" if is_coach else None,
+            "attribution": (window or "")[:160]}
+
+
+def _ledger_quote_attribution(article: str, quote: dict, sentence_start: int, sentence_end: int,
+                              prev_sentence: str, carried, ctx: dict, ledger_index: dict):
+    """D54 ledger-mode speaker/speech resolution; None when the span is a quoted phrase, not speech."""
+    before = article[sentence_start:quote["start"]]
+    after = article[quote["end"]:sentence_end]
+    window = f"{before} {after}".strip()
+    direct = _ledger_direct_context(before, after, quote.get("text") or "")
+    standalone = not before.strip() and not after.strip()
+    if not direct and not standalone:
+        return None
+    if standalone and not _speech_like_content(quote["text"]):
+        return None
+    if _ANON_RE.search(before) or (direct and _ANON_RE.search(after)):
+        return {"speaker": "anonymous source", "speaker_key": "", "speaker_kind": "anonymous",
+                "role_phrase": None, "attribution": window[:160]}
+    if _GENERIC_ROLES.search(before) or (direct and _GENERIC_ROLES.search(after)):
+        # A concrete team+position role phrase is resolved to its unique player below.
+        if not (_role_speaker(before, ctx) or _role_speaker(after, ctx)):
+            return {"speaker": "unnamed source", "speaker_key": "", "speaker_kind": "unnamed_role",
+                    "role_phrase": None, "attribution": window[:160]}
+    name = _name_from_attr(before, after, ctx)
+    if not name and not direct:
+        prev_names = _ledger_names_in(prev_sentence)
+        if len(prev_names) == 1:
+            name = prev_names[0]
+    if not name and direct:
+        # Pronoun tag ("he said") resolves only against one name, else carried within the paragraph.
+        if re.search(r"\b(?:he|she|they)\b", after, re.I):
+            prev_names = _ledger_names_in(prev_sentence)
+            if len(prev_names) == 1:
+                name = prev_names[0]
+    if not name and carried:
+        # Carry the speaker forward through the same paragraph when the current sentence has no other name.
+        prev_names = _ledger_names_in(prev_sentence)
+        if len(prev_names) <= 1:
+            name = carried.get("speaker") or ""
+    if not name:
+        return {"speaker": "", "speaker_key": "", "speaker_kind": "unattributed",
+                "role_phrase": None, "attribution": window[:160]}
+    return _ledger_make_who(name, window, ctx, ledger_index)
+
+
+def _matches_any_ledger(quote_text: str, ledger_index: dict):
+    if not ledger_index:
+        return None
+    segments = _quote_segments(quote_text)
+    if not segments:
+        return None
+    for entry in ledger_index.get("entries") or []:
+        pos, ok = 0, True
+        for seg in segments:
+            found = _find_tokens(entry["text"], seg, pos)
+            if found < 0:
+                ok = False
+                break
+            pos = found + len(seg)
+        if ok:
+            return entry
+    return None
+
 _REPORT_VERBS = (
     r"said|says|say|told|tells|tell|added|adds|noted|notes|explained|explains|asked|asks|replied|"
     r"replies|responded|responds|continued|continues|insisted|insists|acknowledged|acknowledges|"
@@ -231,6 +480,7 @@ _REPORT_VERBS = (
     r"laughed|laughs|put\s+it"
 )
 _VERB_RE = re.compile(rf"\b(?:{_REPORT_VERBS})\b", re.I)
+_VERB_RE_LEDGER = re.compile(rf"\b(?:{_REPORT_VERBS}|{_LEDGER_EXTRA_VERBS})\b", re.I)
 
 _ANON_RE = re.compile(
     r"\b(?:(?:an?|one|another|some|several|multiple|two|three|a\s+rival|a\s+league|a\s+team|"
@@ -843,6 +1093,7 @@ def _ledger_index(ledger_quotes) -> dict:
             "text": norm,
             "quote_id": raw.get("quote_id") if raw.get("quote_id") is not None else raw.get("id"),
             "source_kind": str(raw.get("source_kind") or "").strip(),
+            "team_abbr": _team_abbr(str(raw.get("team_abbr") or raw.get("team") or "")),
         }
         index["by_speaker"].setdefault(key, []).append(entry)
         index["entries"].append(entry)
@@ -850,8 +1101,12 @@ def _ledger_index(ledger_quotes) -> dict:
     return index
 
 
-def _matches_ledger(quote_text: str, who: dict, ledger_index: dict, kinds=None):
-    """The canonical ledger entry this quote matches verbatim for THIS speaker, or None."""
+def _matches_ledger(quote_text: str, who: dict, ledger_index: dict, kinds=None, context_text=None):
+    """The canonical ledger entry this quote matches verbatim for THIS speaker, or None.
+
+    Ledger mode adds two precision guards: a team named in the attribution/sentence must not contradict the
+    entry's team (same-name players, M-5800 L5d), and an ellipsis may not drop a negation from the entry
+    (M-5800 M4)."""
     if not ledger_index:
         return None
     key = who.get("speaker_key") or ""
@@ -865,7 +1120,12 @@ def _matches_ledger(quote_text: str, who: dict, ledger_index: dict, kinds=None):
     segments = _quote_segments(quote_text)
     if not segments:
         return None
+    mentioned = _teams_mentioned(context_text or "") if context_text else set()
+    quote_tokens = set(" ".join(segments).split())
     for entry in entries:
+        team = entry.get("team_abbr")
+        if mentioned and team and team not in mentioned:
+            continue
         pos = 0
         ok = True
         for seg in segments:
@@ -874,8 +1134,13 @@ def _matches_ledger(quote_text: str, who: dict, ledger_index: dict, kinds=None):
                 ok = False
                 break
             pos = found + len(seg)
-        if ok:
-            return entry
+        if not ok:
+            continue
+        if len(segments) > 1:
+            entry_tokens = set(entry["text"].split())
+            if (entry_tokens & _NEGATION_TOKENS) - quote_tokens:
+                continue
+        return entry
     return None
 
 
@@ -971,6 +1236,159 @@ def _matches_speaker_evidence(quote_text: str, who: dict, ctx: dict) -> bool:
     return False
 
 
+def _masked_quotes_ledger(article: str, quotes: list) -> str:
+    """Mask every quoted span with a non-whitespace placeholder (length preserved) for sentence boundaries."""
+    chars = list(article or "")
+    for q in quotes:
+        for i in range(max(0, q["start"]), min(len(chars), q["end"])):
+            chars[i] = "x"
+    return "".join(chars)
+
+
+def _extract_quotes_ledger(article: str) -> list:
+    out = []
+    for m in _QUOTE_RE_LEDGER.finditer(article or ""):
+        inner = next((g for g in m.groups() if g is not None), "")
+        if not (inner or "").strip():
+            continue
+        out.append({"start": m.start(), "end": m.end(), "raw": m.group(0), "text": inner.strip()})
+    return out
+
+
+def _named_quote_ledger_issue(quote: str, speaker: str, unattributed: bool = False) -> dict:
+    if unattributed:
+        claim = (f"Unattributed quotation is not verbatim in the canonical quote ledger: "
+                 f"\"{quote[:240]}\"")
+        speaker = speaker or "unattributed"
+    else:
+        claim = (f"Quotation attributed to {speaker} is not verbatim in the "
+                 f"canonical quote ledger: \"{quote[:240]}\"")
+    return {
+        "claim": claim, "verdict": "CONTRADICTED",
+        "evidence": "not in canonical quote ledger (ledger-only mode)",
+        "derived": False, "category": "quote_provenance", "check": "named_quote_ledger",
+        "quote": quote[:240], "speaker": speaker,
+    }
+
+
+def _analyze_quotes_ledger(article: str, evidence: str, ctx: dict, strict_named,
+                           ledger_quotes, ledger_only: bool) -> list:
+    text = article or ""
+    quotes = _extract_quotes_ledger(text)
+    masked = _masked_quotes_ledger(text, quotes)
+    strict = _strict_named(strict_named)
+    ledger_idx = _ledger_index(ledger_quotes)
+    out, carried, last_para = [], None, None
+    for quote in quotes:
+        sentence_start, sentence_end = _sentence_span(masked, quote["start"], quote["end"])
+        para = text.rfind("\n\n", 0, quote["start"])
+        if para != last_para:
+            carried = None
+            last_para = para
+        prev_sentence = _previous_sentence_text(text, masked, sentence_start)
+        who = _ledger_quote_attribution(text, quote, sentence_start, sentence_end,
+                                        prev_sentence, carried, ctx, ledger_idx)
+        if who is None:
+            continue
+        if who.get("speaker_kind") in ("named_person", "head_coach") and who.get("speaker"):
+            carried = dict(who)
+        sentence = text[sentence_start:sentence_end]
+        segments = _quote_segments(quote["text"])
+        matches_evidence = _matches_corpus(quote["text"], [ctx["full_norm"]]) if segments else False
+        matches_transcript = (
+            _matches_speaker_transcript(quote["text"], who, ctx)
+            if segments and who["speaker_kind"] == "head_coach" else False)
+        matches_speaker_evidence = (
+            _matches_speaker_evidence(quote["text"], who, ctx) if segments else False)
+        matches_unowned = (
+            _matches_corpus(quote["text"], ctx.get("generic_chunks") or []) if segments else False)
+        ledger_coach = (_matches_ledger(quote["text"], who, ledger_idx,
+                                        kinds=("press_transcript",), context_text=sentence)
+                        if segments and who["speaker_kind"] == "head_coach" else None)
+        ledger_named = (_matches_ledger(quote["text"], who, ledger_idx, context_text=sentence)
+                        if segments and who["speaker_kind"] == "named_person" else None)
+        item = {
+            "quote": quote["text"][:300],
+            "speaker": who["speaker"],
+            "speaker_kind": who["speaker_kind"],
+            "role_phrase": who["role_phrase"],
+            "attribution": who["attribution"][:240],
+            "matches_evidence": bool(matches_evidence),
+            "matches_speaker_evidence": bool(matches_speaker_evidence),
+            "matches_transcript": bool(matches_transcript),
+            "verified": False,
+            "voiced_safe": False,
+            "provenance": "unattributed",
+            "category": None,
+            "check": None,
+            "ledger_quote_id": None,
+        }
+        kind = who["speaker_kind"]
+        if kind == "head_coach":
+            if matches_transcript or ledger_coach:
+                item.update(provenance="transcript", verified=True, voiced_safe=True)
+                if ledger_coach:
+                    item["ledger_quote_id"] = ledger_coach.get("quote_id")
+            else:
+                speaker = who["speaker"] or "the head coach"
+                item.update(provenance="invented_head_coach")
+                item["category"] = "quote_provenance"
+                item["check"] = "head_coach_quote"
+                item["issue"] = {
+                    "claim": (f"Head-coach quotation attributed to {speaker} is not verbatim in any "
+                              f"press conference transcript: \"{quote['text'][:240]}\""),
+                    "verdict": "CONTRADICTED",
+                    "evidence": "not in press conference transcript (head-coach quotes are transcript-only)",
+                    "derived": False, "category": "quote_provenance", "check": "head_coach_quote",
+                    "quote": quote["text"][:240], "speaker": speaker,
+                }
+        elif kind == "named_person":
+            if ledger_named:
+                item.update(provenance="ledger", verified=True, voiced_safe=True)
+                item["ledger_quote_id"] = ledger_named.get("quote_id")
+            elif ledger_only:
+                item.update(provenance="invented_named")
+                item["category"] = "quote_provenance"
+                item["check"] = "named_quote_ledger"
+                item["issue"] = _named_quote_ledger_issue(quote["text"], who["speaker"])
+            elif matches_speaker_evidence:
+                item.update(provenance="evidence_backed", verified=True, voiced_safe=False)
+            elif strict:
+                item.update(provenance="invented_named")
+                item["category"] = "quote_provenance"
+                item["check"] = "named_quote_strict"
+                item["issue"] = {
+                    "claim": (f"Quotation attributed to {who['speaker']} is not verbatim in the "
+                              f"evidence: \"{quote['text'][:240]}\""),
+                    "verdict": "CONTRADICTED",
+                    "evidence": "not in evidence (strict named-quote mode)",
+                    "derived": False, "category": "quote_provenance", "check": "named_quote_strict",
+                    "quote": quote["text"][:240], "speaker": who["speaker"],
+                }
+            else:
+                item.update(provenance="invented_named")
+        elif kind in ("anonymous", "unnamed_role"):
+            item.update(provenance="anonymous_texture", verified=bool(matches_unowned),
+                        voiced_safe=False)
+        else:  # unattributed spoken quote (unresolved speaker / ambiguous pronoun)
+            any_ledger = _matches_any_ledger(quote["text"], ledger_idx)
+            all_transcripts = [n for vals in (ctx.get("transcript_by_speaker") or {}).values() for n in vals]
+            any_transcript = _matches_corpus(quote["text"], all_transcripts) if segments else False
+            if any_ledger:
+                item.update(provenance="ledger", verified=True, voiced_safe=True)
+                item["ledger_quote_id"] = any_ledger.get("quote_id")
+            elif any_transcript:
+                item.update(provenance="transcript", verified=True, voiced_safe=True)
+            elif ledger_only:
+                item.update(provenance="unattributed")
+                item["category"] = "quote_provenance"
+                item["check"] = "named_quote_ledger"
+                item["issue"] = _named_quote_ledger_issue(quote["text"], who.get("speaker") or "",
+                                                           unattributed=True)
+        out.append(item)
+    return out
+
+
 def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
                    strict_named=None, ledger_quotes=None, ledger_only: bool = False) -> list:
     """Classify every quotation and return its provenance entries (and deterministic issues).
@@ -983,6 +1401,9 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
     ``ledger_quotes`` the behaviour is the original T-13 provenance logic exactly.
     """
     ctx = ctx or build_evidence_context(evidence)
+    if ledger_quotes is not None:
+        return _analyze_quotes_ledger(article or "", evidence or "", ctx, strict_named,
+                                      ledger_quotes, ledger_only)
     text = article or ""
     quotes = extract_quotes(text)
     masked = _masked_quotes(text, quotes)
@@ -1136,7 +1557,7 @@ _ID_ROLE_ONLY = re.compile(rf"\b(?P<role>{_ID_ROLE_ALT})(?![A-Za-z])\s+(?P<name>
 def _sentences(text: str) -> list:
     out = []
     start = 0
-    for m in re.finditer(r"(?<=[.!?])[\"'”’]?\s+|\n+", text or ""):
+    for m in re.finditer(r"(?<=[.!?])[\"'\u201d\u2019]?\s+|\n+", text or ""):
         if m.start() > start and text[start:m.start()].strip():
             out.append(text[start:m.start()].strip())
         start = m.end()

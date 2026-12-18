@@ -81,12 +81,6 @@ def merged_config(config: dict = None) -> dict:
     return cfg
 
 
-def strict_enabled(config: dict = None, env: str = None) -> bool:
-    """D54: strict ledger-only quoting is enabled together with generation by the single flag."""
-    cfg = merged_config(config)
-    return enabled(cfg, env=env) and bool(cfg.get("strict_quoting", True))
-
-
 def prompt_rule() -> str:
     """The writer/social prompt rule for D54, or empty string while the flag is off (byte-identical prompts)."""
     if not enabled():
@@ -363,7 +357,7 @@ def validate_quote_card(raw, speaker: dict, team_packet: dict, config: dict = No
     raw_text = obj.get("quote_text")
     if raw_text is None:
         raw_text = obj.get("quote")
-    text = re.sub(r"\s+", " ", str(raw_text or "")).strip()
+    text = re.sub(r"\s+", " ", str(raw_text or "").replace("\x00", "")).strip()
     if len(text) >= 2 and text[0] in "\"'\u201c" and text[-1] in "\"'\u201d":
         text = text[1:-1].strip()
     if not text:
@@ -410,14 +404,15 @@ def validate_quote_card(raw, speaker: dict, team_packet: dict, config: dict = No
         issues.append({"kind": "invalid_source_fact_ids", "detail": "source_fact_ids must be a list"})
         raw_facts = []
     clean_facts = []
-    for fid in raw_facts:
+    for raw_fid in raw_facts:
+        fid = str(raw_fid).replace("\x00", "") if isinstance(raw_fid, str) else raw_fid
         if not isinstance(fid, str) or fid not in ctx["fact_ids"]:
-            issues.append({"kind": "unsupported_fact_id", "detail": f"source fact id not in facts packet: {fid}"})
+            issues.append({"kind": "unsupported_fact_id", "detail": "source fact id not in facts packet"})
         elif fid not in clean_facts:
             clean_facts.append(fid)
     if cfg.get("require_source_fact_ids", True) and not clean_facts:
         issues.append({"kind": "missing_source_fact_ids", "detail": "at least one packet source_fact_id is required"})
-    topic = str(obj.get("topic") or "").strip()
+    topic = str(obj.get("topic") or "").replace("\x00", "").strip()
     if len(topic) > 120 or re.search(r"[\r\n]", topic):
         issues.append({"kind": "invalid_topic", "detail": "topic must be a short single-line label"})
         topic = topic[:120]
@@ -481,6 +476,17 @@ def _verifier_fn(llm_fn, speaker: dict, team_packet: dict, cfg: dict):
 
 
 # --------------------------------------------------------------------------------------------- runtime ---
+
+def _validation_record(issues: list, attempts: int) -> dict:
+    """Persist only issue kinds and counts for a quote card: never raw rejected model text (M-5800 L1)."""
+    kinds = []
+    counts = {}
+    for issue in issues or []:
+        kind = str((issue or {}).get("kind") or "issue")[:64]
+        kinds.append(kind)
+        counts[kind] = counts.get(kind, 0) + 1
+    return {"issue_kinds": kinds, "issue_counts": counts, "attempts": int(attempts)}
+
 
 def _feedback_prompt(prompt: str, issues: list) -> str:
     lines = []
@@ -550,11 +556,11 @@ def run_cards(jobs: list, llm_fn, *, season: int, week: int, model: str = "", co
                 "card_key": key, "team_id": job["speaker"].get("team_id"),
                 "team_abbr": job["speaker"].get("team_abbr") or (job.get("team") or {}).get("abbr") or "\u2014",
                 "season": season, "week": week,
-                "speaker": job["speaker"], "topic": res.get("topic") or "",
+                "speaker": job["speaker"], "topic": (res.get("topic") or "") if validated else "",
                 "model": model or cfg.get("model"), "prompt_version": PROMPT_VERSION,
                 "facts_packet_hash": job["packet_hash"], "validation_status": status,
                 "voiced_safe": bool(res.get("voiced_safe", False)) if validated else False,
-                "validation": {"issues": issues, "attempts": attempts_by_key[key]},
+                "validation": _validation_record(issues, attempts_by_key[key]),
                 "quote_text": res.get("quote_text") if validated else "",
                 "source_fact_ids": res.get("source_fact_ids") if validated else [],
                 "source_kind": cfg.get("source_kind") or "quote_card",
@@ -610,9 +616,10 @@ def run_quote_ledger_week(conn_info: str, season: int, week: int, model: str = N
         team_ids = sorted({t.get("team_id") for t in (base_packet.get("teams") or []) if t.get("team_id") is not None})
         if filter_ids is not None:
             team_ids = [tid for tid in team_ids if tid in filter_ids]
-        cur.execute("SELECT team_abbr, speaker_type, person_key FROM quote_ledger_cards "
+        cur.execute("SELECT team_abbr, speaker_type, person_key, validation_status FROM quote_ledger_cards "
                     "WHERE season = %s AND week = %s", (int(season), int(week)))
-        existing = {f"{str(r[0]).upper()}:{r[1]}:{r[2]}" for r in cur.fetchall()}
+        existing = {f"{str(r[0]).upper()}:{r[1]}:{r[2]}" for r in cur.fetchall()
+                    if not (on_demand and str(r[3] or "") == "rejected")}
         jobs = []
         per_team = {}
         for tid in team_ids:
@@ -653,8 +660,15 @@ def run_quote_ledger_week(conn_info: str, season: int, week: int, model: str = N
         result = run_cards(batch, llm_fn, season=season, week=week, model=model, config=cfg,
                            existing_cards=existing, dry_run=False)
         counts = {"cards": 0, "quotes": 0}
+        store_failures = 0
+        store_errors = []
         for rec in result["records"]:
-            stored = quote_ledger.store_card(cur, rec)
+            stored = quote_ledger.store_card(cur, rec, replace_rejected=bool(on_demand))
+            if stored.get("error"):
+                store_failures += 1
+                if len(store_errors) < 5:
+                    store_errors.append(str(stored.get("error"))[:200])
+                continue
             if stored.get("card_id") is not None:
                 counts["cards"] += 1
                 counts["quotes"] += stored.get("quotes", 0)
@@ -662,11 +676,12 @@ def run_quote_ledger_week(conn_info: str, season: int, week: int, model: str = N
     out = {"status": "published", "season": season, "week": week, "on_demand": on_demand, "model": model,
            "teams": len(team_ids), "planned": planned, "skipped_existing": len(existing),
            "facts_packet_hash": packet_hash(base_packet), "transcripts": sync, "seconds": round(time.monotonic() - started, 2),
-           **counts, "errors": result["errors"], "stats": result["stats"], "public_posts": 0}
+           **counts, "store_failures": store_failures, "store_errors": store_errors,
+           "errors": result["errors"], "stats": result["stats"], "public_posts": 0}
     if log:
         log(f"[Quote Ledger] Season {season} Week {week}: {counts['cards']} quote cards, {counts['quotes']} ledger "
-            f"quotes, {sync.get('inserted', 0)} transcripts synced ({len(result['errors'])} error(s)); "
-            f"private canonical ledger only, 0 public posts.")
+            f"quotes, {sync.get('inserted', 0)} transcripts synced ({len(result['errors'])} error(s), "
+            f"{store_failures} store failure(s)); private canonical ledger only, 0 public posts.")
     return out
 
 
