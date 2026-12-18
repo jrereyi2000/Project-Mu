@@ -399,3 +399,10 @@ EA's 2026-09-10 progress report: **20 titles** protected, **57.1 million players
 - [W37] eric-levinson, *cfb27-dynasty-modding* `docs/save-format.md` (verified 2026-07-09: FBCHUNKS header, FrTk DB, 2,269 tables, packed refs, no checksum found, libdeflate writer) and `docs/engine-modding.md` (MMC v1.1.0.0 toolchain: replacement anti-cheat launcher + CryptBase.dll hijacking `BCryptVerifySignature`; offline-only; EBX vs FTC layers). https://github.com/eric-levinson/cfb27-dynasty-modding/blob/main/docs/save-format.md ; https://github.com/eric-levinson/cfb27-dynasty-modding/blob/main/docs/engine-modding.md
 - [W38] pookatv, *InitfsTools* README (Frostbite InitFs editor; Console Injector hooks game console, unlocks commands, executes in-game; TODO notes newer 2022+ games; disclaimer re EAAC suspensions). https://github.com/pookatv/InitfsTools
 - [W39] FearlessRevolution forum, *Madden NFL 21* table thread (offline save requirement) and *[REQUEST] EA SPORTS College Football 27* thread pages (search snippets read 2026-12-16; skill/coach points 2-byte search). https://fearlessrevolution.com/viewtopic.php?t=13518 ; https://fearlessrevolution.com/viewtopic.php?t=39976
+
+---
+
+## 12. Related runnable briefs (2026-12-18)
+
+- [`SAVE_WRITE_SPIKE_BRIEF.md`](SAVE_WRITE_SPIKE_BRIEF.md) — offline enumeration of Madden 27's autosave trigger surface (code/docs/corpus), the choice among in-RAM object write, repair loop, and timed write (the **repair loop is the production default**), and the clone-only one-field spike brief with the exact `save_writer.mjs` → guarded `league_office.replace_save` path and its Madden-started-mid-run guard.
+- [`RESUME_INTRO_TIMING_PROBE_BRIEF.md`](RESUME_INTRO_TIMING_PROBE_BRIEF.md) — the T1 probe brief ready for the moment a network-intro pack is healthy (rebuild/re-enable the old 3468304/3464873 `HudFranchiseNative` opening mods for 3495249, or use a vanilla intro since its identity does not change the timing): poll `INGAME-RESUMEDATA` creation and every write with timestamps, record the pre-game, correlate; the record has no phase field, so the recording is the only clock.
