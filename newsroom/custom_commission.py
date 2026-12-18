@@ -115,9 +115,9 @@ def classify_prompt(
     national_writers_list = [
         "BARNWELL (Analytics, regression, unexpected efficiency)",
         "SANDO (Front office, coaching staff, contract/roster architecture)",
-        "JOYNER (Scientific tape breakdown, efficiency splits, film study)",
-        "ROSENTHAL (Aesthetics, vibes, watchability, unexpected chaos)",
-        "CHADIHA (Narrative, veteran legacy, championship pedigree)",
+        "JOYNER (Recorded efficiency splits and box-score scheme read)",
+        "ROSENTHAL (Aesthetics, vibes, watchability, chaos)",
+        "CHADIHA (Narrative, veteran legacy, roster history)",
         "LOCAL_BEAT_REPORTER (Daily franchise beat, locker room, local reaction - requires team_id)",
         "SIMMONS (Pop-culture, historical parallels, opinion column)",
         "KIMES (Schematic dissection, secondary play, modern offense)",
