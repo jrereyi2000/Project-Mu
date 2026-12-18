@@ -24,7 +24,7 @@ python3 -m tools.eval_scoreboard \
 ```
 
 - **Offline and deterministic.** It imports only the standard library and existing pure helpers (`newsroom.groundedness`, `tools.social_quality_report`, `tools.press_corpus`). No DB, network, SDK client or model call is constructed; the output JSON is byte-identical for the same input files (sorted keys, sorted model rows, no timestamps or absolute paths) and the Markdown is rendered from that JSON. Input file SHA-256 hashes are recorded in the scoreboard.
-- **Reproduces the known baselines.** On the 2026-11-12 captures it reproduces all 55 pinned checks (article words/tools/seconds/cost/tokens/veracity, blind-read points/firsts/lasts, social structure/guard/token/latency, press fixture counts, split counts): `Baseline: PASS`, exit 0 with `--check-baseline`. A changed metric fails the check and exits 1.
+- **Reproduces the known baselines.** On the 2026-11-12 captures it reproduces all 51 pinned checks (article words/tools/seconds/cost/tokens/veracity, blind-read points/firsts/lasts, social structure/guard/token/latency, press fixture counts, split counts): `Baseline: PASS`, exit 0 with `--check-baseline`. A changed metric fails the check and exits 1.
 - **Held-out discipline.** A split manifest maps weeks and accounts to named splits (`dev`, `heldout`, …). Definitions are validated for overlap, every scored item is classified by its week/account (articles: run week + handle; social: capture week + account; press: team), and a case matching two splits is reported as a conflict (`isolated: false`), which `--strict` turns into exit 1. The code refuses overlapping split definitions rather than silently reusing an optimization week/account for validation.
 - **No LLM judge.** Voice is a **published human blind read** only, loaded from a fixture/sheet; the scorer never asks a model to judge writing. The per-item Borda rule matches `MODEL_ROUTING_EVALUATION.md` §8.1 (ties take the points of their lowest tied place; `firsts`/`lasts` exclude fully tied items): article blind read 10 / 9 / 9, social blind read 46 / 39 / 35.
 
@@ -84,13 +84,13 @@ Weeks accept `2036-w18`, `2036:18` or `[2036, 18]`. A week or account in two spl
              "expected": 11999, "tolerance": 0}]}
 ```
 
-`path` is a JSON key path (list segments, so model ids with dots are unambiguous). Numbers compare within `tolerance` (default 0.05 for floats, 0 for ints); strings/bools compare exactly; a missing path fails. `--check-baseline` exits 1 on any failure; `--strict` also exits 1 on split isolation failure. Exit 2 is a usage or missing-input error.
+`path` is a JSON key path (list segments, so model ids with dots are unambiguous). Numbers compare within `tolerance` (default 0.05 for floats, 0 for ints); strings/bools compare exactly with strict JSON types (`1` never matches `true` or `0` `false`); a missing path fails even when `expected` is `null`; a check without a required `expected` key is malformed (exit 2). `--check-baseline` exits 1 on any failure; `--strict` also exits 1 on split isolation failure. Exit 2 is a usage or missing-input error.
 
 ---
 
 ## 3. Measured result on the existing captures (2026-12-17)
 
-Command in §1 on `verify_output/model_compare/20261112_053537` (2036 Week 18, 6 slots × 3 models; Gemini is historical, retired 2026-12-16), `captures/social_compare/2035_w9_20261112_125730.json` (2035 Week 9, 20 assignments × 3 models) and the committed synthetic press fixture. Full output is written to `verify_output/eval_scoreboard/scoreboard.{json,md}` (git-ignored). Baseline: **PASS (55/55 checks)**; splits isolated: **yes** (18 dev article items in 2036-w18, 20 held-out social items in 2035-w9, 4 press items unassigned).
+Command in §1 on `verify_output/model_compare/20261112_053537` (2036 Week 18, 6 slots × 3 models; Gemini is historical, retired 2026-12-16), `captures/social_compare/2035_w9_20261112_125730.json` (2035 Week 9, 20 assignments × 3 models) and the committed synthetic press fixture. Full output is written to `verify_output/eval_scoreboard/scoreboard.{json,md}` (git-ignored). Baseline: **PASS (51/51 checks)**; splits isolated: **yes** (18 dev article items in 2036-w18, 20 held-out social items in 2035-w9, 4 press items unassigned).
 
 ### Articles — reproduced from `MODEL_ROUTING_EVALUATION.md` §8.1 and the veracity run
 
@@ -133,9 +133,9 @@ The committed `tests/fixtures/press_corpus/` (4 synthetic transcripts, 12 questi
 # 26 passed
 ```
 
-Coverage: structure checks (clean/negative pair, missing H1/excerpt, excerpt > 250, cliché, internal symbol, Madden rating, heading spacing, `1.01 overall pick` not flagged); T-13 synthetic transcript vs invented head-coach quote; blind-read per-item tie rule, aggregate read, refusal of unknown models/empty/multiple reads; split validation, classification by week/account, case conflict; baseline pass/fail/tolerance/missing path; synthetic article run (veracity, T-13, structure, tokens/cache/latency), social capture (parse, guards, metrics, tokens, latency), press eval; deterministic byte-identical JSON/Markdown, exit codes 0/1/2, and a socket-blocked "no network call" test. `test_reproduces_the_known_2026_11_12_baselines` re-runs the real local captures with socket connects blocked and asserts all 55 baseline checks pass; it skips only where those git-ignored artifacts are absent.
+Coverage: structure checks (clean/negative pair, missing H1/excerpt, excerpt > 250, cliché, internal symbol, Madden rating, heading spacing, `1.01 overall pick` not flagged); T-13 synthetic transcript vs invented head-coach quote; blind-read per-item tie rule, aggregate read, refusal of unknown models/empty/multiple reads; split validation, classification by week/account, case conflict; baseline pass/fail/tolerance/missing path; synthetic article run (veracity, T-13, structure, tokens/cache/latency), social capture (parse, guards, metrics, tokens, latency), press eval; deterministic byte-identical JSON/Markdown, exit codes 0/1/2, and a socket-blocked "no network call" test. `test_reproduces_the_known_2026_11_12_baselines` re-runs the real local captures with socket connects blocked and asserts all 51 baseline checks pass; it skips only where those git-ignored artifacts are absent.
 
-**Kill criterion (research §9):** *any deterministic check cannot hit high precision / harness cannot reproduce a known week's baseline / too noisy to distinguish changes.* The 55-check baseline reproduces exactly and determinism is byte-for-byte; the only non-deterministic input is the human blind-read fixture, which is versioned with its reader/date/source.
+**Kill criterion (research §9):** *any deterministic check cannot hit high precision / harness cannot reproduce a known week's baseline / too noisy to distinguish changes.* The 51-check baseline reproduces exactly and determinism is byte-for-byte; the only non-deterministic input is the human blind-read fixture, which is versioned with its reader/date/source.
 
 ---
 

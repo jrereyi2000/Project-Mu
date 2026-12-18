@@ -7863,6 +7863,14 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         return _refuse(f"only {TUNE_SAVE_PREFIX}* saves are advanced, not {save!r}", save=save)
     if franchise and not norm(tile_name(franchise)).startswith("TUNE"):
         return _refuse(f"only a TUNE-* franchise may be advanced in place, not {franchise!r}", save=save)
+    if franchise and norm(tile_name(save)) != norm(tile_name(franchise)):
+        # T-22 M-5756: the named save and the confirmed --franchise tile must be the same league
+        # before any key, sim or copy, independently of the machine preflight (--no-preflight
+        # can bypass the persisted loaded-record check). A crossed pair would sim the open tile
+        # and copy its autosave over the other save.
+        return _refuse(f"save {save} is the {tile_name(save)} tile, not the --franchise "
+                       f"{tile_name(franchise)}: refusing a crossed save and franchise before "
+                       f"pressing anything", save=save)
     if (watcher or watcher_running)():
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)

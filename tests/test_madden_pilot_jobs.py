@@ -7003,6 +7003,37 @@ def test_m5640_unconfirmed_in_place_proof_refuses_before_keys_or_draft_navigatio
     assert named.read_bytes() == before_bytes
 
 
+@pytest.mark.parametrize("preflight", [False, True])
+@pytest.mark.parametrize("draft_tab", [False, True])
+def test_m5756_crossed_save_and_franchise_refused_before_any_action(
+        tmp_path, notices, monkeypatch, preflight, draft_tab):
+    """M-5756 / T-22 MED: --save CAREER-TUNE-X with loaded/requested TUNE-Y is refused before
+    any key, sim or copy, with or without preflight and on either the weekly or draft-tab stop.
+    The loaded identity and both files stay unchanged, and a retry stays refused."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1", "CAREER-TUNE-Y": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake = DraftTabMadden(CAT, start="HUB_WEEKLY", year=2026, week=1,
+                          tiles=("TUNE-X", "TUNE-Y"), out=lambda *a: None)
+    if draft_tab:
+        _force_draft_tab(monkeypatch)
+    actions = []
+    monkeypatch.setattr(jobs, "_sim_one_week",
+                        lambda *a, **k: actions.append("week") or 1.0)
+    monkeypatch.setattr(jobs, "_simulate_draft", lambda *a, **k: actions.append("draft"))
+    pilot = _save_pilot(tmp_path, fake, initial_loaded_franchise="TUNE-Y")
+    for _ in range(2):
+        out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-Y",
+                           watcher=lambda: False, folder=folder,
+                           save_shas=tmp_path / "shas.json", quit=False,
+                           preflight=preflight)
+        assert out["status"] == "refused", out
+        assert "crossed save and franchise" in out["why"], out
+        assert pilot.loaded_franchise == "TUNE-Y"
+        assert fake.keys == [] and actions == [], (fake.keys, actions)
+        assert (folder / "CAREER-TUNE-X").read_bytes() == b"w1"
+        assert (folder / "CAREER-TUNE-Y").read_bytes() == b"w1"
+
+
 def test_m5640_valid_draft_control_navigates_after_confirmed_proofs(tmp_path, notices,
                                                                     monkeypatch):
     """M-5640 control: a confirmed tile and a readable live named save still take the Z tab walk

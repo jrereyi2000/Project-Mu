@@ -867,44 +867,85 @@ def classify_splits(manifest: dict | None, cases: list) -> dict:
 
 # ------------------------------------------------------------------------------------------ baselines
 
+_MISSING = object()
+
+
 def _get_path(obj, path: list):
     cur = obj
     for key in path:
         if isinstance(cur, dict) and key in cur:
             cur = cur[key]
         else:
-            return None
+            return _MISSING
     return cur
 
 
+def _typed_equal(actual, expected) -> bool:
+    """Strict JSON-type equality: bool never equals int, int never equals bool."""
+    if expected is None:
+        return actual is None
+    if isinstance(expected, bool):
+        return isinstance(actual, bool) and actual == expected
+    if isinstance(expected, str):
+        return isinstance(actual, str) and actual == expected
+    if isinstance(expected, (int, float)):
+        return (isinstance(actual, (int, float)) and not isinstance(actual, bool)
+                and actual == expected)
+    return type(actual) is type(expected) and actual == expected
+
+
 def check_baselines(scoreboard: dict, spec: dict) -> dict:
-    """Compare a scoreboard with known-baseline checks. No tolerance guess for text/bool."""
+    """Compare a scoreboard with known-baseline checks. No tolerance guess for text/bool.
+
+    A required `expected` key must exist (a malformed check raises ValueError, which the CLI
+    reports as exit 2). A missing path never matches `null`: the absent-path sentinel fails
+    before any value comparison, and comparisons are typed so `1` never matches `true` (or
+    `0` `false`) in either direction.
+    """
+    if not isinstance(spec, dict):
+        raise ValueError("baseline spec must be a JSON object")
+    raw_checks = spec.get("checks")
+    if raw_checks is None:
+        raw_checks = []
+    if not isinstance(raw_checks, list):
+        raise ValueError("baseline spec 'checks' must be a list")
     checks = []
-    for raw in spec.get("checks") or []:
+    for raw in raw_checks:
+        if not isinstance(raw, dict):
+            raise ValueError("baseline check must be a JSON object")
+        if "expected" not in raw:
+            raise ValueError(f"baseline check {raw.get('name') or raw.get('path')!r} is missing required 'expected'")
         path = raw.get("path") or []
         if isinstance(path, str):
             path = path.split(".")
-        expected = raw.get("expected")
-        actual = _get_path(scoreboard, path)
+        if not isinstance(path, list):
+            raise ValueError(f"baseline check path must be a list or dotted string, not {type(path).__name__}")
+        expected = raw["expected"]
+        headline = _get_path(scoreboard, path)
+        missing = headline is _MISSING
+        actual = None if missing else headline
         passed = False
         note = ""
-        if actual is None and expected is not None:
+        if missing:
             note = "metric missing"
         elif isinstance(expected, bool) or isinstance(expected, str) or expected is None:
-            passed = actual == expected
+            passed = _typed_equal(actual, expected)
             if not passed:
                 note = f"actual {actual!r}"
-        elif isinstance(expected, (int, float)) and isinstance(actual, (int, float)) \
-                and not isinstance(actual, bool):
-            tol = raw.get("tolerance")
-            if tol is None:
-                tol = 0.05 if isinstance(expected, float) else 0
-            diff = abs(float(actual) - float(expected))
-            passed = diff <= float(tol) + 1e-9
-            if not passed:
-                note = f"diff {diff:.6g} > tol {tol}"
+        elif isinstance(expected, (int, float)):
+            if isinstance(actual, (int, float)) and not isinstance(actual, bool):
+                tol = raw.get("tolerance")
+                if tol is None:
+                    tol = 0.05 if isinstance(expected, float) else 0
+                diff = abs(float(actual) - float(expected))
+                passed = diff <= float(tol) + 1e-9
+                if not passed:
+                    note = f"diff {diff:.6g} > tol {tol}"
+            else:
+                passed = False
+                note = f"type {type(actual).__name__}"
         else:
-            passed = actual == expected
+            passed = _typed_equal(actual, expected)
             if not passed:
                 note = f"type {type(actual).__name__}"
         checks.append({

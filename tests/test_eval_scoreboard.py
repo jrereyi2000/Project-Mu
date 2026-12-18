@@ -250,6 +250,37 @@ class TestBaselines:
         sb = {"a": {"x": 10}}
         assert ES.check_baselines(sb, {"checks": [{"path": ["a", "x"], "expected": 10}]})["passed"]
 
+    def test_missing_path_never_matches_null_and_comparisons_are_typed(self):
+        sb = {"a": {"flag": True, "zero": False, "nothing": None, "one": 1, "n": 0}}
+        result = ES.check_baselines(sb, {"name": "t", "checks": [
+            {"name": "absent null", "path": ["a", "absent"], "expected": None},
+            {"name": "explicit null", "path": ["a", "nothing"], "expected": None},
+            {"name": "true", "path": ["a", "flag"], "expected": True},
+            {"name": "false", "path": ["a", "zero"], "expected": False},
+            {"name": "flag vs 1", "path": ["a", "flag"], "expected": 1},
+            {"name": "1 vs true", "path": ["a", "one"], "expected": True},
+            {"name": "zero vs 0", "path": ["a", "zero"], "expected": 0},
+            {"name": "0 vs false", "path": ["a", "n"], "expected": False},
+        ]})
+        assert result["passed"] is False
+        by_name = {c["name"]: c for c in result["checks"]}
+        assert by_name["absent null"]["passed"] is False
+        assert by_name["absent null"]["note"] == "metric missing"
+        assert by_name["absent null"]["actual"] is None
+        assert by_name["explicit null"]["passed"] is True
+        assert by_name["true"]["passed"] is True
+        assert by_name["false"]["passed"] is True
+        for name in ("flag vs 1", "1 vs true", "zero vs 0", "0 vs false"):
+            assert by_name[name]["passed"] is False, name
+
+    def test_malformed_baseline_check_without_expected_is_refused(self):
+        with pytest.raises(ValueError):
+            ES.check_baselines({"a": {"x": 10}}, {"checks": [{"path": ["a", "x"]}]})
+
+    def test_known_baseline_fixture_pins_51_checks(self):
+        spec = json.loads((FIXTURES / "known_baselines.json").read_text())
+        assert len(spec["checks"]) == 51
+
 
 # ----------------------------------------------------------------------------------- scoring
 
@@ -349,6 +380,29 @@ class TestCLI:
         assert ES.main([]) == 2
         assert ES.main(["--articles", str(tmp_path / "nope"), "--quiet"]) == 2
 
+    def test_missing_null_and_bool_int_mismatches_exit_1(self, tmp_path):
+        run = _run(tmp_path)
+        for checks in (
+            [{"path": ["articles", "models", "m1", "absent"], "expected": None}],
+            [{"path": ["articles", "models", "m1", "articles"], "expected": True}],
+            [{"path": ["splits", "isolated"], "expected": 1}],
+        ):
+            baseline = tmp_path / "bad.json"
+            baseline.write_text(json.dumps({"checks": checks}))
+            assert ES.main(["--articles", str(run), "--baseline", str(baseline),
+                            "--check-baseline", "--quiet"]) == 1, checks
+        assert ES.main(["--articles", str(run), "--baseline", str(tmp_path / "bad.json"),
+                        "--quiet"]) == 0
+
+    def test_malformed_baseline_check_missing_expected_exits_2(self, tmp_path, capsys):
+        run = _run(tmp_path)
+        baseline = tmp_path / "malformed.json"
+        baseline.write_text(json.dumps({"checks": [
+            {"path": ["articles", "models", "m1", "articles"]}]}))
+        assert ES.main(["--articles", str(run), "--baseline", str(baseline),
+                        "--check-baseline", "--quiet"]) == 2
+        assert "required 'expected'" in capsys.readouterr().err
+
     def test_scoring_makes_no_network_call(self, tmp_path, monkeypatch):
         def boom(*a, **k):
             raise AssertionError("network call attempted")
@@ -383,6 +437,8 @@ def test_reproduces_the_known_2026_11_12_baselines(tmp_path, monkeypatch):
     assert code == 0, md.read_text() if md.exists() else ""
     sb = json.loads(out.read_text())
     assert sb["baselines"]["passed"] is True
+    assert len(sb["baselines"]["checks"]) == 51
+    assert all(c["passed"] for c in sb["baselines"]["checks"])
     assert sb["articles"]["models"]["glm-5.3-flash"]["words_total"] == 11999
     assert sb["articles"]["models"]["glm-5.3-flash"]["fact_gate"]["CONTRADICTED"] == 13
     assert sb["social"]["models"]["muse-spark-1.3-contributor"]["posts"] == 20

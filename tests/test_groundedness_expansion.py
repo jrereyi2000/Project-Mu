@@ -170,6 +170,74 @@ def test_box_score_matchup_and_schedule_results_are_evidence():
     assert "CAR 41 @ WAS 17" in sched_issue["evidence"]
 
 
+def test_team_records_attached_to_name_or_parenthesized_are_not_final_scores():
+    for article in (
+        "The Titans beat the 8-8 Jets 24-21.",
+        "The Titans (9-7) beat the Jets (8-8) 24-21.",
+        "The 8-8 Jets lost to the Titans 24-21.",
+    ):
+        assert _checks(article, category="game_result") == [], article
+    wrong = _check("The Titans beat the 8-8 Jets 31-10.", category="game_result")
+    assert wrong["check"] == "game_score"
+    assert "24 @ NYJ 21" in wrong["evidence"]
+
+
+def test_historical_season_references_do_not_borrow_current_season_evidence():
+    for article in (
+        "The Jets beat the Titans 31-10 in Week 17 of 2035.",
+        "Last season, the Jets beat the Titans 31-10.",
+        "The Jets beat the Titans 31-10 last year.",
+    ):
+        assert _checks(article, category="game_result") == [], article
+    assert _checks("The Jets went 10-7 in 2035.", category="standings") == []
+    # Current wrong score and record still catch.
+    assert _check("The Titans beat the Jets 31-10.", category="game_result")["check"] == "game_score"
+    assert _check("The Jets went 9-7 in 2036.", category="standings")["check"] == "team_record"
+
+
+def test_two_seasons_same_teams_week_use_only_the_matching_season():
+    evidence = (
+        'ASSIGNMENT BRIEF:\n{"season": 2036}\n'
+        'TOOL get_weekly_slate({"season": 2035, "week": 17, "games": ['
+        '{"matchup": "Titans 31 @ Jets 10"}]})\n'
+        'TOOL get_weekly_slate({"season": 2036, "week": 17, "games": ['
+        '{"matchup": "Titans 24 @ Jets 21"}]})\n')
+    assert _checks("The Titans beat the Jets 31-10 in Week 17 of 2035.",
+                   evidence, category="game_result") == []
+    assert _checks("The Titans beat the Jets 24-21 in Week 17 of 2036.",
+                   evidence, category="game_result") == []
+    wrong_2035 = _check("The Jets beat the Titans 31-10 in Week 17 of 2035.",
+                        evidence, category="game_result")
+    assert wrong_2035["check"] == "game_winner"
+    assert "TEN 31 @ NYJ 10" in wrong_2035["evidence"]
+    # Without a season the two conflicting games are ambiguous, so no flag.
+    assert _checks("The Titans beat the Jets 31-10.", evidence, category="game_result") == []
+
+
+def test_team_records_are_scoped_by_season_and_conflicts_stay_silent():
+    evidence = (
+        'ASSIGNMENT BRIEF:\n{"season": 2036}\n'
+        'TOOL get_team_season_schedule(team_identifier="NYJ"):\n'
+        '{"team": "New York Jets", "season": 2035, "record": "10-7", '
+        '"points_for": 400, "points_against": 380, "point_differential": "+20", '
+        '"season_schedule": []}\n'
+        'TOOL get_team_season_schedule(team_identifier="NYJ"):\n'
+        '{"team": "New York Jets", "season": 2036, "record": "8-8", '
+        '"points_for": 469, "points_against": 406, "point_differential": "+63", '
+        '"season_schedule": []}\n')
+    assert _checks("The Jets went 10-7 in 2035.", evidence, category="standings") == []
+    wrong = _check("The Jets went 9-6 in 2035.", evidence, category="standings")
+    assert wrong["check"] == "team_record" and "10-7" in wrong["evidence"]
+    assert _checks("The Jets are 9-7.", evidence, category="standings") == []
+    conflict = (
+        'ASSIGNMENT BRIEF:\n{"season": 2036}\n'
+        'TOOL get_team_season_schedule(team_identifier="NYJ"):\n'
+        '{"team": "New York Jets", "season": 2036, "record": "8-8", "season_schedule": []}\n'
+        'TOOL get_team_season_schedule(team_identifier="NYJ"):\n'
+        '{"team": "New York Jets", "season": 2036, "record": "9-7", "season_schedule": []}\n')
+    assert _checks("The Jets went 10-7 in 2036.", conflict, category="standings") == []
+
+
 def test_a_different_week_never_borrows_this_weeks_game():
     # Evidence has the Week 17 Titans/Jets game; a Week 5 claim has no matching evidence game.
     assert _checks("The Titans beat the Jets 31-10 back in Week 5.", category="game_result") == []
