@@ -68,18 +68,28 @@ MODEL_MONTHLY_LIMITS: dict[str, float] = {
     "glm-5.3": 200.0,
     "glm-5.4": 15.0,
     "muse-spark-1.3-contributor": 60.0,
+    "hy4": 60.0,
     "hy4-flash": 100.0,
+    "deepseek-v4-pro": 15.0,
     "deepseek-v4.1-flash": 100.0,
-    "mimo-v2-6-flash": 60.0,
+    "deepseek-v4.1-flash-fast": 20.0,
+    "mimo-v2.6-flash": 60.0,
+    "mimo-v2.6-pro": 15.0,
+    "qwen3.7-plus": 60.0,
     "qwen3.8-flash": 30.0,
+    "qwen3.8-max": 15.0,
     "qwen4-max": 15.0,
+    "minimax-m3": 60.0,
+    "minimax-m3.1-flash": 20.0,
     "minimax-m4": 15.0,
     "kimi-k3.1-pro": 60.0,
     "kimi-k3": 15.0,
+    "longcat-2.5": 60.0,
     "step-5": 60.0,
     "grok-4.7": 15.0,
     "gemini-4-argon": 15.0,
     "claude-haiku-5-5": 15.0,
+    "gpt-5.6-luna": 15.0,
     "gpt-6-luna": 15.0,
 }
 LEDGER_WINDOWS = {"rolling": timedelta(hours=5), "weekly": timedelta(days=7)}
@@ -390,11 +400,19 @@ def check(source: str = "auto", monthly_limit: Optional[float] = None,
 
 
 def monthly_limit_for(model: Optional[str]) -> Optional[float]:
-    """The Go monthly limit for a Go model id, or None when the id is not in the table."""
+    """The Go monthly limit for a Go model id, or None when the id is not in the table.
+
+    Accepts the provider tags Mu passes around (`go:`, `go/`, `opencode-go/`, `opencode-go:`) and a
+    trailing reasoning-effort suffix (`kimi-k3.1-pro:max`, `glm-5.3:high`), so `--model` works with
+    the same ids the launchers and catalogue use (audit-h2 LOW-1 on D55).
+    """
     key = (model or "").strip().lower()
-    for prefix in ("go:", "go/"):
+    for prefix in ("opencode-go/", "opencode-go:", "go:", "go/"):
         if key.startswith(prefix):
             key = key[len(prefix):]
+            break
+    if ":" in key:
+        key = key.partition(":")[0]
     return MODEL_MONTHLY_LIMITS.get(key)
 
 

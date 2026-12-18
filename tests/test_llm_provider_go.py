@@ -731,9 +731,27 @@ class EstimateCostGoTests(unittest.TestCase):
         self.assertTrue(llm_provider.MODEL_PRICES)
         self.assertEqual(set(llm_provider.MODEL_PRICES),
                          {"muse-ember-1.1", "glm-5.3-flash", "muse-spark-1.3-contributor",
-                          "deepseek-v4.1-flash"})
+                          "deepseek-v4.1-flash", "kimi-k3.1-pro", "qwen4-max", "minimax-m4",
+                          "glm-5.3"})
         for key in llm_provider.MODEL_PRICES:
             self.assertFalse(key.startswith("gemini"), key)
+
+    def test_primary_auditor_models_use_go_catalogue_list_prices(self):
+        # D56 / go_models_catalogue.json (2026-12-17): 2M in (1M cached), 1M out.
+        expected = {
+            "kimi-k3.1-pro": (2.00, 0.20, 10.00),
+            "qwen4-max": (1.50, 0.075, 4.50),
+            "minimax-m4": (0.80, 0.05, 3.10),
+            "glm-5.3": (1.40, 0.26, 4.40),
+        }
+        for model, (pin, pcached, pout) in expected.items():
+            self.assertEqual(llm_provider.MODEL_PRICES[model], (pin, pcached, pout), model)
+            self.assertAlmostEqual(
+                llm_provider.estimate_cost(model, dict(self.USAGE)),
+                pin + pcached + pout, places=9, msg=model)
+            detail = llm_provider.cost_estimate(model, dict(self.USAGE))
+            self.assertEqual(detail["basis"], "allowance", model)
+            self.assertEqual(detail["cash_usd"], 0.0, model)
 
     def test_a_local_model_is_free_by_construction(self):
         self.assertEqual(llm_provider.estimate_cost("ollama/qwen2.5:14b", dict(self.USAGE)), 0.0)

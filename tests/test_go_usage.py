@@ -226,6 +226,42 @@ class TestModelLimitTable(GoUsageTestCase):
         self.assertEqual(go_usage.monthly_limit_for("glm-5.3-flash"), 60.0)
         self.assertIsNone(go_usage.monthly_limit_for("not-a-model"))
 
+    def test_primary_auditor_models_have_their_d56_limits(self):
+        # D56 (JR, 2026-12-18): Kimi K3.1 Pro $60, Qwen4 Max $15, MiniMax M4 $15, GLM-5.3 $200.
+        self.assertEqual(go_usage.monthly_limit_for("kimi-k3.1-pro"), 60.0)
+        self.assertEqual(go_usage.monthly_limit_for("qwen4-max"), 15.0)
+        self.assertEqual(go_usage.monthly_limit_for("minimax-m4"), 15.0)
+        self.assertEqual(go_usage.monthly_limit_for("glm-5.3"), 200.0)
+
+    def test_monthly_limit_strips_provider_prefixes_and_effort_suffixes(self):
+        # audit-h2 LOW-1 on D55: opencode-go/ ids and :level suffixes used to return None.
+        for model in ("opencode-go/muse-ember-1.1", "opencode-go:muse-ember-1.1",
+                      "muse-ember-1.1:low"):
+            self.assertEqual(go_usage.monthly_limit_for(model), 60.0, model)
+        self.assertEqual(go_usage.monthly_limit_for("opencode-go/kimi-k3.1-pro:max"), 60.0)
+        self.assertEqual(go_usage.monthly_limit_for("opencode-go/qwen4-max:xhigh"), 15.0)
+        self.assertEqual(go_usage.monthly_limit_for("minimax-m4:max"), 15.0)
+        self.assertEqual(go_usage.monthly_limit_for("glm-5.3:high"), 200.0)
+
+    def test_go_catalogue_ids_match_the_limit_table(self):
+        # audit-h2 LOW-2: `mimo-v2-6-flash` was a typo for the catalogue id, and several
+        # catalogue models were missing. The catalogue file is local (git-ignored); check the
+        # full table when it is present and at least pin the corrected spellings always.
+        self.assertEqual(go_usage.monthly_limit_for("mimo-v2.6-flash"), 60.0)
+        self.assertEqual(go_usage.monthly_limit_for("minimax-m3.1-flash"), 20.0)
+        catalogue = (Path(__file__).resolve().parents[1] / "verify_output" / "model_compare" /
+                     "20261217_model_cast_blind" / "go_models_catalogue.json")
+        if not catalogue.exists():
+            return
+        data = json.loads(catalogue.read_text(encoding="utf-8"))
+        for entry in data.get("data", []):
+            if entry.get("type") != "chat":
+                continue
+            limit = ((entry.get("go") or {}).get("monthly_usage") or {}).get("go")
+            if limit is None:
+                continue
+            self.assertEqual(go_usage.monthly_limit_for(entry["id"]), float(limit), entry["id"])
+
     def test_model_flag_fills_the_monthly_limit_from_the_table(self):
         write_ledger(self.ledger, [ledger_row(iso(NOW - timedelta(hours=1)), 0.1,
                                               model="muse-ember-1.1")])

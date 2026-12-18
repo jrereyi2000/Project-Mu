@@ -47,6 +47,12 @@ RECIPIENTS = {
     "neon2": {"neon2", "gemini-4-neon2", "gemini-4-neon2-low", "gemini-4-neon2-medium",
               "gemini-4-neon2-high", "gemini-4-neon2-xhigh"},
     "muse": {"muse", "muse-spark-1.3-contributor", "muse-ember", "muse-ember-1.0"},
+    # D56 primary-auditor tier on OpenCode Go (JR, 2026-12-18): each route has its own class alias
+    # and exact Go model id; `to: kimi`, `to: qwen`, `to: minimax` or `to: glm53` reaches it.
+    "kimi": {"kimi", "kimi-k3.1-pro"},
+    "qwen": {"qwen", "qwen4-max"},
+    "minimax": {"minimax", "minimax-m4"},
+    "glm53": {"glm53", "glm-5.3"},
 }
 
 # A trailing parenthesised qualifier: `audit-c1 (review)` -> `audit-c1`. No nesting, which is the shape

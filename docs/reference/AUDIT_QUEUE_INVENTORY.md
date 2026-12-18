@@ -9,8 +9,11 @@ and whether Gemini 4 Hydrogen or a later Claude session should take part of it. 
 not review it.
 
 **Verdicts are quoted, never given.** Where an "open findings" cell names a verdict, it is another session's,
-with the report path beside it (mostly `data/audit_reports/audit-5/*`). A DeepSeek-routed session never audits
-(`/audit` is restricted to Opus 5.5, Codex and Argon).
+with the report path beside it (mostly `data/audit_reports/audit-5/*`). A DeepSeek-routed session never audits. `/audit` is tiered since D56 (JR, 2026-12-18): the OpenCode Go
+primary tier (Kimi K3.1 Pro complex-work default, Qwen4 Max strict-scope rechecker, GLM-5.3 small-task
+golden-path reviewer, MiniMax M4 max-reasoning UI/front-end/layout specialist) is the default, with elite
+escalation to Opus 5.5, Codex, Argon, Hydrogen or Neon only for complex/in-depth/large-scale/repeat/missed-bug
+cases (`.claude/skills/audit/SKILL.md`).
 
 ---
 

@@ -238,7 +238,7 @@ def test_usage_lists_the_muse_type(env: dict[str, str]) -> None:
     result = _run(env)
 
     assert result.returncode == 1
-    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2>" in result.stderr
+    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2|kimi|qwen|minimax|glm53>" in result.stderr
     assert "|gemini|" not in result.stderr
     _assert_no_window(env)
 
@@ -740,6 +740,126 @@ def test_neon_and_neon2_dry_run_launch_agy_and_agy2_with_route_markers(env: dict
     assert missing.returncode != 0
     assert "agy2" in missing.stderr
     assert len(missing.stderr.strip().splitlines()) == 1
+    _assert_no_window(env)
+
+
+# --- D56 primary-auditor routes on OpenCode Go ---------------------------------------------------
+
+PRIMARY_ROUTES = [
+    ("kimi", "kimi", "kimi-k3.1-pro", "opencode-go/kimi-k3.1-pro"),
+    ("qwen", "qwen", "qwen4-max", "opencode-go/qwen4-max"),
+    ("minimax", "minimax", "minimax-m4", "opencode-go/minimax-m4"),
+    ("glm53", "glm53", "glm-5.3", "opencode-go/glm-5.3"),
+]
+
+
+@pytest.mark.parametrize(("agent", "cls", "model", "full"), PRIMARY_ROUTES)
+def test_primary_auditor_routes_create_opencode_go_sessions_with_no_window(
+    env: dict[str, str], agent: str, cls: str, model: str, full: str
+) -> None:
+    result = _run(env, "--dry-run", f"audit-{agent}", agent, "/audit")
+
+    assert result.returncode == 0, result.stderr
+    assert "no_window=1" in result.stdout
+    assert "opencode_session.sh --session-only" in result.stdout
+    assert "--run /audit" in result.stdout
+    assert f"MU_AGENT_CLASS={cls}" in result.stdout
+    assert f"MU_AGENT_MODEL={model}" in result.stdout
+    assert f"MU_OPENCODE_MODEL={full}" in result.stdout
+    assert f"title Mu\\ audit-{agent}\\ \\({agent}\\)" in result.stdout
+    _assert_no_window(env)
+
+
+@pytest.mark.parametrize(("agent", "cls", "model", "full"), PRIMARY_ROUTES)
+def test_primary_auditor_plain_prompts_get_the_label_prefix(
+    env: dict[str, str], agent: str, cls: str, model: str, full: str
+) -> None:
+    result = _run(env, "--dry-run", f"audit-{agent}", agent, "read the board")
+
+    assert result.returncode == 0, result.stderr
+    unquoted = result.stdout.replace("\\ ", " ")
+    assert f"Your session label is audit-{agent}. read the board" in unquoted
+    assert f"MU_AGENT_CLASS={cls}" in result.stdout
+    _assert_no_window(env)
+
+
+@pytest.mark.parametrize(("agent", "env_name", "bare", "full"), [
+    ("kimi", "MU_KIMI_MODEL", "kimi-k3.1-pro-xhigh", "opencode-go/kimi-k3.1-pro-xhigh"),
+    ("qwen", "MU_QWEN_MODEL", "qwen4-max-high", "opencode-go/qwen4-max-high"),
+    ("minimax", "MU_MINIMAX_MODEL", "minimax-m4-max", "opencode-go/minimax-m4-max"),
+    ("glm53", "MU_GLM53_MODEL", "glm-5.3-high", "opencode-go/glm-5.3-high"),
+])
+def test_primary_auditor_model_overrides_reach_the_route_env(
+    env: dict[str, str], agent: str, env_name: str, bare: str, full: str
+) -> None:
+    env[env_name] = bare
+
+    result = _run(env, "--dry-run", f"audit-{agent}", agent, "/audit")
+
+    assert result.returncode == 0, result.stderr
+    assert f"MU_AGENT_MODEL={bare}" in result.stdout
+    assert f"MU_OPENCODE_MODEL={full}" in result.stdout
+    _assert_no_window(env)
+
+
+def test_a_primary_auditor_model_override_may_name_its_provider(
+    env: dict[str, str]
+) -> None:
+    env["MU_KIMI_MODEL"] = "opencode-go/kimi-k3.1-pro"
+
+    result = _run(env, "--dry-run", "audit-kimi", "kimi", "/audit")
+
+    assert result.returncode == 0, result.stderr
+    assert "MU_AGENT_MODEL=kimi-k3.1-pro" in result.stdout
+    assert "MU_OPENCODE_MODEL=opencode-go/kimi-k3.1-pro" in result.stdout
+    _assert_no_window(env)
+
+
+@pytest.mark.parametrize(("agent", "cls", "model", "full"), PRIMARY_ROUTES)
+def test_primary_auditor_may_spawn_a_fresh_deepseek_builder_without_the_guard_flag(
+    env: dict[str, str], agent: str, cls: str, model: str, full: str
+) -> None:
+    """D56: a seeded Qwen/Kimi/MiniMax/GLM-5.3 auditor can launch a fresh DeepSeek builder."""
+    env["MU_AGENT_CLASS"] = cls
+    env["MU_AGENT_MODEL"] = model
+    env["MU_OPENCODE_MODEL"] = full
+
+    result = _run(env, "--dry-run", "builder-901", "deepseek", "/builder")
+
+    assert result.returncode == 0, result.stderr
+    assert "opencode_session.sh --session-only" in result.stdout
+    assert "MU_ALLOW_DEEPSEEK_SPAWN=1" not in result.stderr
+    _assert_no_window(env)
+
+
+@pytest.mark.parametrize(("agent", "cls", "model", "full"), PRIMARY_ROUTES)
+def test_primary_auditor_real_start_uses_route_env_and_no_window(
+    env: dict[str, str], tmp_path: Path, agent: str, cls: str, model: str, full: str
+) -> None:
+    calls = tmp_path / "calls.log"
+    stub = tmp_path / "stub-bin" / "opencode"
+    stub.parent.mkdir()
+    stub.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{calls}"\nexit 0\n', encoding="utf-8")
+    stub.chmod(0o755)
+    env["MU_OPENCODE_BIN"] = str(stub)
+    env["MU_AGENT_LOG_DIR"] = str(tmp_path / "logs")
+
+    result = _run(env, f"audit-{agent}", agent, "/audit")
+
+    assert result.returncode == 0, result.stderr
+    started = re.search(r"session (ses_mu_\d{10}_\d{5})$", result.stdout, re.M)
+    assert started, result.stdout
+    assert f"log: {tmp_path / 'logs' / f'audit-{agent}.log'}" in result.stdout
+    for _ in range(50):
+        if calls.exists() and "run --session" in calls.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.05)
+    lines = calls.read_text(encoding="utf-8").splitlines()
+    create = next(line for line in lines if line.startswith("api post /api/session "))
+    assert f'"id":"{model}"' in create
+    assert '"providerID":"opencode-go"' in create
+    assert full == f"opencode-go/{model}"
+    assert any(line == f"run --session {started.group(1)} --format default /audit" for line in lines), lines
     _assert_no_window(env)
 
 

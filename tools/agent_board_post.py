@@ -501,7 +501,8 @@ def _valid_agent_classes():
         return frozenset(AGENT_CLASSES)
     except Exception:
         return frozenset({"deepseek", "opus", "codex", "argon", "hydrogen", "neon",
-                          "argon2", "hydrogen2", "neon2", "muse", "unknown"})
+                          "argon2", "hydrogen2", "neon2", "muse", "kimi", "qwen", "minimax",
+                          "glm53", "unknown"})
 
 
 def _env_agent_class(env=None):
@@ -523,7 +524,9 @@ def _agent_class(model, env=None):
     for needle, agent_class in (("deepseek", "deepseek"), ("claude-opus", "opus"), ("opus", "opus"),
                                 ("gpt", "codex"), ("codex", "codex"), ("hydrogen2", "hydrogen2"),
                                 ("argon2", "argon2"), ("neon2", "neon2"), ("hydrogen", "hydrogen"),
-                                ("argon", "argon"), ("neon", "neon"), ("muse", "muse")):
+                                ("argon", "argon"), ("neon", "neon"), ("muse", "muse"),
+                                ("kimi", "kimi"), ("qwen", "qwen"), ("minimax", "minimax"),
+                                ("glm53", "glm53"), ("glm-5.3", "glm53")):
         if needle in name:
             return agent_class
     return "unknown"

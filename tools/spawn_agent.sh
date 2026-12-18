@@ -3,7 +3,7 @@
 # Any agent, or JR, may run it. It only ever OPENS a new window; it never types into an existing one
 # (agents must never `tmux send-keys` into another agent's window).
 #
-#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
+#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2|kimi|qwen|minimax|glm53> [prompt]
 #   e.g. tools/spawn_agent.sh builder-2 opus "/builder"
 #        tools/spawn_agent.sh gm-hiring codex "Pick up the HANDOFF addressed to gm-hiring on the board."
 #
@@ -25,11 +25,20 @@
 # - deepseek starts an OpenCode Go session through tools/opencode_session.sh, the one DeepSeek launcher
 #   (it sets the route markers and the session id, then runs `opencode`). The old deepseek-claude
 #   Claude Code wrapper fallback was retired 2026-11-26.
-# - DeepSeek and Muse sessions get **no tmux window** (JR, 2026-11-12): new windows are only for
-#   codex, claude and agy routes. They are started inside OpenCode instead: the wrapper creates the
-#   session, then a background `opencode run` drives it, and the launcher prints the session id and
-#   the log path (`$MU_AGENT_LOG_DIR`, default /tmp/opencode/<label>.log). That is how the activity
-#   sessions have been started all day; the session is visible in OpenCode while it works.
+# - DeepSeek, Muse and the D56 primary-auditor routes (`kimi`, `qwen`, `minimax`, `glm53`) get **no
+#   tmux window** (JR, 2026-11-12: new windows are only for codex, claude and agy routes). They are
+#   started inside OpenCode instead: the wrapper creates the session, then a background
+#   `opencode run` drives it, and the launcher prints the session id and the log path
+#   (`$MU_AGENT_LOG_DIR`, default /tmp/opencode/<label>.log). That is how the activity sessions have
+#   been started all day; the session is visible in OpenCode while it works.
+# - kimi, qwen, minimax and glm53 are the **primary-auditor tier on OpenCode Go** (JR, 2026-12-18,
+#   D56): Kimi K3.1 Pro (`kimi-k3.1-pro`, class `kimi`), Qwen4 Max (`qwen4-max`, class `qwen`),
+#   MiniMax M4 (`minimax-m4`, class `minimax`, max reasoning), and GLM-5.3 (`glm-5.3`, class
+#   `glm53`). They reuse tools/opencode_session.sh with their route env passed in, never open a tmux
+#   window, and their model pins are overridable with `MU_KIMI_MODEL` / `MU_QWEN_MODEL` /
+#   `MU_MINIMAX_MODEL` / `MU_GLM53_MODEL` (bare Go ids; `opencode-go/` is added unless the override
+#   already names a provider). Their `MU_AGENT_CLASS` is not deepseek, so the DeepSeek spawn guard
+#   lets a seeded Qwen/Kimi/MiniMax/GLM-5.3 auditor spawn a fresh DeepSeek builder for a fix round.
 # - muse starts an OpenCode session on a Muse model through tools/muse_session.sh; the model is
 #   whatever MU_MUSE_MODEL says (Spark by default, Ember for the benchmark's second step).
 # - claude-personal and opus-personal open a normal Claude/Opus tmux window on JR's secondary Claude
@@ -64,10 +73,10 @@
 #   its first permission prompt until someone answers it in that window.
 # - Every route this script starts carries MU_AGENT_MODEL so the switchboard records the actor that threw a
 #   switch (personality/features.py _actor), not an assumed JR: the route's own model pin for opus, codex,
-#   argon, hydrogen and neon; the OpenCode wrappers export it for deepseek and muse; bare `claude`
-#   has no pinned model, so it records `unknown` (CLAUDE.md: never guess a model) unless
-#   MU_CLAUDE_MODEL names it. The bare `gemini` CLI route and GEMINI.md were retired 2026-12-16 (Q6);
-#   Antigravity gemini-4-* routes stay.
+#   argon, hydrogen and neon; the OpenCode wrappers export it for deepseek, muse and the primary-auditor
+#   routes kimi/qwen/minimax/glm53; bare `claude` has no pinned model, so it records `unknown`
+#   (CLAUDE.md: never guess a model) unless MU_CLAUDE_MODEL names it. The bare `gemini` CLI route and
+#   GEMINI.md were retired 2026-12-16 (Q6); Antigravity gemini-4-* routes stay.
 set -euo pipefail
 
 caller_is_deepseek() {
@@ -90,7 +99,7 @@ caller_is_deepseek() {
 
 dry=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
-usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
+usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2|kimi|qwen|minimax|glm53> [prompt]"
 label="${1:?$usage}"
 agent="${2:?$usage}"
 prompt="${3:-}"
@@ -118,6 +127,8 @@ choose_account() {
   PYTHONPATH="$R" python3 -m tools.claude_account choose
 }
 
+primary_class=""
+primary_model=""
 case "$agent" in
   claude)          model="${MU_CLAUDE_MODEL:-unknown}"; cmd=(claude "$prompt") ;;
   claude-personal) model="${MU_CLAUDE_MODEL:-unknown}"; cmd=("$(personal_cmd)" "$prompt") ;;
@@ -153,7 +164,11 @@ case "$agent" in
   neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
                    model="${model//gemini-4-neon2/gemini-4-neon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-u, muse, codex, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
+  kimi)            primary_class="kimi"; primary_model="${MU_KIMI_MODEL:-kimi-k3.1-pro}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
+  qwen)            primary_class="qwen"; primary_model="${MU_QWEN_MODEL:-qwen4-max}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
+  minimax)         primary_class="minimax"; primary_model="${MU_MINIMAX_MODEL:-minimax-m4}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
+  glm53)           primary_class="glm53"; primary_model="${MU_GLM53_MODEL:-glm-5.3}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
+  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-u, muse, codex, argon, hydrogen, neon, argon2, hydrogen2, neon2, kimi, qwen, minimax, glm53)" >&2; exit 2 ;;
 esac
 
 # The route marker the switchboard reads. deepseek and muse set it inside their own wrappers.
@@ -200,17 +215,26 @@ if same_dir "${CLAUDE_CONFIG_DIR:-}" "${MU_CLAUDE_PERSONAL_CONFIG_DIR:-$HOME/.cl
   scrub+=(-u CLAUDE_CONFIG_DIR)
 fi
 
-# DeepSeek and Muse sessions belong to the shared OpenCode window (JR, 2026-11-12): no tmux window,
-# no window name to collide with. The wrapper mints/pins the session and prints its id.
+# DeepSeek, Muse and the primary-auditor routes belong to the shared OpenCode window (JR,
+# 2026-11-12; D56): no tmux window, no window name to collide with. The wrapper mints/pins the
+# session and prints its id. The primary-auditor routes pass their class, bare model id and
+# provider-qualified OpenCode model to opencode_session.sh in the environment.
+shared_env=()
 case "$agent" in
   deepseek) shared_wrapper="$here/opencode_session.sh" ;;
   deepseek-u) shared_wrapper="$here/venice_session.sh" ;;
   muse)     shared_wrapper="$here/muse_session.sh" ;;
+  kimi|qwen|minimax|glm53)
+    shared_wrapper="$here/opencode_session.sh"
+    primary_bare="${primary_model##*/}"
+    if [[ "$primary_model" == */* ]]; then primary_full="$primary_model"; else primary_full="opencode-go/$primary_model"; fi
+    shared_env=("MU_AGENT_CLASS=$primary_class" "MU_AGENT_MODEL=$primary_bare" "MU_OPENCODE_MODEL=$primary_full")
+    ;;
   *)        shared_wrapper="" ;;
 esac
 
 if [ -n "$shared_wrapper" ]; then
-  create=("${scrub[@]}" "$shared_wrapper" --session-only --title "Mu $label ($agent)")
+  create=("${scrub[@]}" "${shared_env[@]}" "$shared_wrapper" --session-only --title "Mu $label ($agent)")
   log="${MU_AGENT_LOG_DIR:-/tmp/opencode}/$label.log"
 else
   create=()
@@ -245,7 +269,7 @@ if [ -n "$shared_wrapper" ]; then
   sid="$(printf '%s\n' "$out" | sed -n 's/^session: //p' | tail -1)"
   [ -n "$sid" ] || { echo "spawn_agent: $agent session id was not printed" >&2; exit 1; }
   mkdir -p "$(dirname "$log")"
-  nohup "${scrub[@]}" env MU_OPENCODE_SESSION="$sid" "$shared_wrapper" --run "$prompt" > "$log" 2>&1 &
+  nohup "${scrub[@]}" env MU_OPENCODE_SESSION="$sid" "${shared_env[@]}" "$shared_wrapper" --run "$prompt" > "$log" 2>&1 &
   printf 'started %s as '\''%s'\'' in OpenCode (no tmux window): session %s\nlog: %s\n' "$agent" "$label" "$sid" "$log"
   exit 0
 fi

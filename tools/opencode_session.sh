@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one DeepSeek launcher (OPENCODE_DEEPSEEK_ROUTE_PLAN §2.3).
+# The one OpenCode Go launcher (OPENCODE_DEEPSEEK_ROUTE_PLAN §2.3; D56 primary-auditor routes).
 #
 # DeepSeek agent sessions run in OpenCode on JR's OpenCode Go subscription instead of Claude Code
 # pointed at DeepSeek's paid API. This wrapper exists so every such session starts the same way: it
@@ -8,8 +8,11 @@
 # choice, the /builder model string), mints one session id and passes it as `--session` so the window
 # has a stable id `/context-check` can export, prints the route line, then hands the terminal to
 # OpenCode. `tools/spawn_agent.sh <label> deepseek` and JR's `~/bin/mu` window both call it; nothing
-# else starts an OpenCode DeepSeek session. No key lives here or in the repo — OpenCode uses its own
-# stored Console credential.
+# else starts an OpenCode DeepSeek session. The D56 primary-auditor routes (`kimi`, `qwen`,
+# `minimax`, `glm53`) reuse this wrapper through `tools/spawn_agent.sh`, which passes their
+# `MU_AGENT_CLASS`, `MU_AGENT_MODEL` and `MU_OPENCODE_MODEL` markers in the environment; the
+# DeepSeek defaults below apply only when those variables are unset. No key lives here or in the
+# repo — OpenCode uses its own stored Console credential.
 #
 #   tools/opencode_session.sh [--session-only] [--title TEXT] [--prompt TEXT] [any opencode arguments]
 #
@@ -63,7 +66,11 @@ if [ -z "${MU_OPENCODE_SESSION:-}" ]; then
 fi
 export MU_OPENCODE_SESSION
 
-echo "Project Mu DeepSeek route: $MU_OPENCODE_MODEL (harness opencode, session $MU_OPENCODE_SESSION)" >&2
+if [ "$MU_AGENT_CLASS" = deepseek ]; then
+  echo "Project Mu DeepSeek route: $MU_OPENCODE_MODEL (harness opencode, session $MU_OPENCODE_SESSION)" >&2
+else
+  echo "Project Mu $MU_AGENT_CLASS route: $MU_OPENCODE_MODEL (harness opencode, model $MU_AGENT_MODEL, session $MU_OPENCODE_SESSION)" >&2
+fi
 
 if [ "$run_prompt" != '' ]; then
   # The headless way agents start each other (JR, 2026-11-12): the session runs in OpenCode, not in

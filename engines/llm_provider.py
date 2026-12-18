@@ -713,6 +713,12 @@ MODEL_PRICES: dict[str, tuple[float, float, float]] = {
     "glm-5.3-flash": (0.15, 0.03, 0.50),
     "muse-spark-1.3-contributor": (0.10, 0.002, 0.20),
     "deepseek-v4.1-flash": (0.15, 0.003, 0.60),
+    # D56 primary-auditor tier (Go catalogue 2026-12-17): Kimi K3.1 Pro, Qwen4 Max, MiniMax M4,
+    # and GLM-5.3. Longest-match pricing keeps GLM-5.3-Flash on its own row above.
+    "kimi-k3.1-pro": (2.00, 0.20, 10.00),
+    "qwen4-max": (1.50, 0.075, 4.50),
+    "minimax-m4": (0.80, 0.05, 3.10),
+    "glm-5.3": (1.40, 0.26, 4.40),
 }
 
 # The way a call can be "not a card charge", and the one way it can be unknown.
