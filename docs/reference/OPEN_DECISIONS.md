@@ -1195,7 +1195,18 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
-**Status of the decisions: all decided (D1–D58 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D59 · Portrait route — Route 1 per-season pack + restart with opponents-only target list
+**DECIDED 2026-12-18 by JR.** JR picked **Route 1 — per-season pack plus full Madden restart — with an opponents-only target list** (rather than the whole league) for the seasonal portrait route. Recorded in `docs/reference/PORTRAIT_HOTSWAP_RESEARCH.md` §5 (the three-route table and its caveats stay as history) and in `docs/done/SEASONAL_PORTRAIT_PLAN.md` §8 Q-Restart.
+
+- **Pick:** Route 1, per-season portrait pack + full Madden restart (same-slot Route B), scoped to an **opponents-only target list**: the opponents' relevant players — both starters (offense and defense) of each week's opponent — per week (~22 players a week, ~374 a season, inside the free-slot budget), packed season-ahead into that season's pack. This removes the whole-league regeneration cost.
+- **Reasoning as recorded:** Route 1 is the only proven whole-league path, needs no file patching against a moving layout, and the opponents-only list (roughly 22 players a week, ~374 a season, inside the free-slot budget) removes the whole-league regeneration cost.
+- **Q7 is unchanged:** slots stay fixed for life; real-player slots only, never shared generics.
+- **Routes 2 and 3 are held:** Route 2 (A's in-session swap) is reserved for opponents' starters only if restarts measure expensive; Route 3 (B's preloaded A/B slot) is skipped.
+- **Reopen measurement (later-session task; shape only, not implemented):** recorded in `PORTRAIT_HOTSWAP_RESEARCH.md` §5.1 — a reboot counter over the pilot receipts (`data/pilot_runs/*/result.json` `job` values: launches and boot-games per week/season) and a season-transition leg timing breakdown (pack build, install, boot, league-office writes). Trigger to revisit Route 2: restarts clustering where they cannot be overlapped, or each costing minutes.
+
+---
+
+**Status of the decisions: all decided (D1–D59 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
