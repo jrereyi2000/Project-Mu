@@ -575,6 +575,13 @@ def _is_local_endpoint(url: str) -> bool:
         return False
     if not host:
         return False
+    # Refuse any non-ASCII host before every local allowance, including ``.local``: the
+    # HTTP client IDNA-normalises characters such as U+3002/U+FF0E/U+FF61 to '.', so a
+    # string like ``evil\u3002example.local`` or ``8\u30028\u30028\u30028`` would pass
+    # here while the wire request goes to another host. The host checked must be the
+    # plain-ASCII host the client actually contacts.
+    if not host.isascii():
+        return False
     if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
         return True
     try:

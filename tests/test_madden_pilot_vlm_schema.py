@@ -237,15 +237,25 @@ def test_structured_route_rejects_paid_defaults_and_direct_deepseek(tmp_path, mo
 @pytest.mark.parametrize("url,expected", [
     ("http://127.0.0.1:8000/v1", True),
     ("http://localhost:8000/v1", True),
+    ("http://[::1]:8000/v1", True),
     ("http://10.0.0.5:8000/v1", True),
+    ("http://172.16.0.1:8000/v1", True),
     ("http://192.168.1.10:8000/v1", True),
+    ("http://100.82.39.8:17430/v1", True),
     ("http://ollama:11434/v1", True),
+    ("https://opencode.ai/inference/go/openai/v1", False),
     ("https://8.8.8.8/v1", False),
     ("http://134744072/v1", False),
     ("http://0x08080808/v1", False),
     ("http://010.010.010.010/v1", False),
     ("http://0x08.0x08.0x08.0x08/v1", False),
     ("http://134744072./v1", False),
+    ("http://8\u30028\u30028\u30028/v1", False),
+    ("http://evil\u3002example/v1", False),
+    ("http://evil\uff0eexample/v1", False),
+    ("http://evil\uff61example/v1", False),
+    ("http://opencode\u3002ai/v1", False),
+    ("http://evil\u3002example.local/v1", False),
 ])
 def test_is_local_endpoint_rejects_ambiguous_numeric_hosts(url, expected):
     assert vision._is_local_endpoint(url) is expected
@@ -283,6 +293,117 @@ def test_structured_route_rejects_numeric_public_hosts_before_construction(
             query(), png, backend=backend,
             env={"MU_PILOT_VLM_CLOUD": "1", env_key: f"{scheme}://{host}/v1"})
     assert constructed == []
+
+
+@pytest.mark.parametrize("backend,env_key", [
+    ("openai:local-vlm", "OPENAI_BASE_URL"),
+    ("deepseek:deepseek-flash", "OPENCODE_GO_BASE_URL"),
+])
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("host", [
+    "8\u30028\u30028\u30028", "evil\u3002example", "evil\uff0eexample",
+    "evil\uff61example", "opencode\u3002ai", "evil\u3002example.local",
+])
+def test_structured_route_rejects_non_ascii_hosts_before_construction(
+        tmp_path, monkeypatch, backend, env_key, scheme, host):
+    png = make_png(tmp_path / "frame.png")
+    import openai
+    from newsroom.tool_loop import openai_loop
+    constructed = []
+
+    def fake_openai(**kwargs):
+        constructed.append(("sdk", kwargs))
+        return FakeChat()
+
+    def fake_build(*args, **kwargs):
+        constructed.append(("build", args, kwargs))
+        return FakeChat()
+
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+    monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
+    with pytest.raises(vision.VisionUnavailable):
+        vision.structured_call(
+            query(), png, backend=backend,
+            env={"MU_PILOT_VLM_CLOUD": "1", env_key: f"{scheme}://{host}/v1"})
+    assert constructed == []
+
+
+@pytest.mark.parametrize("backend,env_key,url,expected_host", [
+    ("openai:local-vlm", "OPENAI_BASE_URL", "http://127.0.0.1:8000/v1", "127.0.0.1"),
+    ("openai:local-vlm", "OPENAI_BASE_URL", "http://localhost:8000/v1", "localhost"),
+    ("openai:local-vlm", "OPENAI_BASE_URL", "http://10.0.0.5:8000/v1", "10.0.0.5"),
+    ("openai:local-vlm", "OPENAI_BASE_URL", "http://[::1]:8000/v1", "::1"),
+    ("openai:local-vlm", "OPENAI_BASE_URL", "http://ollama:11434/v1", "ollama"),
+    ("deepseek:deepseek-flash", "OPENCODE_GO_BASE_URL", "http://127.0.0.1:8000/v1", "127.0.0.1"),
+    ("deepseek:deepseek-flash", "OPENCODE_GO_BASE_URL",
+     "https://opencode.ai/inference/go/openai/v1", "opencode.ai"),
+])
+def test_structured_route_contacts_validated_host_through_real_sdk(
+        tmp_path, monkeypatch, backend, env_key, url, expected_host):
+    """The host the real OpenAI SDK puts on the wire is the validated host."""
+    png = make_png(tmp_path / "frame.png")
+    import httpx2
+    import openai  # noqa: F401 - the real SDK client is built, only its transport is stubbed
+    from urllib.parse import urlsplit
+    from newsroom.tool_loop import openai_loop
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
+    wire = []
+
+    def handler(self, request):
+        body = request.read()
+        wire.append((request.url.scheme, request.url.raw_host.decode(), request.url.port,
+                     len(body)))
+        return httpx2.Response(
+            200, request=request,
+            json={"id": "x", "object": "chat.completion", "created": 0, "model": "m",
+                  "choices": [{"index": 0, "finish_reason": "stop",
+                               "message": {"role": "assistant",
+                                           "content": json.dumps(GOOD)}}],
+                  "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", handler)
+    env = {"MU_PILOT_VLM_CLOUD": "1", env_key: url}
+    if env_key == "OPENCODE_GO_BASE_URL":
+        env["OPENCODE_GO_API_KEY"] = "fake"
+    text, _, spec = vision.structured_call(query(), png, backend=backend, env=env)
+    assert json.loads(text)["screen"] == "HUB_WEEKLY"
+    assert len(wire) == 1
+    scheme, host, port, body_len = wire[0]
+    expected = urlsplit(url)
+    assert host == expected.hostname
+    assert host == expected_host
+    assert scheme == expected.scheme
+    assert port == expected.port
+    assert body_len > 0
+
+
+@pytest.mark.parametrize("backend,env_key", [
+    ("openai:local-vlm", "OPENAI_BASE_URL"),
+    ("deepseek:deepseek-flash", "OPENCODE_GO_BASE_URL"),
+])
+@pytest.mark.parametrize("host", [
+    "8\u30028\u30028\u30028", "evil\u3002example", "evil\u3002example.local",
+])
+def test_structured_route_non_ascii_host_never_reaches_sdk_transport(
+        tmp_path, monkeypatch, backend, env_key, host):
+    png = make_png(tmp_path / "frame.png")
+    import httpx2
+    from newsroom.tool_loop import openai_loop
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
+    wire = []
+
+    def handler(self, request):
+        wire.append(str(request.url))
+        raise AssertionError("non-ASCII host reached the transport")
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", handler)
+    env = {"MU_PILOT_VLM_CLOUD": "1", env_key: f"https://{host}/v1"}
+    if env_key == "OPENCODE_GO_BASE_URL":
+        env["OPENCODE_GO_API_KEY"] = "fake"
+    with pytest.raises(vision.VisionUnavailable):
+        vision.structured_call(query(), png, backend=backend, env=env)
+    assert wire == []
 
 
 def test_structured_route_go_alias_without_network(tmp_path, monkeypatch):
