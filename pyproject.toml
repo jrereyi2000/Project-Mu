@@ -18,9 +18,10 @@ dev = ["pytest>=8"]
 
 [project.scripts]
 faceforge = "faceforge.cli:main"
+swapforge = "swapforge.cli:main"
 
 [tool.setuptools]
-packages = ["forgecore", "faceforge"]
+packages = ["forgecore", "faceforge", "swapforge"]
 
 [tool.setuptools.package-data]
 faceforge = ["fragments.json", "likeness_pools.json"]
