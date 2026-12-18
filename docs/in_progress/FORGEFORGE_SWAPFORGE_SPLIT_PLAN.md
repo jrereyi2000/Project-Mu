@@ -78,8 +78,11 @@ pyproject.toml
   Gates pass; eyeball fails on rectangular seams, stubble and surviving target hair.
 - **W2.6 `swapforge-composite`** — LANDED `5bcb11c0`: contour mask, Poisson blend,
   two-sided skin, beard/hair matte, 100 forge tests pass. QA passes; **eyeball
-  still marginal** (patch tone, hair matte, remaining stubble band), so W2.7 or an
-  elite/visual review is still owed before video.
+  still marginal**; body-scale test then exposed a black hair matte, lost alpha
+  and an oversized head.
+- **W2.7 `swapforge-body-scale`** (launched 2026-12-18, Codex because the Go 5-hour
+  allowance is out): alpha preservation, real hair matte/fallback, scale cap,
+  body-resolution composite and QA, three full-body fixtures.
 - **W3** video: shot split, tracking, temporal pass, occlusion repair.
 - **W4** Mu adapter: profile/phone mapping and repository hooks.
 
