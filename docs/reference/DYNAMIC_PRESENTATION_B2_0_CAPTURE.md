@@ -74,7 +74,7 @@ all 199 records matched; the empty attempt receipt is retained as
   - `Sound/CoreAudio/SoundConfigs/Music/MX_BroadcastRegular_CFG` → `MX_Broadcast_SP`
     (`SoundPatchAsset`); `MX_Broadcast_SP` references `MX_BROADCAST_MP`.
   - `Sound/CoreAudio/Utility/Enums/Music/MX_BroadcastFilter_BroadcastType_ENM` —
-    `EnumTypeInfoAsset`, **80 enumerators**, scene/theme values (`PreGame_*`, `QuarterBreak*`,
+    `EnumTypeInfoAsset`, **89 enumerators** (values `0..88`), scene/theme values (`PreGame_*`, `QuarterBreak*`,
     `HalfTime_*`, `PostGame_*`, `QBRunout_*`, `SuperSim`, holiday/MaddenBowl/rendition variants).
     **No CBS or FOX enumerator exists**; primetime is Generic/MNF/SNF/TNF only.
   - `Sound/CoreAudio/Utility/Prefabs/Music/BroadcastMusic/MX_BROADCAST_PFB` — `LogicPrefabBlueprint`
@@ -126,9 +126,10 @@ all 199 records matched; the empty attempt receipt is retained as
   resource; only end-of-game music samples/MusicAssets exist (CBS/FOX music packs and night audio
   copies). No postgame flow payload exists to import; record as explicit GAP.
 - **Recovered items that do exist:** TNF `halftime_p`/`halftimeshow_p` exact payloads
-  (`fabf5779…`, `eb145805…`), the shared TNF/afternoon `wipereplay_generic_high` payload (present in
-  TNF and both presentation packs; scope decision unchanged per Q4), and the afternoon CBS/FOX
-  day/dusk clips.
+  (`fabf5779…`, `eb145805…`), the shared TNF/afternoon `wipereplay_generic_high` asset path
+  (present in TNF and both presentation packs as three distinct 616-byte EBX descriptors, SHA-1
+  `d86a67fc…` for TNF, `98974e02…` for CBS presentation and `f7ece0b6…` for FOX presentation;
+  scope decision unchanged per Q4), and the afternoon CBS/FOX day/dusk clips.
 
 ## State restoration proof (`restore_receipt.json`)
 
