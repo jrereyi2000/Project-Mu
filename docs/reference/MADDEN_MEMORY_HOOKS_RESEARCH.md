@@ -147,6 +147,8 @@ The repository's own feasibility study (2026-11-13) already compared sources and
 | Vision LLM | Poor accuracy/cost for gameplay; local VLM measured weak on menus [R3] | Low | Not the source. |
 | **Read-only RAM hook** | Unknown; could be faster or richer (down/distance before the file writes, live stats, injuries) | Needs offline-modded launch + Javelin bypass; ToS; breaks on updates | Only worth a spike if the file-feed gate fails or JR wants sub-play granularity (e.g., pre-snap, in-play events for a live call). |
 
+**Screen-side context (desk survey, 2026-12-17):** what the pre-game and pre-snap screens can actually supply without a hook — the `GAME_PLAY_CALL` grid is the only screen carrying a play call, formation, personnel hint or coverage, and it is gone at the snap; no existing job parses it — is surveyed in [`PREGAME_CONTEXT_READING.md`](PREGAME_CONTEXT_READING.md).
+
 ### 5.2 Audio path — external is enough
 
 - **In-game commentary can be turned down or muted** through Madden's audio settings (commentary volume / audio mix; community guides exist for Madden 23/26/27) [W20][W21]. Madden's own lines cannot be stopped mid-sentence and commentary clips cannot be replaced live; a `.fbmod` audio mod is a static swap [R5][R9].
