@@ -349,3 +349,33 @@ def test_planner_failed_fallback_tools_match_the_writer_prompt(monkeypatch):
         assert name in sent
     assert "get_weekly_slate" not in "".join(
         line for line in sent.splitlines() if "TRUNCATED" in line) or True
+
+
+def test_planner_output_tokens_do_not_double_count_reasoning():
+    """M-5880: 20 completion tokens with 5 reasoning report 20, not 25 (real extract_openai_usage)."""
+    from newsroom.tool_loop.openai_loop import extract_openai_usage
+    usage = {"prompt_tokens": 100, "completion_tokens": 20,
+             "completion_tokens_details": {"reasoning_tokens": 5}}
+    extracted = extract_openai_usage(usage)
+    assert extracted["output_tokens"] == 20 and extracted["thinking_tokens"] == 5
+
+    class UsageResponse:
+        def __init__(self):
+            self.choices = [SimpleNamespace(
+                finish_reason="stop",
+                message=SimpleNamespace(content="done", tool_calls=[]))]
+            self.usage = usage
+
+    class Client:
+        def __init__(self):
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+        def create(self, **kwargs):
+            return UsageResponse()
+
+    pack = build_evidence_pack(
+        dossier=_dossier(), task_instruction="x", season=2036, week=18,
+        tool_names=["get_weekly_slate"], client=Client(),
+        tool_callables={"get_weekly_slate": lambda week=0: "ok"},
+    )
+    assert pack["stats"]["planner_output_tokens"] == 20
+    assert pack["stats"]["planner_thinking_tokens"] == 5

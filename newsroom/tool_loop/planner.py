@@ -327,7 +327,10 @@ def build_evidence_pack(
         stats["steps"] = int(getattr(result, "iterations", 0) or 0)
         usage = getattr(result, "usage", None) or {}
         stats["planner_input_tokens"] = int(usage.get("input_tokens") or 0)
-        stats["planner_output_tokens"] = int(usage.get("output_tokens") or 0) + int(usage.get("thinking_tokens") or 0)
+        # M-5880: output_tokens already includes reasoning for OpenAI-shaped usage (since c72e5112);
+        # keep thinking_tokens as a separate diagnostic and never add it twice.
+        stats["planner_output_tokens"] = int(usage.get("output_tokens") or 0)
+        stats["planner_thinking_tokens"] = int(usage.get("thinking_tokens") or 0)
         usage_calls = getattr(result, "usage_calls", None) or []
         list_cost = sum(float(c.get("list_cost_usd") or 0.0) for c in usage_calls)
         if list_cost <= 0.0 and usage_calls:
