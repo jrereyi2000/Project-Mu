@@ -2,7 +2,8 @@
 
 > **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** This 2026-11-12/13 snapshot is historical. The paid Gemini
 > Developer API was retired on 2026-12-16: the Gemini model routes, explicit fallback, embeddings/vision on Gemini and
-> paid Gemini TTS it describes are gone. Current routes: OpenCode Go (`glm-5.3-flash` default) or explicit local
+> paid Gemini TTS it describes are gone. Current routes: OpenCode Go for text (article writer default `muse-ember-1.1`
+> since D55, 2026-12-18; short-call sites `glm-5.3-flash`) or explicit local
 > Ollama for text, local Ollama `qwen3-embedding:0.6b` (fail closed) for embeddings, local ComfyUI / Codex subscription /
 > Antigravity subscription for images. Antigravity `gemini-4-*` subscription agents/tooling stay.
 
@@ -134,6 +135,7 @@ and merged but not re-checked after later changes.
   (`9e3fa084`, 2026-11-19) moved the last two site defaults (`engines/gm_llm.DEFAULT_MODEL` and
   `newsroom/config/social_desk.json`'s `model`). `engines/llm_provider.py` still answers `gemini` when nothing
   names a provider — that is its caller-agnostic default, not a site default, and every site above names Go.
+  **Updated 2026-12-18 (D55):** the article writer default is now `muse-ember-1.1`; the decision/short-call sites stay on `glm-5.3-flash`.
 - **P0-5** — all three landed: P1-06 (below), P1-09 (below), P1-07 (below).
 - **P0-6** — `data/baselines/CAREER-MUBASE.sha256` and `data/baselines/CAREER-MUBASE.pristine` exist; the
   sha256 pins the PC save path. `madden_mu2026.league_state` = `current_season 2026`, `current_week 1`,
@@ -616,8 +618,9 @@ and merged but not re-checked after later changes.
   Gemini 9, Muse 9 (results in `MODEL_ROUTING_EVALUATION.md` §8.1). That measurement, not the dossier matrix, is
   what fed P8-06.
 - **P8-06 / P8-06a / P8-06b** — **all three DECIDED; P8-06a is implemented.** The article half of P8-06 is
-  decided: `glm-5.3-flash` on OpenCode Go writes every article through `newsroom/model_default.DEFAULT_WRITER_MODEL`
-  (`ac8df19`), with `gemini-3.8-flash` kept only as a control and fallback. The other half is **D3 (JR, 2026-11-13):
+  decided: `glm-5.3-flash` on OpenCode Go wrote every article through `newsroom/model_default.DEFAULT_WRITER_MODEL`
+  (`ac8df19`), with `gemini-3.8-flash` kept only as a control and fallback (both later retired: `gemini-3.8-flash` by
+  D49 on 2026-12-16; the article default switched to `muse-ember-1.1` by D55 on 2026-12-18). The other half is **D3 (JR, 2026-11-13):
   every decision / short-call site moved to `glm-5.3-flash` for allowance — "Let's move everything to GLM for now"**
   (`docs/reference/OPEN_DECISIONS.md`), and `9e3fa084` (2026-11-19) closed the last two defaults
   (`engines/gm_llm.DEFAULT_MODEL`, `newsroom/config/social_desk.json`'s `model`), so Agent Wire, season memories,

@@ -219,6 +219,46 @@ class TestApiSource(GoUsageTestCase):
         self.assertEqual(rolling["resets_at"], "2026-11-12T13:04:00Z")
 
 
+class TestModelLimitTable(GoUsageTestCase):
+    def test_model_table_has_muse_ember_1_1_at_60(self):
+        self.assertEqual(go_usage.monthly_limit_for("muse-ember-1.1"), 60.0)
+        self.assertEqual(go_usage.monthly_limit_for("go:muse-ember-1.1"), 60.0)
+        self.assertEqual(go_usage.monthly_limit_for("glm-5.3-flash"), 60.0)
+        self.assertIsNone(go_usage.monthly_limit_for("not-a-model"))
+
+    def test_model_flag_fills_the_monthly_limit_from_the_table(self):
+        write_ledger(self.ledger, [ledger_row(iso(NOW - timedelta(hours=1)), 0.1,
+                                              model="muse-ember-1.1")])
+        code, document = self.run_json(["--source", "ledger", "--model", "muse-ember-1.1"])
+        self.assertEqual(code, 0)
+        self.assertEqual(document["windows"]["monthly"]["limit_usd"], 60.0)
+        self.assertEqual(document["windows"]["rolling"]["limit_usd"], 12.0)
+        self.assertEqual(document["windows"]["weekly"]["limit_usd"], 30.0)
+        self.assertAlmostEqual(document["windows"]["monthly"]["percent"], 0.1 / 60.0 * 100)
+
+    def test_explicit_monthly_limit_overrides_the_model_table(self):
+        write_ledger(self.ledger, [ledger_row(iso(NOW - timedelta(hours=1)), 0.1,
+                                              model="muse-ember-1.1")])
+        code, document = self.run_json(["--source", "ledger", "--model", "muse-ember-1.1",
+                                        "--monthly-limit", "100"])
+        self.assertEqual(code, 0)
+        self.assertEqual(document["windows"]["monthly"]["limit_usd"], 100.0)
+
+    def test_unknown_model_flag_stays_limit_unknown(self):
+        write_ledger(self.ledger, [ledger_row(iso(NOW - timedelta(hours=1)), 0.1)])
+        code, out = self.run_cli(["--source", "ledger", "--model", "not-a-model"])
+        self.assertEqual(code, 1)
+        self.assertIn("limit unknown", out)
+
+    def test_model_flag_does_not_change_the_stubbed_api_source(self):
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse(API_BODY)):
+            code, out = self.run_cli(["--source", "api", "--model", "muse-ember-1.1"],
+                                     env={"OPENCODE_GO_API_KEY": "test-key"})
+        self.assertEqual(code, 0)
+        self.assertIn("5h 2%", out)
+        self.assertNotIn("$", out)
+
+
 class TestLedgerSource(GoUsageTestCase):
     def fixture(self, anchor=NOW):
         """Entries a fixed distance from the anchor: only the first lands in every window."""

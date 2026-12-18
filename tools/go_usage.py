@@ -5,7 +5,7 @@ Reports how much of the Go subscription's rolling 5-hour, weekly and monthly all
 with the same exit-code convention as tools/usage_check.py: 0 under every threshold, 2 at or
 over one, 1 when no source answers.
 
-    python3 -m tools.go_usage [--source auto|api|ledger] [--monthly-limit USD]
+    python3 -m tools.go_usage [--source auto|api|ledger] [--monthly-limit USD | --model GO_ID]
                               [--five-hour-threshold PCT] [--weekly-threshold PCT]
                               [--monthly-threshold PCT] [--max-age HOURS] [--file PATH] [--json]
 
@@ -18,12 +18,13 @@ Sources:
   ledger  Sums allowance_usd from data/usage/go_allowance.jsonl (MU_GO_ALLOWANCE_FILE
           overrides) over the rolling 5 hours, 7 days and the UTC month. That is a dollar
           figure for Mu's own traffic, not a percentage: Go's monthly limit is per model
-          (DeepSeek V4.1 Flash $100, GLM-5.3-Flash $60, Kimi K3 $15, ...), so the tool does
-          not guess one. It judges thresholds only when --monthly-limit (or
-          MU_GO_MONTHLY_LIMIT) is given, using Go's fixed shares of that limit: 5-hour 20%,
-          weekly 50%, month 100%. Without a limit it prints dollars and exits 1 ("limit unknown"),
-          the way tools/usage_check.py treats a stale file. A zero or negative limit is refused
-          the same way (exit 1, no percentages), since Go has no free tier to divide by.
+          (DeepSeek V4.1 Flash $100, GLM-5.3-Flash $60, Muse Ember 1.1 $60, Kimi K3 $15, ...),
+          so the tool does not guess one. It judges thresholds when --monthly-limit, the env
+          MU_GO_MONTHLY_LIMIT or --model (looked up in MODEL_MONTHLY_LIMITS) gives a limit,
+          using Go's fixed shares of that limit: 5-hour 20%, weekly 50%, month 100%. Without a
+          limit it prints dollars and exits 1 ("limit unknown"), the way tools/usage_check.py
+          treats a stale file. A zero or negative limit is refused the same way (exit 1, no
+          percentages), since Go has no free tier to divide by.
           A line with tokens but no allowance amount is never counted as $0: it is reported as
           unpriced ("no priced entries" when nothing else is priceable), because a Go call that
           did not report an allowance is unknown spend, not free spend.
@@ -58,6 +59,29 @@ WINDOWS = ("rolling", "weekly", "monthly")
 SHORT_NAMES = {"rolling": "5h", "weekly": "weekly", "monthly": "month"}
 # Go's fixed shares of the monthly limit (plan §2.5).
 GO_SHARES = {"rolling": 0.20, "weekly": 0.50, "monthly": 1.0}
+# OpenCode Go monthly limits per model in USD (Go plan, docs/in_progress/MODEL_OPTIONS_DEC2026.md
+# §4.1 and verify_output/model_compare/20261217_model_cast_blind/go_models_catalogue.json,
+# 2026-12-17). Used by --model when neither --monthly-limit nor MU_GO_MONTHLY_LIMIT is given.
+MODEL_MONTHLY_LIMITS: dict[str, float] = {
+    "muse-ember-1.1": 60.0,
+    "glm-5.3-flash": 60.0,
+    "glm-5.3": 200.0,
+    "glm-5.4": 15.0,
+    "muse-spark-1.3-contributor": 60.0,
+    "hy4-flash": 100.0,
+    "deepseek-v4.1-flash": 100.0,
+    "mimo-v2-6-flash": 60.0,
+    "qwen3.8-flash": 30.0,
+    "qwen4-max": 15.0,
+    "minimax-m4": 15.0,
+    "kimi-k3.1-pro": 60.0,
+    "kimi-k3": 15.0,
+    "step-5": 60.0,
+    "grok-4.7": 15.0,
+    "gemini-4-argon": 15.0,
+    "claude-haiku-5-5": 15.0,
+    "gpt-6-luna": 15.0,
+}
 LEDGER_WINDOWS = {"rolling": timedelta(hours=5), "weekly": timedelta(days=7)}
 DEFAULT_THRESHOLDS = {
     "rolling": float(os.environ.get("MU_GO_5H_THRESHOLD", 85)),
@@ -365,11 +389,25 @@ def check(source: str = "auto", monthly_limit: Optional[float] = None,
                            "unpriced": int(ledger.get("unpriced") or 0)}
 
 
+def monthly_limit_for(model: Optional[str]) -> Optional[float]:
+    """The Go monthly limit for a Go model id, or None when the id is not in the table."""
+    key = (model or "").strip().lower()
+    for prefix in ("go:", "go/"):
+        if key.startswith(prefix):
+            key = key[len(prefix):]
+    return MODEL_MONTHLY_LIMITS.get(key)
+
+
 def _monthly_limit(args) -> Optional[float]:
     if args.monthly_limit is not None:
         return args.monthly_limit
     env_limit = _env("MU_GO_MONTHLY_LIMIT")
-    return _as_float(env_limit)
+    if env_limit is not None:
+        return _as_float(env_limit)
+    model = getattr(args, "model", None)
+    if model:
+        return monthly_limit_for(model)
+    return None
 
 
 def main(argv=None) -> int:
@@ -377,6 +415,8 @@ def main(argv=None) -> int:
     parser.add_argument("--source", choices=("auto", "api", "ledger"), default="auto")
     parser.add_argument("--monthly-limit", type=float, default=None,
                         help="USD of Go's monthly limit for this model (ledger source only)")
+    parser.add_argument("--model", default=None,
+                        help="Go model id; fills --monthly-limit from MODEL_MONTHLY_LIMITS when no limit is given")
     parser.add_argument("--five-hour-threshold", type=float, default=DEFAULT_THRESHOLDS["rolling"],
                         help="rolling 5-hour threshold, percent (default 85)")
     parser.add_argument("--weekly-threshold", type=float, default=DEFAULT_THRESHOLDS["weekly"],

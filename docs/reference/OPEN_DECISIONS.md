@@ -1142,7 +1142,18 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
-**Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D55 · Default article writer — switch from GLM-5.3-Flash to Muse Ember 1.1
+**DECIDED 2026-12-18 — JR's blind read of the model-cast packet (`docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md` §7, commit `087e9419`) ranked A > B > C > D: Muse Ember 1.1 1st, Hy4 Flash 2nd, GLM-5.3 3rd, GLM-5.3-Flash 4th (worst).**
+- **Switch:** the default article writer in `newsroom/model_default.py` (`DEFAULT_WRITER_MODEL`) changes from `glm-5.3-flash` to `muse-ember-1.1`; `NEWSROOM_MODEL` still overrides it. Every article path (weekly national/fantasy slate, offseason package, custom commissions, `classify_prompt`) follows `DEFAULT_WRITER_MODEL`; non-article sites (fact gate, Agent Wire, memory, press, opinion desk, quote desk, compare tools, dossier experiment) keep their own defaults.
+- **Go routing/pricing/allowance plumbing:** `engines/llm_provider.MODEL_PRICES` lists list price $0.07 in / $0.002 cached read / $0.35 out per 1M tokens (Go catalogue 2026-12-17; the blind test recorded list $0.0066 for the 2036 W18 Hero run); `tools/go_usage.py` has `MODEL_MONTHLY_LIMITS` with the live Go limit **$60/month** and `--model muse-ember-1.1` fills the ledger limit; `tools/article_model_compare.PRICES` carries `muse-ember-1.1` beside `hy4-flash`.
+- **Caveats:** Go limit $60/month; **not ZDR**; limited regions. The blind test is one frozen Hero Slot assignment (2036 W18 `MACRO_SLATE_RECAP`, ROSENTHAL) and one draw per model — not a cross-slot verdict; the forced-template prompt questions stay with the separate prompt-realism track.
+- **Runner-up:** `hy4-flash` (2nd; Go limit $100, ZDR, lowest normalized allowance); GLM-5.3 3rd; GLM-5.3-Flash 4th.
+- **Evidence:** `docs/in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md` §7, `docs/in_progress/MODEL_OPTIONS_DEC2026.md` §4.1, `087e9419`, `verify_output/model_compare/20261217_model_cast_blind/go_models_catalogue.json`.
+**Reverses by** setting `NEWSROOM_MODEL` or editing the default string in `newsroom/model_default.py`.
+
+---
+
+**Status of the decisions: all decided (D1–D55 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.

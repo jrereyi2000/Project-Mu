@@ -60,8 +60,8 @@ def test_session_id_is_unique_per_process_and_time(monkeypatch):
 
 def test_is_go_model_rejects_gemini_ids(monkeypatch):
     transport = _reload(monkeypatch, key="oc_sk_test")
-    for model in ("muse-spark-1.3-contributor", "glm-5.3-flash", "deepseek-v4.1-flash", "kimi-k3",
-                  "gemma4:12b"):
+    for model in ("muse-ember-1.1", "muse-spark-1.3-contributor", "glm-5.3-flash",
+                  "deepseek-v4.1-flash", "kimi-k3", "gemma4:12b"):
         assert transport.is_go_model(model) is True, model
     for model in ("gemini-3.8-flash", "gemini-2.5-pro", "gemini-embedding-001",
                   "gemini:3.8", "gemini/4-argon", "",

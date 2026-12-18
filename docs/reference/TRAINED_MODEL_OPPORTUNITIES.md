@@ -148,9 +148,10 @@ A compact inventory. File:line references are from `main` at `8e0538aa`; exact c
 
 ### 2.2 Newsroom long-form articles
 
-- **Model:** `newsroom/model_default.DEFAULT_WRITER_MODEL` = **`glm-5.3-flash`** through OpenCode Go (JR 2026-11-13, D3),
+- **Model:** `newsroom/model_default.DEFAULT_WRITER_MODEL` = **`muse-ember-1.1`** through OpenCode Go (JR 2026-12-18, D55,
+  after the model-cast blind test; `glm-5.3-flash` from JR 2026-11-13, D3, was the previous default),
   same autonomous ReAct tool loop (50-call cap, `newsroom/tool_loop/{go_transport,openai_loop}.py`; `gemini_loop.py` and
-  `router.py` were deleted 2026-12-16). The default is OpenCode Go `glm-5.3-flash`; local Ollama is explicit and there
+  `router.py` were deleted 2026-12-16). The default is OpenCode Go `muse-ember-1.1`; local Ollama is explicit and there
   is no paid Gemini fallback (the Gemini Developer API was retired 2026-12-16). National, Mu Fantasy, local and custom
   commissions share it.
 - **Volume/cost** `[doc]`: 10 national + 9 fantasy slots/week ⇒ **19 articles/week, ~80 articles/month**, 10,200 calls/month;

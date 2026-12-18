@@ -153,11 +153,11 @@ class ShortCallModelDefaultTests(unittest.TestCase):
         self.assertEqual(module.SOCIAL_MODEL, "muse-spark-1.3-contributor")
 
     def test_the_article_default_is_not_part_of_this_flip(self):
-        """Every article already wrote on GLM (`newsroom/model_default.py`, 2026-11-12), so D3 changes no article."""
+        """D3 moved the short-call sites; every article follows its own shared default (`newsroom/model_default.py`)."""
         from newsroom.model_default import DEFAULT_WRITER_MODEL
         module = self._reload_with()
         self.assertEqual(module.DEFAULT_MODEL, DEFAULT_WRITER_MODEL)
-        self.assertEqual(DEFAULT_WRITER_MODEL, "glm-5.3-flash")
+        self.assertEqual(DEFAULT_WRITER_MODEL, "muse-ember-1.1")
 
 
 class _RunCursor:

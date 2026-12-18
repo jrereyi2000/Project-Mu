@@ -198,11 +198,51 @@ def test_a_missing_go_key_skips_with_the_go_error(capsys):
 
 
 def test_the_article_writer_default_is_the_go_model():
-    from newsroom.model_default import DEFAULT_WRITER_MODEL
-    from newsroom import weekly_run
-    assert DEFAULT_WRITER_MODEL == "glm-5.3-flash"
-    assert weekly_run.DEFAULT_MODEL == DEFAULT_WRITER_MODEL
-    # D3 (JR 2026-11-13): the short-call sites' own defaults follow the same id, each still overridable by env
+    import inspect
     import os
+    from newsroom import custom_commission, offseason_run, swarm_dispatcher, weekly_run
+    from newsroom.model_default import DEFAULT_WRITER_MODEL
+
+    # JR 2026-12-18 (model-cast blind test §7): the default article writer is Muse Ember 1.1.
+    assert DEFAULT_WRITER_MODEL == "muse-ember-1.1"
+    assert weekly_run.DEFAULT_MODEL == DEFAULT_WRITER_MODEL
+    # Every article path takes the one default; non-article sites keep their own models.
+    assert inspect.signature(swarm_dispatcher.SwarmDispatcher.dispatch_single_archetype).parameters["model"].default == DEFAULT_WRITER_MODEL
+    assert inspect.signature(swarm_dispatcher.SwarmDispatcher.dispatch_weekly_national).parameters["model"].default == DEFAULT_WRITER_MODEL
+    assert inspect.signature(swarm_dispatcher.SwarmDispatcher.dispatch_weekly_fantasy).parameters["model"].default == DEFAULT_WRITER_MODEL
+    assert inspect.signature(offseason_run.run_offseason_package).parameters["model"].default == DEFAULT_WRITER_MODEL
+    assert inspect.signature(custom_commission.classify_prompt).parameters["model"].default == DEFAULT_WRITER_MODEL
+    assert inspect.signature(custom_commission.commission_custom_article).parameters["model"].default == DEFAULT_WRITER_MODEL
+    # D3 (JR 2026-11-13): the short-call sites' own defaults stay glm-5.3-flash, each overridable by env.
     assert weekly_run.SOCIAL_MODEL == (os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash")
     assert weekly_run.MEMORY_MODEL == (os.environ.get("AGENT_MEMORY_MODEL") or "glm-5.3-flash")
+
+
+def test_newsroom_model_env_overrides_the_article_writer_default():
+    import importlib
+    import os
+    from newsroom import model_default
+
+    original = model_default.DEFAULT_WRITER_MODEL
+    try:
+        with mock.patch.dict(os.environ, {"NEWSROOM_MODEL": "hy4-flash"}):
+            assert importlib.reload(model_default).DEFAULT_WRITER_MODEL == "hy4-flash"
+        with mock.patch.dict(os.environ, {"NEWSROOM_MODEL": ""}):
+            assert importlib.reload(model_default).DEFAULT_WRITER_MODEL == "muse-ember-1.1"
+    finally:
+        importlib.reload(model_default)
+    assert model_default.DEFAULT_WRITER_MODEL == original
+
+
+def test_muse_ember_1_1_is_routed_to_the_go_client():
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    dispatcher = SwarmDispatcher(debug_mode=False)
+    dispatcher.tools_for = lambda article_type=None: []
+    dispatcher._ballot_brief = lambda *a, **k: None
+    capture = {}
+    fake = _Client(["ember text"])
+    with mock.patch("newsroom.tool_loop.go_transport.go_client", return_value=fake) as go_client:
+        dispatcher._execute_agent(_prompt(), 2036, 18, None, live=True, model="muse-ember-1.1",
+                                  save_to_db=False, capture=capture)
+    go_client.assert_called_once()
+    assert capture["text"] == "ember text"

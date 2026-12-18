@@ -46,6 +46,8 @@ if ROOT not in sys.path:
 # $/1M tokens (input, cached read, output+thinking), list prices 2026-11-12.
 # Go models only: Console Go page list prices, the allowance reference (not a card charge).
 PRICES = {
+    "muse-ember-1.1": (0.07, 0.002, 0.35),
+    "hy4-flash": (0.07, 0.003, 0.281),
     "muse-spark-1.3-contributor": (0.10, 0.002, 0.20),
     "glm-5.3-flash": (0.15, 0.03, 0.50),
     "glm-5.3": (1.40, 0.26, 4.40),

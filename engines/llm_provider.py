@@ -709,6 +709,7 @@ def generate_text(
 # estimate_cost returns None rather than a guess. Only Go allowance rows live here; the retired Gemini
 # API's paid rows are gone (JR, 2026-12-16).
 MODEL_PRICES: dict[str, tuple[float, float, float]] = {
+    "muse-ember-1.1": (0.07, 0.002, 0.35),
     "glm-5.3-flash": (0.15, 0.03, 0.50),
     "muse-spark-1.3-contributor": (0.10, 0.002, 0.20),
     "deepseek-v4.1-flash": (0.15, 0.003, 0.60),

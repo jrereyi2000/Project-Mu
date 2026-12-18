@@ -719,10 +719,19 @@ class EstimateCostGoTests(unittest.TestCase):
             self.assertIsNone(detail["cash_usd"])
             self.assertIn("unpriced", detail["note"].lower())
 
+    def test_muse_ember_1_1_is_priced_at_its_published_rates(self):
+        # Muse Ember 1.1 list prices (go_models_catalogue.json, 2026-12-17): 0.07 in / 0.002 cached / 0.35 out.
+        self.assertAlmostEqual(llm_provider.estimate_cost("muse-ember-1.1", dict(self.USAGE)),
+                               0.422, places=9)
+        detail = llm_provider.cost_estimate("muse-ember-1.1", dict(self.USAGE))
+        self.assertEqual(detail["basis"], "allowance")
+        self.assertEqual(detail["cash_usd"], 0.0)
+
     def test_model_prices_holds_only_go_rows(self):
         self.assertTrue(llm_provider.MODEL_PRICES)
         self.assertEqual(set(llm_provider.MODEL_PRICES),
-                         {"glm-5.3-flash", "muse-spark-1.3-contributor", "deepseek-v4.1-flash"})
+                         {"muse-ember-1.1", "glm-5.3-flash", "muse-spark-1.3-contributor",
+                          "deepseek-v4.1-flash"})
         for key in llm_provider.MODEL_PRICES:
             self.assertFalse(key.startswith("gemini"), key)
 
@@ -749,6 +758,7 @@ class GoKeyIsolationTests(unittest.TestCase):
     def test_resolve_provider_sends_a_bare_go_id_to_go(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(resolve_provider(model="glm-5.3-flash"), "go")
+            self.assertEqual(resolve_provider(model="muse-ember-1.1"), "go")
             self.assertEqual(resolve_provider(model="muse-spark-1.3-contributor"), "go")
             with self.assertRaises(ValueError):
                 resolve_provider(model="gemini-pro")
