@@ -2547,6 +2547,12 @@ Analyze the subject through your assigned lens.
         first_provenance = list(gate.get("quote_provenance") or [])
         first_grounding = dict(gate.get("grounding") or {})
         first_extras = _gate_extras(gate)
+        first_downgraded = {
+            fact_gate_agreement._claim_norm(c.get("claim"))
+            for c in (gate.get("claims") or [])
+            if isinstance(c, dict) and c.get("guard") == "two_reader_disagreement"
+        }
+        first_downgraded.discard("")
         attempts = [{"counts": first_counts, "model": model, "truncated": first_truncated}]
         kept, kept_counts, kept_claims = text, first_counts, list(gate.get("claims") or [])
         kept_truncated, kept_truncation = first_truncated, first_truncation
@@ -2598,12 +2604,20 @@ Analyze the subject through your assigned lens.
                     attempts.append({"counts": second_counts, "model": second.get("model"),
                                      "truncated": bool(second.get("truncated"))})
                     # A re-check CONTRADICTED drop caused only by a second-reader disagreement
-                    # downgrade is not evidence the rewrite corrected the article (F4).
-                    second_disagreements = sum(
-                        1 for c in (second.get("claims") or [])
-                        if isinstance(c, dict) and c.get("guard") == "two_reader_disagreement")
+                    # downgrade is not evidence the rewrite corrected the article (F4). Count only
+                    # *new* downgrades against the rewrite: a claim reader 2 already cleared in the
+                    # draft and clears again in the re-check must not discard a genuine correction
+                    # (M-5925 F4). If the re-check rewords such a claim its norm looks new and the
+                    # draft is kept, which is the safe direction.
+                    new_second_disagreements = 0
+                    for c in (second.get("claims") or []):
+                        if not isinstance(c, dict) or c.get("guard") != "two_reader_disagreement":
+                            continue
+                        norm = fact_gate_agreement._claim_norm(c.get("claim"))
+                        if not norm or norm not in first_downgraded:
+                            new_second_disagreements += 1
                     second_effective = (int(second_counts.get("CONTRADICTED") or 0)
-                                        + second_disagreements)
+                                        + new_second_disagreements)
                     adopted = second_effective < first_contradicted
                     broken = []
                     if adopted and validate is not None:

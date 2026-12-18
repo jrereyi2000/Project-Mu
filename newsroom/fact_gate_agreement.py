@@ -2,10 +2,12 @@
 
 Offline prototype of writing-frontier Spike 3 (G2/G3,
 ``docs/reference/WRITING_FRONTIER_RESEARCH_DEC2026.md`` §4.2/§9) layered additively over
-``newsroom/fact_gate.py`` and ``newsroom/groundedness.py``. Nothing here edits those modules or the
-dispatcher: ``check()`` has the same call shape as ``fact_gate.check()`` plus optional second-reader
-arguments, and returns the same result keys (``claims``, ``counts``, ``ok``, ``model``, ``truncated``,
-``truncation``, ``quote_provenance``, ``grounding``) with three additive keys:
+``newsroom/fact_gate.py`` and ``newsroom/groundedness.py``. This module does not edit those modules;
+the dispatcher seam in ``newsroom/swarm_dispatcher.py`` calls ``maybe_check()`` and stores the
+additive payload extras (F4). ``check()`` has the same call shape as ``fact_gate.check()`` plus
+optional second-reader arguments, and returns the same result keys (``claims``, ``counts``, ``ok``,
+``model``, ``truncated``, ``truncation``, ``quote_provenance``, ``grounding``) with three additive
+keys:
 
 - ``certificates`` — one structured certificate per claim: the evidence span (with code-verified
   offsets in the evidence window), the check type, structured numeric source fields and the numeric
@@ -90,9 +92,16 @@ _SPACED_KEY_NUMBER = re.compile(
 # A digit-hyphen-digit is a pair, never a negative sign: a minus sign is only read when it starts a
 # number (not immediately after a word character or decimal point).
 _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+# F6: a trailing letter run is a unit (`4Q`, `2.55M`, `70s`) or an ordinal (`3rd`, `27th`) only;
+# any other word-like suffix (`49ers`) means the digits are part of a name, not a number.
+_UNIT_SUFFIXES = frozenset({"yd", "yds", "td", "tds", "pt", "pts", "q", "qs", "m", "k", "s"})
+_ORDINAL_SUFFIX = re.compile(r"(?:st|nd|rd|th)")
+_DATE_SPAN = re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{4}-\d{2}-\d{2}\b")
+_WEEK_LIST_SPAN = re.compile(
+    r"\b(?:weeks?|wks?)\s+\d+(?:\s*(?:,|and|&|to|-|–|—)\s*\d+)*", re.IGNORECASE)
 # Normalised span tokens keep numeric signs and decimal points intact; commas stay separators so
-# `won 1 204` still matches `won 1,204`.
-_TOKEN = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?|[A-Za-z0-9]+")
+# `won 1 204` still matches `won 1,204`. Unicode word characters keep accented names whole (F8).
+_TOKEN = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?|[^\W_]+")
 _SECOND_VERDICTS = frozenset({"SUPPORTED", "CONTRADICTED", "UNSUPPORTED"})
 
 # Evidence quotes the checker uses as a marker instead of an evidence span.
@@ -139,6 +148,26 @@ class EvidenceIndex:
         for i, (token, _start, _end) in enumerate(self.tokens):
             self._by_first.setdefault(token, []).append(i)
 
+    def _digit_boundary_ok(self, start: int, end: int, candidate: str) -> bool:
+        """Reject a numeric span cut out of a signed or grouped number (F8).
+
+        `204 yards` inside `1,204 yards` and `72` inside `-72` are not spans of the quoted number.
+        """
+        text = self.evidence
+        if candidate and candidate[0].isdigit() and start > 0:
+            before = text[start - 1]
+            if before in "+-−":
+                return False
+            if before in ",." and start >= 2 and text[start - 2].isdigit():
+                return False
+        if candidate and candidate[-1].isdigit() and end < len(text):
+            after = text[end]
+            if after in "+-−":
+                return False
+            if after in ",." and end + 1 < len(text) and text[end + 1].isdigit():
+                return False
+        return True
+
     def _exact_span(self, candidate: str):
         """First exact occurrence with token boundaries at both alphanumeric ends (F8)."""
         start = 0
@@ -151,7 +180,7 @@ class EvidenceIndex:
                        or not self.evidence[idx - 1].isalnum())
             right_ok = (end == len(self.evidence) or not candidate[-1].isalnum()
                         or not self.evidence[end].isalnum())
-            if left_ok and right_ok:
+            if left_ok and right_ok and self._digit_boundary_ok(idx, end, candidate):
                 return idx, end
             start = idx + 1
 
@@ -187,6 +216,8 @@ class EvidenceIndex:
             if [tok for tok, _s, _e in self.tokens[start_i:end_i]] == q_tokens:
                 start = self.tokens[start_i][1]
                 end = self.tokens[end_i - 1][2]
+                if not self._digit_boundary_ok(start, end, self.evidence[start:end]):
+                    continue
                 return {"status": "verified", "verified": True, "match": "normalized",
                         "quote_status": "verified", "start": start, "end": end,
                         "span": self.evidence[start:end]}
@@ -231,27 +262,55 @@ def extract_source_fields(quote: str) -> list:
 
 
 def _number_values(text: str) -> list:
-    """Numbers in a claim/quote as pairs, excluding identifiers and week/season/year context."""
+    """Numbers in a claim/quote as pairs, excluding identifiers, dates and week/season/year context.
+
+    F6: `minus-72`/`minus 72` and passive `outscored by 72` read as -72; digits glued to an unknown
+    word suffix (`49ers`) are not numbers, while ordinals (`3rd`) and units (`4Q`, `2.55M`) stay;
+    a year before `season` or a team name, a date, and both numbers in `Weeks 3 and 4` are skipped.
+    """
     raw = str(text or "")
     excluded = []
     for pattern in (_KEYED_NUMBER, _SPACED_KEY_NUMBER):
         for match in pattern.finditer(raw):
             if _skip_source_key(match.group(1)):
                 excluded.append(match.span(2))
+    for pattern in (_DATE_SPAN, _WEEK_LIST_SPAN):
+        for match in pattern.finditer(raw):
+            excluded.append(match.span())
     values = []
     for match in _NUMBER.finditer(raw):
         start, end = match.span()
-        if any(a <= start and end <= b for a, b in excluded):
+        if any(a < end and start < b for a, b in excluded):
             continue
+        if end < len(raw) and raw[end].isalpha():
+            suffix_end = end
+            while suffix_end < len(raw) and raw[suffix_end].isalpha():
+                suffix_end += 1
+            suffix = raw[end:suffix_end].lower()
+            if suffix not in _UNIT_SUFFIXES and not _ORDINAL_SUFFIX.fullmatch(suffix):
+                continue
         prefix = raw[max(0, start - 24):start]
         if re.search(r"\b(?:week|wk|season|year)\s*$", prefix, re.IGNORECASE):
             continue
         token = match.group(0)
-        if re.fullmatch(r"(?:19|20)\d\d", token.lstrip("-")) and re.search(
-                r"\b(?:in|since|during|of|through|until|before|after|by)\s*$", prefix, re.IGNORECASE):
-            continue
+        clean = token.lstrip("-")
+        is_year = (re.fullmatch(r"(?:19|20)\d\d", clean) is not None
+                   and "," not in token and "." not in token)
+        if is_year:
+            if re.search(r"\b(?:in|since|during|of|through|until|before|after|by)\s*$",
+                         prefix, re.IGNORECASE):
+                continue
+            if re.match(r"\s*season\b", raw[end:], re.IGNORECASE):
+                continue
+            if (re.search(r"\bthe\s*$", prefix, re.IGNORECASE)
+                    and re.match(r"\s+[A-Z][A-Za-z]+", raw[end:])):
+                continue
         value = _number(token)
         if value is not None:
+            if value > 0 and re.search(r"\bminus[\s-]*$", prefix, re.IGNORECASE):
+                value = -value
+            elif value > 0 and re.search(r"\boutscored\s+by\s*$", prefix, re.IGNORECASE):
+                value = -value
             values.append(value)
     return values
 
@@ -528,31 +587,31 @@ def _claim_id(raw) -> str | None:
     return None
 
 
+def _norm_contains(outer: str, inner: str) -> bool:
+    """Token-boundary containment on space-separated normalised claim text."""
+    return bool(outer and inner) and (inner == outer or f" {inner} " in f" {outer} ")
+
+
 def _text_compatible(entry_text, target_claim, all_norms: list) -> bool:
-    """Whether an entry's text is compatible with the claim its id points at (F2)."""
+    """Whether an entry's text is compatible with the claim its id points at (F2).
+
+    The prompt asks the second reader to echo the claim text as given. Only equal or contained
+    normalised text (token boundaries) is an echo: a paraphrase with a changed number, name or
+    negation (`Alpha ran for 88 yards` vs `Alpha ran for 100 yards`) is incompatible and leaves the
+    first verdict (fail-open, `second_reader_unavailable`). An entry that also matches another
+    contested claim's text is ambiguous (a tie, e.g. `ran for 100 yards` for two near-identical
+    claims) and is rejected too.
+    """
     entry_norm = _claim_norm(entry_text)
     target_norm = _claim_norm(target_claim)
     if not entry_norm or not target_norm:
         return False
-    if entry_norm == target_norm:
-        return True
-    if any(other and other != target_norm and entry_norm == other for other in all_norms):
-        return False
-    entry_tokens = {t for t in re.findall(r"[a-z0-9]+", entry_norm)
-                    if len(t) > 1 or t.isdigit()}
-    target_tokens = {t for t in re.findall(r"[a-z0-9]+", target_norm)
-                     if len(t) > 1 or t.isdigit()}
-    if not entry_tokens or not target_tokens:
-        return False
-    overlap = len(entry_tokens & target_tokens)
-    if overlap <= 0:
+    if not (_norm_contains(entry_norm, target_norm) or _norm_contains(target_norm, entry_norm)):
         return False
     for other in all_norms:
         if not other or other == target_norm:
             continue
-        other_tokens = {t for t in re.findall(r"[a-z0-9]+", other)
-                        if len(t) > 1 or t.isdigit()}
-        if len(entry_tokens & other_tokens) > overlap:
+        if _norm_contains(entry_norm, other) or _norm_contains(other, entry_norm):
             return False
     return True
 
@@ -824,6 +883,10 @@ def check(text: str, evidence: str, model: str | None = None, client=None,
     replay of stored payloads). A skipped first reader returns the skipped shape unchanged.
     """
     resolved = fact_gate.resolve_model(model)
+    if second_client is None and second_session is None:
+        # N1: the re-check's reader 2 shares the CheckerSession (it caches a client per model), so
+        # the draft/re-check second-reader calls keep the shared Go session and prefix cache.
+        second_session = session
     gate_kwargs = {"ledger_quotes": ledger_quotes, "ledger_only": ledger_only}
     if partial:
         gate_kwargs["partial"] = True
@@ -884,7 +947,7 @@ def certify_result(result: dict, evidence: str) -> dict:
 
 
 def payload_extras(result: dict) -> dict:
-    """The additive payload fields a future dispatcher integration would store."""
+    """The additive payload fields the dispatcher stores for the check that produced the text."""
     return {
         "certificates": list((result or {}).get("certificates") or []),
         "evidence_ledger": list((result or {}).get("evidence_ledger") or []),

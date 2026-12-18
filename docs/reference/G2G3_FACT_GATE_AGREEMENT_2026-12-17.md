@@ -1,12 +1,13 @@
 # G2/G3 fact-gate two-reader agreement + claim certificates — offline spike report
 
-**Status:** offline prototype and evaluation, landed for audit; **audit M-5798 (21f853a6) fixes landed
-separately** (F1-F10; `FACT_GATE_TWO_READER` still off by default and findings 1-5 blockers closed in
-the module/dispatcher seam). Session `spike-g2g3-factgate`
+**Status:** offline prototype and evaluation, landed for audit; **audit M-5798 (21f853a6) F1-F10 and
+recheck M-5925 fixes landed separately** (`FACT_GATE_TWO_READER` still off by default; M-5925 closed
+F2/F4/F6/F8/F9 and N1/N2). Session `spike-g2g3-factgate`
 (`deepseek-v4.1-flash`), 2026-12-17, HANDOFF **M-5735** (writing-frontier Spike 3, source
 `docs/reference/WRITING_FRONTIER_RESEARCH_DEC2026.md` §4.2/§9, citing M-5618). **No live model call,
-no paid API, no PC/Madden/DB write, no migration.** Only new files plus one `PROJECT_SPEC.md` hunk
-(shared-file commit via `tools.commit_paths --include-range`).
+no paid API, no PC/Madden/DB write, no migration.** Files: this module, the `_apply_fact_gate` seam in
+`newsroom/swarm_dispatcher.py`, tests/fixtures, `tools/fact_gate_g2g3_eval.py`, this report, and
+`PROJECT_SPEC.md` rows (shared files via `tools.commit_paths --include-range`).
 
 ## 1. What landed
 
@@ -44,9 +45,11 @@ no paid API, no PC/Madden/DB write, no migration.** Only new files plus one `PRO
   1's verdict and quote, so agreement may be correlated; a different-family calibration has not
   been run.
 - **Agreement rule.** Contested claims are numbered with ids; the reply must echo `id` and compatible
-  claim text. Matching is by `id` plus compatible text, never position; a missing, conflicting
-  duplicate, wrong-text or unreadable answer is `second_reader_unavailable` for that claim (fail-open
-  keeps the first verdict; counted per claim in `agreement.unavailable`; F2, F10). A contested claim
+  claim text. Matching is by `id` plus exact or contained normalised claim text at token boundaries
+  (a changed number, name or negation, a one-word overlap, or a tie matching another contested claim
+  is incompatible), never position; a missing, conflicting duplicate, wrong-text or unreadable answer
+  is `second_reader_unavailable` for that claim (fail-open keeps the first verdict; counted per
+  claim in `agreement.unavailable`; F2, F10). A contested claim
   stays `CONTRADICTED` only when reader 2 returns an exact `CONTRADICTED` (`two_reader_agree`). Only
   an exact `SUPPORTED`/`UNSUPPORTED` (after stripping punctuation/markdown) downgrades it to
   `UNSUPPORTED` with `checker_verdict: "CONTRADICTED"`, `guard: "two_reader_disagreement"`,
@@ -62,10 +65,13 @@ no paid API, no PC/Madden/DB write, no migration.** Only new files plus one `PRO
   re-checks using the same `rewrite_prompt`/kept-better rules. `_apply_fact_gate` now calls
   `fact_gate_agreement.maybe_check` (unchanged `fact_gate.check` unless `FACT_GATE_TWO_READER` is on),
   includes `two_reader_disagreement` in the payload's `guarded` list **with its guard name**, prints
-  a count, and stores `payload_extras` from the check that produced the published text. A
-  `CONTRADICTED` drop caused only by a re-check `two_reader_disagreement` guard is not credited as a
-  rewrite improvement, so a downgrade alone cannot turn `flagged` into `rewritten`. With the flag off
-  the payload and output stay as before.
+  a count, and stores `payload_extras` from the check that produced the published text. Only *new*
+  re-check `two_reader_disagreement` downgrades count against a rewrite: a claim reader 2 already
+  cleared in the draft and clears again in the re-check does not discard a genuine correction, while
+  a downgrade alone cannot turn `flagged` into `rewritten` (F4; a re-check that rewords such a claim
+  looks new and keeps the draft, the safe direction). The second reader shares the dispatcher's
+  `CheckerSession`, so each model is built once across the draft and re-check (N1). With the flag off
+  the payload and output stay byte-identical.
 
 ### G3 — structured claim certificates and evidence spans
 
@@ -80,7 +86,9 @@ One certificate per claim (`result["certificates"]`, also attached to each claim
   `span_start`/`span_end` offsets into the **shown window**
   (`fact_gate.window_evidence_detail(evidence)[0]`, not the full evidence; F8), and `span_text` (the
   actual code-located source text). Exact matches require token boundaries; normalized token matches
-  keep numeric signs and decimal points intact (F8). Absence markers ("not in evidence", "not in
+  keep numeric signs and decimal points intact (F8). M-5925 F8 also rejects numeric spans cut out of
+  grouped or signed numbers (`204 yards` in `1,204 yards`, `72` in `-72`) on both paths and keeps
+  Unicode word characters whole (`Ünal`, `Peña`). Absence markers ("not in evidence", "not in
   press conference transcript", "not in canonical quote ledger") are classified `not_in_evidence`,
   never as a verified span.
 - `source_fields` for structured numeric evidence (`key: value`, `key=value`, and underscore-key
@@ -90,7 +98,13 @@ One certificate per claim (`result["certificates"]`, also attached to each claim
   `matched`, `missing`, `keyed_matches`, `span_verified`). Digit-hyphen-digit (`11-5`, `16-0`,
   `24-21`) is read as a pair, not a minus sign; a true negative (`-4`) stays negative; claim numbers
   are compared against all quote numbers (with keyed matches reported separately) and identifiers and
-  week/season context are excluded (F6).
+  week/season context are excluded (F6). M-5925 F6 also reads `minus-72`/`minus 72` and passive
+  `outscored by 72` as -72, skips word-glued digits (`49ers`) while keeping ordinals (`3rd`) and
+  units (`4Q`, `2.55M`), and skips dates, years before `season`/a team name and both numbers in
+  `Weeks 3 and 4`. Recheck F6: `minus-72`/`minus 72` and passive `outscored by
+  72` read as -72; digits glued to an unknown word suffix (`49ers`) are not numbers while ordinals
+  (`3rd`) and units (`4Q`, `2.55M`) stay; a year before `season` or a team name, dates, and both
+  numbers in `Weeks 3 and 4` are skipped.
 - `code_rules` listing applied rules (`deterministic_groundedness`, `span_verified`,
   `absence_marker`, `numeric_*`, `per_game_guard`).
 
@@ -161,9 +175,10 @@ article range) / **884 claims**.
 
 Check-type split (884): `stat_line` 420, `other` 292, `score_result` 51, `record` 29,
 `identity_role` 26, `standings` 25, `chronology` 20, `award_status` 16, `transaction` 3,
-`injury_status` 2. Numeric-check split (884): `match` 364, `mismatch` 53, `partial` 59,
-`no_claim_number` 168, `no_source_numbers` 240 (after F6: hyphen pairs kept, all quote numbers
-compared, identifiers and week/season context excluded). Span statuses: `verified` 359, `unverified`
+`injury_status` 2. Numeric-check split (884): `match` 388, `mismatch` 43, `partial` 44,
+`no_claim_number` 172, `no_source_numbers` 237 (after F6 recheck: hyphen pairs kept, all quote
+numbers compared, minus/outscored-by signs and `49ers` fixed, identifiers/dates/week/season/year
+context excluded). Span statuses: `verified` 359, `unverified`
 229, `no_quote` 295, `not_in_evidence` 1. **295 of 884 claims carry no quote at all, and all 295 are
 UNSUPPORTED.** Of the **589 real quotes**, 359 (**61.0%**) verify, 229 (38.9%) do not, and 1 is an
 absence marker. `certificate_parse_rate = 1.0` only checks that the code-built certificate dicts have
@@ -188,12 +203,13 @@ now wired on the dispatcher side (F4; `FACT_GATE_TWO_READER` remains off by defa
 1. `SwarmDispatcher._apply_fact_gate` calls `fact_gate_agreement.maybe_check(candidate, evidence,
    session=checker_session, ...)` instead of `fact_gate.check(...)`. `maybe_check` is **unchanged
    `fact_gate.check`** unless `FACT_GATE_TWO_READER=1`/`on`/`true`/`yes`; when on, the second reader
-   uses `FACT_GATE_SECOND_MODEL` (default the gate model) and its own client/session. The returned
-   `claims`/`counts` drive the existing rewrite and re-check flow; a downgraded claim is `UNSUPPORTED`
-   and is not rewritten. A rewrite whose `CONTRADICTED` drop is only a re-check
-   `two_reader_disagreement` guard is not adopted (so `flagged` cannot turn `rewritten` from a
-   downgrade alone). The payload's `guarded` list includes `two_reader_disagreement` entries with
-   their guard name and a count is printed.
+   uses `FACT_GATE_SECOND_MODEL` (default the gate model) and shares the checker's `CheckerSession`
+   (one cached client per model across the draft and re-check; N1). The returned `claims`/`counts`
+   drive the existing rewrite and re-check flow; a downgraded claim is `UNSUPPORTED` and is not
+   rewritten. Only new re-check `two_reader_disagreement` downgrades count against a rewrite (a
+   repeated draft downgrade does not discard a genuine correction, and a downgrade alone cannot turn
+   `flagged` into `rewritten`; F4). The payload's `guarded` list includes `two_reader_disagreement`
+   entries with their guard name and a count is printed.
 2. The dispatcher stores `fact_gate_agreement.payload_extras(result)` (`certificates`,
    `evidence_ledger`, `agreement`) for the check that produced the published text (draft or adopted
    rewrite; a discarded rewrite keeps the draft's extras). The keys are additive in the
@@ -208,14 +224,17 @@ when the flag is off.
 ## 5. Tests and limitations
 
 - New: `.venv/bin/pytest -p no:cacheprovider -m "not integration" tests/test_fact_gate_agreement.py`
-  → **83 passed, 1 skipped** (skipped only when the git-ignored archive is absent). The M-5798
-  regression tests cover F1-F10: quote-merged/reverse-containment hard findings, numbered-id matching
-  and exact verdicts, shared reader rules, dispatcher guarded/extras behavior, stored-payload
-  `certify_result`, numeric pairs/identifiers, real-`fga.check` verified-set policies with mutation
-  checks, shown-window span verification and boundaries, per-claim unavailable counts.
+  → **121 passed** (the archive replay test runs when the git-ignored archive is present and is skipped otherwise). The M-5798
+  regression tests cover F1-F10 and M-5925 covers F2/F4/F6/F8/F9/N1/N2: quote-merged/reverse-containment
+  hard findings, numbered-id matching, exact echo/contained text and exact verdicts, shared reader
+  rules, dispatcher guarded/extras behavior and new-only re-check downgrades, stored-payload
+  `certify_result`, numeric pairs/identifiers and minus/49ers/date/week-list/year fixes, real-`fga.check`
+  verified-set policies with mutation checks, shown-window span verification and boundaries and
+  Unicode tokens, per-claim unavailable counts, shared second-reader session builds, and a differential
+  merge-vs-hard-rule fuzz test.
 - Existing targeted regression: `tests/test_fact_gate.py tests/test_swarm_fact_gate.py
-  tests/test_groundedness_expansion.py tests/test_fact_gate_agreement.py` → **219 passed, 2 skipped**
-  on the clean-HEAD check worktree (all offline).
+  tests/test_groundedness_expansion.py tests/test_fact_gate_agreement.py` → **258 passed** (all
+  offline).
 - No live model calls, no paid API, no PC/Madden/DB writes; unrelated dirty files left untouched.
 - Limitations / open for JR and the auditor: the oracle/deny-all/agree-all second-reader policies
   are **mocked** and the oracle **returns the fixture's gold label by construction**, so 1.0/1.0 is
@@ -226,7 +245,7 @@ when the flag is off.
   any production enable. `check_type` inference on free-form LLM claims leaves 33% `other` in the
   stored 2026-11-12 run; span verification shows that of 589 real stored quotes, 359 (61.0%) verify
   and 229 (38.9%) do not (plus 1 absence marker), while 295 stored claims carry no quote at all (all
-  SUPPORTED/UNSUPPORTED absence claims, not a quote rate); certificate code-checks do not override or
+  UNSUPPORTED absence claims, not a quote rate); certificate code-checks do not override or
   replace the second reader yet; a second call adds one flagged-article call (~0.6755× first prompt
   characters in the stored replay; up to 2 calls per article counting a rewrite re-check, 4 with
   parse retries) unless a cheaper evidence slice is validated. Payload size is accepted knowingly:
