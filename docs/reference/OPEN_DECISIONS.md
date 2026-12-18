@@ -1206,6 +1206,20 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D60 · Quote-ledger, opinion and persona policies; U4/T-20 deferred; fact-gate two-reader off
+**DECIDED 2026-12-18 — JR's 2026-12-18 policy answers, relayed by orchestrator-19 (HANDOFF M-6243, M-6253, M-6261; recorded as D60 because D59 was allocated to the portrait route in `387b1e80` before this commit).**
+
+- **Quote ledger — invented named quote surviving the one rewrite (D54):** **hold the article, remove the quote, then publish** — never publish a flagged article with the invented quote intact; the rewrite/hold/removal behavior is deterministic and tested.
+- **Quote ledger — canonical sources:** existing canonical **GM trade rationale** (`gm_trade_proposals.rationale_a/b` on executed trades) and **public player statements** (`agent_loop_decisions` `kind='LEAK' AND visibility='public'` rows) are added to the canonical ledger as sources (`gm_trade_rationale`, `player_statement`) so they can be quoted verbatim.
+- **Quote ledger — last season's quotes:** **yes, but only one prior season, heavily weighted toward the current season** (current season primary; one prior season allowed, strongly down-weighted; never older than one prior season or future seasons).
+- **Opinion desk — off-record reporter memory:** **yes** — reporters may privately remember an off-record answer; it is stored/labelled off-record in reporter memory and kept out of desk prompts (never repeated/published) (M-6244).
+- **Persona memory:** repeated/several takes on one team across weeks = **history where the newest stands** (not a conflict; history count kept; true same-window opposing-lean conflict semantics kept clear); **outlook, focus and relationships carry across seasons** (not reset empty in week 1); **one person's two accounts = one consistent set of takes** (no account-vs-account supersession; same-person accounts share one consistent take history) (M-6245).
+- **U4 evidence-dossier live experiment:** **deferred / not run for now** — JR sees no extra value over already-built U0–U3; no budget unless a new ask.
+- **T-20 agentic/VLM Madden pilot:** **deferred / not adopted** — JR sees it as unnecessary because weekly runs on the finished pipeline are well-defined; existing offline modules stay untouched with `MU_PILOT_AGENT=off`, no live shadow/fallback rollout, no endpoint/adoption work, no Go/model calls (M-6253 addendum; supersedes the earlier "description only / no policy change" note).
+- **Fact Gate two-reader:** **left OFF for now** (JR, 2026-12-18; M-6261).
+
+---
+
 **Status of the decisions: all decided (D1–D59 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
