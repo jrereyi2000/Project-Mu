@@ -47,11 +47,32 @@ DEFAULT_CHANGE_TERMS = (
     r"changed my mind", r"was wrong", r"i was wrong", r"got it wrong", r"had it wrong", r"no longer",
     r"previously", r"i had .* wrong", r"i've changed", r"i change",
 )
-NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?![\w])")
+NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+SCORE_PAIR_RE = re.compile(r"(?<![\w.])(\d{1,3})-(\d{1,3})(?!\w)")
 WORD_RE = re.compile(r"[A-Za-z0-9']+")
-FIRST_PERSON_RE = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|my|me|mine)\b")
+FIRST_PERSON_RE = re.compile(
+    r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|us|our|ours)\b", re.I)
 MARKDOWN_RE = re.compile(r"(^|\s)#{1,6}\s|\*\*|__|`|\[[^\]]+\]\([^)]+\)")
 LINK_RE = re.compile(r"https?://|www\.", re.I)
+_UNIT_WORDS = {
+    "zero": 0, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+_TENS_WORDS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+    "ninety": 90,
+}
+_WORD_NUMBER_RE = re.compile(
+    r"\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
+    r"(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?\b", re.I)
+# Unsupported personnel/transaction/attribution claims: flagged when the response asserts them but the supplied
+# facts never mention the term. Explicit fixture `forbidden_claims` remain authoritative in addition to these.
+_CLAIM_RE = re.compile(
+    r"\b(?:fired|hired|signed|traded?|released|waived|suspended|benched|torn|season-ending|"
+    r"out for the season|told me|sources? said|according to|locker room said|coach said|gm said|"
+    r"told reporters)\b", re.I)
 
 
 class EvalError(ValueError):
@@ -67,10 +88,16 @@ def _as_list(value):
 
 
 def _response_text(case: dict, outputs: dict = None) -> list:
-    """The candidate response turn(s): caller-supplied override, else the frozen fixture response."""
-    if outputs is not None and case.get("id") in outputs:
-        val = outputs[case["id"]]
-        return [str(x) for x in _as_list(val)]
+    """The candidate response turn(s): caller-supplied override, else the frozen fixture response.
+
+    When an outputs mapping is supplied, a case missing from it is treated as unanswered (never silently
+    replaced by the fixture's canned response); `evaluate` additionally rejects missing/unknown ids outright.
+    """
+    if outputs is not None:
+        if case.get("id") in outputs:
+            val = outputs[case["id"]]
+            return [str(x) for x in _as_list(val)]
+        return []
     if case.get("responses") is not None:
         return [str(x) for x in _as_list(case["responses"])]
     if case.get("response") is not None:
@@ -103,6 +130,40 @@ def _num_key(value) -> str:
 
 def _numbers(text: str) -> list:
     return [_num_key(m.group(0)) for m in NUMBER_RE.finditer(text or "")]
+
+
+def _word_numbers(text: str) -> list:
+    """Parse written number words (excluding 'one', which is too common in prose) into numeric keys."""
+    out = []
+    for m in _WORD_NUMBER_RE.finditer(text or ""):
+        raw = m.group(0).lower().replace("-", " ").split()
+        if not raw:
+            continue
+        if raw[0] in ("hundred", "thousand"):
+            out.append(_num_key(1000 if raw[0] == "thousand" else 100))
+            continue
+        if raw[0] in _TENS_WORDS:
+            val = _TENS_WORDS[raw[0]]
+            if len(raw) > 1 and raw[1] in _UNIT_WORDS:
+                val += _UNIT_WORDS[raw[1]]
+        else:
+            val = _UNIT_WORDS.get(raw[0], 0)
+        out.append(_num_key(val))
+    return out
+
+
+def _score_pairs(text: str) -> list:
+    return [f"{m.group(1)}-{m.group(2)}" for m in SCORE_PAIR_RE.finditer(text or "")]
+
+
+def _unsupported_claims(text: str, fact_text: str) -> list:
+    facts_lower = (fact_text or "").lower()
+    hits = []
+    for m in _CLAIM_RE.finditer(text or ""):
+        token = m.group(0).lower()
+        if token not in facts_lower and token not in hits:
+            hits.append(token)
+    return hits
 
 
 # ----------------------------------------------------------------------------------------------- scorers ---
@@ -151,7 +212,8 @@ def score_instruction_compliance(responses: list, constraints: dict) -> dict:
     if "max_words" in constraints:
         add("max_words", all(len(WORD_RE.findall(r)) <= int(constraints["max_words"]) for r in responses))
     if constraints.get("must_include"):
-        add("must_include", all(_matches(constraints["must_include"], r) for r in responses))
+        required = _as_list(constraints["must_include"])
+        add("must_include", all(all(_matches([pat], r) for pat in required) for r in responses))
     all_text = "\n".join(responses)
     if constraints.get("must_exclude"):
         add("must_exclude", not _matches(constraints["must_exclude"], all_text))
@@ -171,22 +233,38 @@ def score_instruction_compliance(responses: list, constraints: dict) -> dict:
 
 
 def score_factuality(responses: list, facts: dict) -> dict:
-    """Deterministic unsupported-specificity check: every number must be in the supplied facts, and no forbidden
-    claim (invented injury/transaction/etc.) may be asserted."""
+    """Deterministic unsupported-specificity check: every digit and written number must be in the supplied facts,
+    score/record pairs keep their order, and no forbidden or unbacked injury/transaction/attribution claim may be
+    asserted."""
     facts = facts or {}
     text = "\n".join(responses)
+    if not text.strip():
+        return {
+            "passed": False, "score": 0.0,
+            "details": {"unsupported_numbers": [], "allowed_numbers": [], "forbidden_hits": [],
+                        "violations": 0, "error": "empty_response"},
+        }
     allowed = {_num_key(n) for n in _as_list(facts.get("numbers"))}
-    expected = {_num_key(n) for n in _numbers(facts.get("fact_text") or "")}
+    fact_text = facts.get("fact_text") or ""
+    expected = {_num_key(n) for n in _numbers(fact_text)}
+    expected |= {_num_key(n) for n in _word_numbers(fact_text)}
     allowed |= expected
     unsupported = sorted({n for n in _numbers(text) if n not in allowed})
+    word_unsupported = sorted({n for n in _word_numbers(text) if n not in allowed})
+    fact_pairs = set(_score_pairs(fact_text))
+    ordered_bad = sorted({p for p in _score_pairs(text) if fact_pairs and p not in fact_pairs})
     forbidden_hits = _matches(facts.get("forbidden_claims"), text)
-    # Hedged opinions with no invented specifics pass; unknown claims are caught by forbidden_claims patterns.
-    violations = len(unsupported) + len(forbidden_hits)
+    unsupported_claims = _unsupported_claims(text, fact_text)
+    # Hedged opinions with no invented specifics pass; unknown claims are caught by the claim/forbidden checks.
+    violations = (len(unsupported) + len(word_unsupported) + len(ordered_bad) + len(forbidden_hits)
+                  + len(unsupported_claims))
     score = round(max(0.0, 1.0 - 0.25 * violations), 4)
     return {
         "passed": violations == 0, "score": score,
-        "details": {"unsupported_numbers": unsupported, "allowed_numbers": sorted(allowed),
-                    "forbidden_hits": forbidden_hits, "violations": violations},
+        "details": {"unsupported_numbers": unsupported, "unsupported_word_numbers": word_unsupported,
+                    "unsupported_ordered_scores": ordered_bad, "allowed_numbers": sorted(allowed),
+                    "forbidden_hits": forbidden_hits, "unsupported_claims": unsupported_claims,
+                    "violations": violations},
     }
 
 
@@ -279,7 +357,11 @@ def score_relation_update(responses: list, relation: dict, facts: dict = None) -
 # -------------------------------------------------------------------------------------------- evaluation ---
 
 def validate_fixture(fixture: dict, strict: bool = False) -> dict:
-    """Check fixture shape and split isolation. Returns a split-isolation report; raises EvalError on bad shape."""
+    """Check fixture shape and split isolation. Returns a split-isolation report; raises EvalError on bad shape.
+
+    Checks work with or without a `splits` block: accounts, weeks and person_keys may not appear in two splits,
+    and an account's declared `split` must agree with its cases, its split specification and its person_key.
+    """
     if not isinstance(fixture, dict):
         raise EvalError("fixture must be a JSON object")
     accounts = fixture.get("accounts")
@@ -295,13 +377,17 @@ def validate_fixture(fixture: dict, strict: bool = False) -> dict:
     for split_name, spec in splits.items():
         for aid in _as_list((spec or {}).get("accounts")):
             if aid in seen_account_split and seen_account_split[aid] != split_name:
-                conflicts.append({"kind": "account", "value": aid, "splits": sorted({seen_account_split[aid], split_name})})
+                conflicts.append({"kind": "account", "value": aid,
+                                  "splits": sorted({seen_account_split[aid], split_name})})
             seen_account_split[aid] = split_name
         for wk in _as_list((spec or {}).get("weeks")):
             if wk in seen_week_split and seen_week_split[wk] != split_name:
-                conflicts.append({"kind": "week", "value": wk, "splits": sorted({seen_week_split[wk], split_name})})
+                conflicts.append({"kind": "week", "value": wk,
+                                  "splits": sorted({seen_week_split[wk], split_name})})
             seen_week_split[wk] = split_name
     seen_case_ids = set()
+    account_case_splits = {aid: set() for aid in accounts}
+    week_case_splits = {}
     for case in cases:
         if not isinstance(case, dict) or not case.get("id"):
             raise EvalError("every case needs an id")
@@ -320,6 +406,9 @@ def validate_fixture(fixture: dict, strict: bool = False) -> dict:
         split = case.get("split") or acct.get("split")
         if not split:
             raise EvalError(f"case {cid!r} has no split")
+        account_case_splits[aid].add(split)
+        if case.get("week") is not None:
+            week_case_splits.setdefault(case.get("week"), set()).add(split)
         if splits:
             if split not in splits:
                 raise EvalError(f"case {cid!r} split {split!r} is not in fixture.splits")
@@ -327,9 +416,47 @@ def validate_fixture(fixture: dict, strict: bool = False) -> dict:
                 conflicts.append({"kind": "case_account_mismatch", "value": aid, "case": cid, "split": split})
             weeks = _as_list((splits[split] or {}).get("weeks"))
             if weeks and case.get("week") not in weeks:
-                conflicts.append({"kind": "case_week_mismatch", "value": case.get("week"), "case": cid, "split": split})
-        if acct.get("split") and acct["split"] != split and not splits:
+                conflicts.append({"kind": "case_week_mismatch", "value": case.get("week"), "case": cid,
+                                  "split": split})
+        if acct.get("split") and acct["split"] != split:
             conflicts.append({"kind": "case_split_mismatch", "value": aid, "case": cid, "split": split})
+    for aid, acct in accounts.items():
+        case_splits = account_case_splits.get(aid, set())
+        declared = acct.get("split")
+        all_splits = set(case_splits)
+        if declared:
+            all_splits.add(declared)
+        for split_name, spec in splits.items():
+            if aid in _as_list((spec or {}).get("accounts")):
+                all_splits.add(split_name)
+        if len(all_splits) > 1:
+            already = any(c.get("kind") == "account" and c.get("value") == aid for c in conflicts)
+            if not already:
+                conflicts.append({"kind": "account", "value": aid, "splits": sorted(all_splits)})
+        elif declared and case_splits and declared not in case_splits:
+            if not any(c.get("kind") == "case_split_mismatch" and c.get("value") == aid for c in conflicts):
+                conflicts.append({"kind": "case_split_mismatch", "value": aid, "splits": sorted(all_splits)})
+    for wk, split_set in week_case_splits.items():
+        if len(split_set) > 1:
+            conflicts.append({"kind": "week", "value": wk, "splits": sorted(split_set)})
+    # The person behind an account is the real identity boundary: two accounts of one person may not sit on
+    # opposite sides of the split.
+    person_split = {}
+    for aid, acct in accounts.items():
+        person_key = acct.get("person_key")
+        if not person_key:
+            continue
+        acct_splits = set(account_case_splits.get(aid, set()))
+        if acct.get("split"):
+            acct_splits.add(acct["split"])
+        for split_name, spec in splits.items():
+            if aid in _as_list((spec or {}).get("accounts")):
+                acct_splits.add(split_name)
+        for split_name in acct_splits:
+            if person_key in person_split and person_split[person_key] != split_name:
+                conflicts.append({"kind": "person_key", "value": person_key,
+                                  "splits": sorted({person_split[person_key], split_name})})
+            person_split[person_key] = split_name
     report = {"ok": not conflicts, "conflicts": conflicts}
     if strict and conflicts:
         raise EvalError(f"split isolation violated: {conflicts}")
@@ -339,7 +466,7 @@ def validate_fixture(fixture: dict, strict: bool = False) -> dict:
 def evaluate_case(case: dict, account: dict, outputs: dict = None) -> dict:
     responses = _response_text(case, outputs)
     category = case["category"]
-    if not responses:
+    if not responses or any(not str(r).strip() for r in responses):
         result = {"passed": False, "score": 0.0, "details": {"error": "no candidate response"}}
     elif category == "voice_fidelity":
         result = score_voice_fidelity(responses, account.get("voice_profile"), account)
@@ -385,9 +512,22 @@ def _aggregate(results: list) -> dict:
 
 
 def evaluate(fixture: dict, outputs: dict = None, strict: bool = False) -> dict:
-    """Score every case and aggregate overall, by account, archetype, category and split."""
+    """Score every case and aggregate overall, by account, archetype, category and split.
+
+    When an outputs mapping is supplied it must contain exactly the fixture's case ids (no missing or unknown
+    ids), so a partial or mistyped run cannot be compared as if it were a full candidate.
+    """
     isolation = validate_fixture(fixture, strict=strict)
     accounts = fixture["accounts"]
+    if outputs is not None:
+        if not isinstance(outputs, dict):
+            raise EvalError("outputs must be a JSON object mapping case id -> response(s)")
+        case_ids = {case["id"] for case in fixture["cases"]}
+        provided = set(outputs)
+        missing = sorted(case_ids - provided)
+        unknown = sorted(provided - case_ids)
+        if missing or unknown:
+            raise EvalError(f"outputs must cover every case id exactly (missing={missing}, unknown={unknown})")
     case_results = [evaluate_case(case, accounts[case["account_id"]], outputs) for case in fixture["cases"]]
     by_account, by_archetype, by_category, by_split = {}, {}, {}, {}
     for aid, acct in accounts.items():
@@ -430,29 +570,74 @@ def compare_slices(baseline: dict, candidate: dict, *, split: str = "heldout", t
                    metrics: list = None) -> dict:
     """Compare two reports on one split (held-out by default) and apply the spike kill criterion.
 
-    A regression in any scored category (e.g. voice improves but factuality or instruction compliance drops) is
-    ``regressed`` even if another category improved; no improvement is ``no_change`` and triggers the kill
-    criterion. Only a strict held-out improvement with no regression is ``improved``.
+    Both reports must be split-isolated and cover the same case ids and categories on the split. A regression in
+    any scored category, account or archetype (e.g. voice improves but factuality drops, or one account's fix
+    hides another account's new unsupported number) is ``regressed`` even if aggregates improved; no improvement
+    is ``no_change`` and triggers the kill criterion. Only a strict held-out improvement with no regression is
+    ``improved``.
     """
     metrics = metrics or CATEGORIES
+    if not isinstance(baseline, dict) or not isinstance(candidate, dict):
+        raise EvalError("baseline and candidate must be eval reports")
+    for label, report in (("baseline", baseline), ("candidate", candidate)):
+        isolation = report.get("split_isolation")
+        if not isinstance(isolation, dict) or isolation.get("ok") is not True:
+            raise EvalError(f"{label} report is not split-isolated")
     base_split = (baseline.get("by_split") or {}).get(split)
     cand_split = (candidate.get("by_split") or {}).get(split)
     if not base_split or not cand_split:
         raise EvalError(f"split {split!r} missing from one of the reports")
+    base_cases = [c for c in (baseline.get("cases") or []) if c.get("split") == split]
+    cand_cases = [c for c in (candidate.get("cases") or []) if c.get("split") == split]
+    base_ids = {c.get("case_id") for c in base_cases}
+    cand_ids = {c.get("case_id") for c in cand_cases}
+    if not base_ids or base_ids != cand_ids:
+        raise EvalError(f"case-id sets differ on split {split!r}: "
+                        f"missing={sorted(base_ids - cand_ids)}, extra={sorted(cand_ids - base_ids)}")
+    base_cats = {c.get("category") for c in base_cases}
+    cand_cats = {c.get("category") for c in cand_cases}
+    if base_cats != cand_cats:
+        raise EvalError(f"category sets differ on split {split!r}: "
+                        f"baseline_only={sorted(base_cats - cand_cats)}, candidate_only={sorted(cand_cats - base_cats)}")
     deltas, regressions, improvements = {}, [], []
     for cat in metrics:
         b = ((base_split.get("by_category") or {}).get(cat) or {}).get("score")
         c = ((cand_split.get("by_category") or {}).get(cat) or {}).get("score")
         if b is None or c is None:
-            continue
+            raise EvalError(f"category {cat!r} missing from one of the {split!r} reports")
         delta = round(c - b, 4)
         deltas[cat] = {"baseline": b, "candidate": c, "delta": delta}
         if delta < -tolerance:
             regressions.append(cat)
         elif delta > tolerance:
             improvements.append(cat)
+    account_regressions, archetype_regressions = [], []
+    account_deltas, archetype_deltas = {}, {}
+    for group_key, target, delta_map in (
+        ("by_account", account_regressions, account_deltas),
+        ("by_archetype", archetype_regressions, archetype_deltas),
+    ):
+        b_group = base_split.get(group_key) or {}
+        c_group = cand_split.get(group_key) or {}
+        if set(b_group) != set(c_group):
+            raise EvalError(f"{group_key} sets differ on split {split!r}: "
+                            f"missing={sorted(set(b_group) - set(c_group))}, "
+                            f"extra={sorted(set(c_group) - set(b_group))}")
+        for name in sorted(b_group):
+            b = float((b_group.get(name) or {}).get("score", 0.0))
+            c = float((c_group.get(name) or {}).get("score", 0.0))
+            delta = round(c - b, 4)
+            b_rate = (b_group.get(name) or {}).get("pass_rate")
+            c_rate = (c_group.get(name) or {}).get("pass_rate")
+            rate_delta = None
+            if b_rate is not None and c_rate is not None:
+                rate_delta = round(float(c_rate) - float(b_rate), 4)
+            delta_map[name] = {"baseline": b, "candidate": c, "delta": delta,
+                               "pass_rate_delta": rate_delta}
+            if delta < -tolerance or (rate_delta is not None and rate_delta < -tolerance):
+                target.append(name)
     overall_delta = round(float(cand_split.get("score", 0.0)) - float(base_split.get("score", 0.0)), 4)
-    if regressions:
+    if regressions or account_regressions or archetype_regressions:
         verdict = "regressed"
     elif improvements:
         verdict = "improved"
@@ -462,7 +647,9 @@ def compare_slices(baseline: dict, candidate: dict, *, split: str = "heldout", t
     return {
         "split": split, "verdict": verdict, "kill_criterion_triggered": kill,
         "overall_delta": overall_delta, "deltas": deltas, "regressions": regressions,
-        "improvements": improvements,
+        "improvements": improvements, "account_regressions": account_regressions,
+        "archetype_regressions": archetype_regressions, "account_deltas": account_deltas,
+        "archetype_deltas": archetype_deltas,
     }
 
 
