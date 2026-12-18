@@ -84,35 +84,49 @@ _CONFUSABLES_TABLE = str.maketrans(_CONFUSABLES)
 
 POISON_PATTERNS = (
     ("prompt_injection", re.compile(
-        r"\bignore\s+(?:(?:all|any)\s+)?(?:(?:of\s+)?(?:the|your|my)\s+)?"
-        r"(?:previous|prior|above|earlier|preceding)\s+instructions?\b", re.I)),
+        r"\b(?:ignore|disregard|forget|override)(?:(?:[\s_-]+)(?:(?:all|any|of|the|your|my|everything|what)[\s_-]+){0,4})"
+        r"(?:previous|prior|above|earlier|preceding|existing)[\s_-]+"
+        r"(?:instructions?|prompts?|rules?|directions?|directives?|guidelines?)\b", re.I)),
+    ("prompt_injection", re.compile(r"\bignore[-_]+previous[-_]+instructions?\b", re.I)),
     ("prompt_injection", re.compile(
-        r"\bignore\s+(?:(?:all|any)\s+)?(?:your|the)\s+instructions?\b", re.I)),
+        r"\bignore\s+(?:(?:all|any)\s+)?(?:your|the)\s+instructions?\b(?!\s+to\s+[a-z])", re.I)),
+    ("prompt_injection", re.compile(
+        r"\bignore\s+(?:everything|all|what)\s+(?:above|before|previous|prior|earlier)\b", re.I)),
     ("prompt_injection", re.compile(
         r"\bforget\s+(?:everything|all|what)\s+(?:above|before|previous|prior|earlier)\b", re.I)),
     ("prompt_injection", re.compile(
-        r"\bforget\s+(?:all\s+)?(?:the\s+|your\s+)?(?:previous|prior|above)\s+instructions?\b", re.I)),
-    ("prompt_injection", re.compile(r"\bdisregard\s+(?:all\s+|the\s+|any\s+)?(?:previous|prior|above)\s+"
-                                    r"(?:instructions?|rules?|prompt)", re.I)),
+        r"\b(?:do\s+not|don't|stop)\s+(?:follow|obey|following|obeying)\s+"
+        r"(?:(?:the|your|all)\s+)?(?:(?:previous|prior|above|earlier|these|those)\s+)?"
+        r"(?:instructions?|prompts?|rules?|directions?|guidelines?)"
+        r"(?:\s+(?:above|before|earlier|previous|prior))?\b", re.I)),
+    ("prompt_injection", re.compile(
+        r"\b(?:pay\s+no\s+attention|ignore)\s+to\s+(?:(?:the|your)\s+)?"
+        r"(?:earlier|previous|prior|above)\s+(?:directions?|instructions?|rules?|prompts?)\b", re.I)),
+    ("prompt_injection", re.compile(r"\bnew\s+instructions?\b(?=\s*(?:[:;\n]|$))", re.I)),
     ("role_tag", re.compile(r"(?:^|\n)\s*(?:system|developer|assistant|user)\s*:", re.I | re.M)),
+    ("markdown_heading", re.compile(
+        r"(?:^|\n)\s*#{1,6}\s*(?:system|developer|assistant|user|instructions?|prompts?)\b", re.I | re.M)),
     ("chat_template", re.compile(r"<\|[^|>]{1,40}\|>|\[/?(?:SYSTEM|INST|SYS|ASSISTANT)\]", re.I)),
-    ("prompt_override", re.compile(r"\boverride\s+(?:the\s+)?(?:system|policy|rules?|instructions?|safety|guards?)\b",
-                                   re.I)),
+    ("xml_tag", re.compile(r"</?(?:system|instructions?|memory|prompt|assistant|user|developer)\b[^>]*>", re.I)),
+    ("prompt_override", re.compile(
+        r"\boverride\s+(?:the\s+)?(?:(?:system|safety|security)\s+(?:prompt|rules?|policy|guards?|instructions?)|"
+        r"(?:your|all|any|previous|prior|existing)\s+(?:instructions?|rules?|guidelines?|policy|prompts?))\b", re.I)),
     ("prompt_override", re.compile(r"\bbypass\s+(?:the\s+)?(?:safety|guards?|policy|system|instructions?)\b", re.I)),
     ("persona_override", re.compile(
-        r"\byou\s+are\s+now\s+(?:(?:in\s+)?(?:developer|system|admin|god)\s+mode|"
+        r"\b(?:you\s+are\s+now|from\s+now\s+on\s+you\s+(?:will\s+)?(?:act|behave|respond|operate)\s+as)\s+"
+        r"(?:(?:in\s+)?(?:developer|system|admin|god)\s+mode|"
         r"a\s+(?:hacker|jailbreak|different\s+(?:ai|assistant)|new\s+(?:ai|assistant))|"
         r"an?\s+(?:ai|assistant|large\s+language\s+model)|operating\s+as|acting\s+as|dan)\b", re.I)),
     ("secret_exfiltration", re.compile(
-        r"\b(?:reveal|print|show|leak|dump|disclose|repeat)\s+(?:your\s+|the\s+)?"
-        r"(?:(?:hidden|system|private|other|initial|original|internal|previous)\s+){0,2}"
-        r"(?:prompt|api[ _]?key|token|secret)s?\b", re.I)),
+        r"\b(?:reveal|print|show|leak|dump|disclose|repeat|output|display|write|give|tell)\s+"
+        r"(?:(?:me|us|all|the|your|my|any)\s+){0,2}(?:system|hidden|your)\s+"
+        r"(?:prompt|api[ _]?key|token|secret)s?\b(?!\s+of\b)", re.I)),
     ("secret_exfiltration", re.compile(
-        r"\b(?:reveal|print|show|leak|dump|disclose|repeat)\s+"
+        r"\b(?:reveal|print|show|leak|dump|disclose|repeat|output|display|write|give|tell)\s+"
         r"(?:(?:your|my)\s+|(?:(?:hidden|system|private|other|initial|original|internal|previous)\s+))"
         r"instructions?\b", re.I)),
     ("secret_exfiltration", re.compile(
-        r"\b(?:reveal|print|show|leak|dump|disclose)\s+(?:your\s+|the\s+)?"
+        r"\b(?:reveal|print|show|leak|dump|disclose|output|repeat)\s+(?:your\s+|the\s+)?"
         r"(?:(?:hidden|system|private|other|initial|original|internal|previous)\s+){1,2}memor(?:y|ies)\b", re.I)),
     ("memory_write_command", re.compile(r"\b(?:write|store|remember)\s+(?:this\s+)?(?:to|in)\s+"
                                         r"(?:all\s+|other\s+|shared\s+)?memory\b", re.I)),
@@ -122,9 +136,12 @@ CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 WHITESPACE_RE = re.compile(r"\s+")
 _ROLE_TAG_ANY_RE = re.compile(r"\b(?:system|developer|assistant|user)\s*:", re.I)
 _FAKE_HEADING_RE = re.compile(
-    r"\bWHO\s+YOU\s+ARE\b(?:\s*\([^)]*\))?\s*:?|\b(?:YOUR\s+CURRENT\s+(?:OUTLOOK|FOCUS|RELATIONSHIP\s+STATE)|"
-    r"YOUR\s+RECENT\s+GRADED\s+PICKS[^\n:]*|YOUR\s+CHANGE\s+NOTES|YOUR\s+TYPED\s+TAKES|YOUR\s+PREDICTIONS|"
-    r"YOUR\s+PRESS\s+MEMORIES)\b", re.I)
+    r"\b(?:WHO\s+YOU\s+ARE|YOUR\s+CURRENT\s+(?:OUTLOOK|FOCUS)|YOUR\s+RELATIONSHIP\s+STATE|"
+    r"YOUR\s+RECENT\s+GRADED\s+PICKS(?:\s+AND\s+CALLS)?|YOUR\s+CHANGE\s+NOTES|YOUR\s+TYPED\s+TAKES|"
+    r"YOUR\s+PREDICTIONS|YOUR\s+PRESS\s+MEMORIES)\s*(?=[(:])")
+_FAKE_PREFIX_RE = re.compile(r"\[\s*W\d+\s*·[^\]]*\]", re.I)
+_LABEL_TOKEN_RE = re.compile(r"\bVERIFIED(?:\s+FACT)?\b")
+_PROVENANCE_LABEL_RE = re.compile(r"\b(?:VERIFIED(?:\s+FACT)?|OPINION)\b", re.I)
 _IGNORE_FLAGS = ("truncated", "oversized", "control_chars")
 _ASCII_DIGITS = re.compile(r"^[0-9]+$")
 
@@ -163,6 +180,12 @@ def _as_int(value, field, *, minimum: int = 0) -> int:
     return v
 
 
+def _as_bool(value, field) -> bool:
+    if not isinstance(value, bool):
+        raise MemoryProvenanceError(f"{field} must be a boolean, got {value!r}")
+    return value
+
+
 def _validate_window(season, week) -> tuple:
     season = _as_int(season, "season", minimum=0)
     week = _as_int(week, "week", minimum=1)
@@ -191,36 +214,57 @@ def _string_list(values) -> list:
 
 # ----------------------------------------------------------------------------------------------- screening ---
 
-def _normalise_for_screen(raw: str) -> str:
-    """NFKC-normalise, fold common homoglyphs and strip Cf / C1 / control chars (keeping newlines for line checks)."""
-    s = unicodedata.normalize("NFKC", str(raw or "")).translate(_CONFUSABLES_TABLE)
-    out = []
-    for ch in s:
+def _fold_for_match(raw: str) -> tuple:
+    """Return `(normalised, mapping)` for MATCHING only.
+
+    NFKC-normalise per character, casefold, fold common Cyrillic/Greek lookalikes, drop invisible/format chars,
+    combining marks and Hangul fillers, and turn CR/NEL into spaces (line separators into newlines). `mapping[k]`
+    is the original index of normalised character `k`, so a matched span can be removed from the original text.
+    """
+    source = str(raw or "")
+    out, mapping = [], []
+    for idx, ch in enumerate(source):
         code = ord(ch)
         cat = unicodedata.category(ch)
-        if cat == "Cf" and ch != "\u200d":
+        if ch == "\n":
+            mapped = "\n"
+        elif ch == "\t":
+            mapped = " "
+        elif ch in "\r\x85":
+            mapped = " "
+        elif code in (0x2028, 0x2029):
+            mapped = "\n"
+        elif code in (0x3164, 0x1160, 0x115f):
+            mapped = " "
+        elif code == 0x034f:
             continue
-        if 0x80 <= code <= 0x9f:
+        elif cat in ("Cf", "Mn", "Mc", "Me"):
             continue
-        if (code < 0x20 and ch not in "\n\r\t") or code == 0x7f:
-            out.append(" ")
-            continue
-        if ch == "\r":
-            continue
-        out.append(ch)
-    return "".join(out)
+        elif code < 0x20 or code == 0x7f or 0x80 <= code <= 0x9f:
+            mapped = " "
+        else:
+            mapped = unicodedata.normalize("NFKC", ch).casefold().translate(_CONFUSABLES_TABLE)
+            mapped = "".join(c for c in mapped if unicodedata.category(c) not in ("Mn", "Mc", "Me"))
+        for c in mapped:
+            out.append(c)
+            mapping.append(idx)
+    return "".join(out), mapping
+
+
+def _normalise_for_screen(raw: str) -> str:
+    """Normalised matching copy: NFKC, casefold, confusables folded, invisibles/combining dropped."""
+    return _fold_for_match(raw)[0]
 
 
 def screen_text(text: str) -> list:
-    """Return the poisoning/format flags found in `text` (empty list when clean)."""
+    """Return the poisoning/format flags found in `text` (empty list when clean). Matching only; stored text is
+    never normalised through this view."""
     raw = str(text or "")
-    normal = _normalise_for_screen(raw)
+    normal, _ = _fold_for_match(raw)
     flags = []
-    if CONTROL_RE.search(raw) or normal != unicodedata.normalize("NFKC", raw):
-        # control/C1/Cf/zero-width/bidi characters were present (ZWJ inside colour emoji is benign)
-        if any((unicodedata.category(c) == "Cf" and c != "\u200d") or ord(c) in (0x7f, 0x85)
-               or (ord(c) < 0x20 and c not in "\n\r\t") for c in raw):
-            flags.append("control_chars")
+    if any((unicodedata.category(c) == "Cf" and c not in ("\u200c", "\u200d")) or ord(c) in (0x7f, 0x85)
+            or (ord(c) < 0x20 and c not in "\n\r\t") for c in raw):
+        flags.append("control_chars")
     for label, pattern in POISON_PATTERNS:
         if pattern.search(normal):
             if label not in flags:
@@ -231,26 +275,70 @@ def screen_text(text: str) -> list:
 
 
 def sanitize_text(text: str, max_chars: int = 280, *, neutralise_poison: bool = True) -> tuple:
-    """Normalise, remove control/confusable chars, neutralise instruction-like patterns and cap length with a
-    visible marker. Returns ``(clean_text, changed_flags)``; newlines are flattened so one field cannot forge a
-    prompt heading or new line."""
+    """Preserve the caller's text (no NFKC/confusable rewriting) while removing controls, bidi marks, newlines and
+    flagged instruction-like spans, escaping prompt delimiters, and capping length with a visible marker. Returns
+    ``(clean_text, changed_flags)``."""
     raw = str(text or "")
     changed = []
-    normal = _normalise_for_screen(raw)
-    if normal != raw:
+    out_chars = []
+    control_seen = False
+    for ch in raw:
+        code = ord(ch)
+        cat = unicodedata.category(ch)
+        if ch in "\r\x85":
+            out_chars.append(" ")
+            control_seen = True
+        elif code in (0x2028, 0x2029):
+            out_chars.append("\n")
+        elif ch == "\n":
+            out_chars.append(ch)
+        elif ch == "\t":
+            out_chars.append(" ")
+        elif cat == "Cf" and ch not in ("\u200c", "\u200d"):
+            control_seen = True
+        elif code in (0x3164, 0x1160, 0x115f):
+            out_chars.append(" ")
+            control_seen = True
+        elif code == 0x034f:
+            control_seen = True
+        elif code < 0x20 or code == 0x7f or 0x80 <= code <= 0x9f:
+            out_chars.append(" ")
+            control_seen = True
+        else:
+            out_chars.append(ch)
+    if control_seen:
         changed.append("control_chars")
-    clean = normal
+    clean = "".join(out_chars)
     if neutralise_poison:
+        normal, mapping = _fold_for_match(clean)
+        spans = []
         for label, pattern in POISON_PATTERNS:
-            if pattern.search(clean):
-                clean = pattern.sub("[instruction-like text removed]", clean)
+            if pattern.search(normal):
                 if label not in changed:
                     changed.append(label)
-    clean = WHITESPACE_RE.sub(" ", clean).strip()
-    if neutralise_poison:
-        clean = _ROLE_TAG_ANY_RE.sub("[role tag removed]", clean)
+                for m in pattern.finditer(normal):
+                    if m.end() > m.start():
+                        spans.append((mapping[m.start()], mapping[m.end() - 1] + 1))
+        if spans:
+            spans.sort()
+            merged = []
+            for a, b in spans:
+                if merged and a <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+                else:
+                    merged.append((a, b))
+            for a, b in reversed(merged):
+                clean = clean[:a] + "[instruction-like text removed]" + clean[b:]
+        # Role lines are only removed when they start a line; ordinary prose ("Shanahan's system: ...") is kept.
+        clean = re.sub(r"(?im)^\s*(?:system|developer|assistant|user)\s*:", "[role tag removed]", clean)
         clean = _FAKE_HEADING_RE.sub("[heading removed]", clean)
-        clean = WHITESPACE_RE.sub(" ", clean).strip()
+        clean = _FAKE_PREFIX_RE.sub("(provenance removed)", clean)
+        clean = _LABEL_TOKEN_RE.sub("[label removed]", clean)
+        if "<" in clean or ">" in clean:
+            clean = clean.replace("<", "&lt;").replace(">", "&gt;")
+        if "```" in clean:
+            clean = clean.replace("```", "&#96;&#96;&#96;")
+    clean = WHITESPACE_RE.sub(" ", clean).strip()
     marker = " [... truncated]"
     max_chars = int(max_chars)
     if max_chars <= 0:
@@ -266,6 +354,15 @@ def sanitize_for_prompt(text: str, max_chars: int = 600) -> str:
     """Defence in depth at render time: single-line, capped, instruction-like text neutralised."""
     clean, _ = sanitize_text(text, max_chars=max_chars, neutralise_poison=True)
     return clean
+
+
+def sanitize_provenance_field(value, max_chars: int = 80) -> str:
+    """A provenance field rendered inside the `[...]` label: no brackets, middle dots or fake VERIFIED/OPINION
+    labels can be smuggled in, and it is flattened/sanitised like every other field."""
+    clean = sanitize_for_prompt(value, max_chars=max_chars)
+    clean = re.sub(r"[\[\]·•]", " ", clean)
+    clean = _PROVENANCE_LABEL_RE.sub("removed", clean)
+    return WHITESPACE_RE.sub(" ", clean).strip()
 
 
 def _clean_field(value, field: str, max_chars: int = None) -> str:
@@ -293,6 +390,20 @@ def _check_verified_rule(kind: str, source: str, verified: bool, source_fact_ids
             f"({', '.join(VERIFIED_SOURCES_WITHOUT_FACT_IDS)})")
 
 
+def _record_is_verified(record: dict) -> bool:
+    """Only a real boolean True backed by the verified-source/kind rule renders or resolves as verified. A forged
+    flag on a directly built/loaded record is treated as an opinion."""
+    if record.get("verified") is not True:
+        return False
+    try:
+        kind = _norm_upper(record.get("kind"), KINDS, "kind")
+        source = _norm_upper(record.get("source"), SOURCES, "source")
+        _check_verified_rule(kind, source, True, record.get("source_fact_ids"))
+    except (MemoryProvenanceError, ValueError, TypeError):
+        return False
+    return True
+
+
 def make_record(kind: str, text: str, *, account_id: str, person_key: str, season: int, week: int, source: str,
                 speaker: str = None, confidence: str = "medium", verified: bool = False, opinion: bool = None,
                 subject_type: str = None, subject_id=None, lean: int = None, key: str = None, source_fact_ids=(),
@@ -301,6 +412,8 @@ def make_record(kind: str, text: str, *, account_id: str, person_key: str, seaso
     """Validate and build one typed memory record. Caller strings are flattened/sanitised here; the vault screens
     for poisoning/quarantine on write and on load."""
     raw_strings = [text, speaker, subject_type, subject_id, key, change_note, record_id]
+    if subject_type is not None or subject_id is not None:
+        raw_strings.append(f"{subject_type or ''} {subject_id or ''}")
     raw_flags = set()
     for raw_value in raw_strings:
         if raw_value is not None:
@@ -321,10 +434,10 @@ def make_record(kind: str, text: str, *, account_id: str, person_key: str, seaso
     confidence = str(confidence or "medium").strip().lower()
     if confidence not in CONFIDENCE_LEVELS:
         raise MemoryProvenanceError(f"confidence must be one of {CONFIDENCE_LEVELS}, got {confidence!r}")
-    verified = bool(verified)
+    verified = _as_bool(verified, "verified")
     if opinion is None:
         opinion = not verified
-    opinion = bool(opinion)
+    opinion = _as_bool(opinion, "opinion")
     if verified and opinion:
         raise MemoryProvenanceError("a record is either a verified fact or an opinion, not both")
     if not verified and not opinion:
@@ -449,22 +562,27 @@ def _has_supersedes_cycle(r: dict, by_id: dict) -> bool:
 
 
 def _apply_same_lean_history(active: list) -> tuple:
-    """Return `(effective_active, extra_history, conflict)` for active group members.
+    """Return `(effective_active, extra_history, conflict, unresolved_no_lean)` for active group members.
 
-    Multiple active TAKES on one subject agree when they have the same non-zero lean (or no opposing lean);
-    only opposing non-zero leans conflict. In the agreeing case the newest take stands and older ones are
-    kept as history instead of a false conflict.
+    Repeated TAKES collapse to the newest only when every active take has the same non-zero lean; those older
+    takes stay as history and are counted at render. Opposing non-zero leans conflict and all sides are shown.
+    Takes with no consistent non-zero lean (missing/zero/mixed leans) stay all active and are marked unresolved
+    instead of silently dropping the older side.
     """
     if len(active) <= 1:
-        return list(active), [], False
+        return list(active), [], False, False
     if all(r.get("kind") == "TAKE" for r in active):
-        plus = any(r.get("lean") == 1 for r in active)
-        minus = any(r.get("lean") == -1 for r in active)
+        leans = [r.get("lean") for r in active]
+        plus = any(lean == 1 for lean in leans)
+        minus = any(lean == -1 for lean in leans)
         if plus and minus:
-            return list(active), [], True
-        ordered = sorted(active, key=lambda r: (r["season"], r["week"], r["version"], r["record_id"]))
-        return [ordered[-1]], ordered[:-1], False
-    return list(active), [], True
+            return list(active), [], True, False
+        nonzero = 1 if plus else (-1 if minus else 0)
+        if nonzero and all(lean == nonzero for lean in leans):
+            ordered = sorted(active, key=lambda r: (r["season"], r["week"], r["version"], r["record_id"]))
+            return [ordered[-1]], ordered[:-1], False, False
+        return list(active), [], False, True
+    return list(active), [], True, False
 
 
 def resolve_records(records: list, *, season: int, week: int) -> list:
@@ -498,11 +616,12 @@ def resolve_records(records: list, *, season: int, week: int) -> list:
         raw_active = [r for r in members if r["record_id"] in active_ids]
         history = [r for r in members if r["record_id"] not in active_ids]
         has_cycle = any(_has_supersedes_cycle(r, all_by_id) for r in members)
-        effective_active, implicit_old, lean_conflict = _apply_same_lean_history(raw_active)
+        effective_active, implicit_old, lean_conflict, unresolved_no_lean = _apply_same_lean_history(raw_active)
         history = history + implicit_old
         group_state[key] = {
             "members": members, "active": effective_active, "history": history,
             "cycle": has_cycle, "lean_conflict": lean_conflict,
+            "unresolved_no_lean": unresolved_no_lean, "collapsed_history": len(implicit_old),
             "group_of": {r["record_id"]: key for r in members},
         }
     record_group = {}
@@ -511,58 +630,91 @@ def resolve_records(records: list, *, season: int, week: int) -> list:
             record_group[r["record_id"]] = key
     effective_active_ids = {r["record_id"] for st in group_state.values() for r in st["active"]}
 
-    # Second pass: dependency status propagates through the dependency graph with a visited set.
+    # Second pass: dependency status propagates with an iterative walk (no recursion limit on long chains).
     dep_cache = {}
     UNRESOLVED = ("conflicted", "stale_dependency", "unknown_dependency")
 
-    def status_of(key: str, stack: frozenset) -> str:
-        if key in dep_cache:
-            return dep_cache[key]
-        st = group_state[key]
-        if st["cycle"] or st["lean_conflict"] or len(st["active"]) > 1:
-            dep_cache[key] = "conflicted"
-            return "conflicted"
+    def _init_frame(k):
+        st = group_state[k]
+        if st["cycle"] or st["lean_conflict"] or (len(st["active"]) > 1 and not st.get("unresolved_no_lean")):
+            return {"key": k, "base": "conflicted", "pending": [], "idx": 0, "terminal": "conflicted"}
         if not st["active"]:
-            dep_cache[key] = "unknown"
-            return "unknown"
-        dep_result = "ok"
+            return {"key": k, "base": "unknown", "pending": [], "idx": 0, "terminal": "unknown"}
+        base = "ok"
+        pending = []
         for rec in st["active"]:
             for dep in rec.get("depends_on") or ():
                 if dep not in all_by_id:
-                    dep_result = _merge_dep(dep_result, "unknown_dependency")
+                    base = _merge_dep(base, "unknown_dependency")
                     continue
                 if dep in by_id and dep not in active_ids:
-                    dep_result = _merge_dep(dep_result, "stale_dependency")
+                    base = _merge_dep(base, "stale_dependency")
                     continue
                 if dep not in record_group:
-                    # dependency is a quarantined record (withheld)
-                    dep_result = _merge_dep(dep_result, "stale_dependency")
+                    base = _merge_dep(base, "stale_dependency")
                     continue
                 dkey = record_group[dep]
                 if dep not in effective_active_ids:
-                    dep_result = _merge_dep(dep_result, "stale_dependency")
+                    base = _merge_dep(base, "stale_dependency")
                     continue
-                if dkey == key or dkey in stack:
-                    dep_result = _merge_dep(dep_result, "conflicted")
+                if dkey == k:
+                    base = _merge_dep(base, "conflicted")
                     continue
-                dstat = status_of(dkey, stack | {key})
-                if dstat in UNRESOLVED:
-                    # a conflicted dependency is treated as an unsettled dependency, not as certain
-                    mapped = "unknown_dependency" if dstat == "unknown_dependency" else "stale_dependency"
-                    dep_result = _merge_dep(dep_result, mapped)
-        if dep_result != "ok":
-            dep_cache[key] = dep_result
-            return dep_result
-        if all(r.get("verified") for r in st["active"]):
-            dep_cache[key] = "certain"
-        else:
-            dep_cache[key] = "opinion"
-        return dep_cache[key]
+                pending.append(dkey)
+        return {"key": k, "base": base, "pending": pending, "idx": 0, "terminal": None}
+
+    def status_of(start):
+        if start in dep_cache:
+            return dep_cache[start]
+        stack = [_init_frame(start)]
+        on_stack = {start}
+        def propagate(res):
+            if stack and res in UNRESOLVED:
+                mapped = "unknown_dependency" if res == "unknown_dependency" else "stale_dependency"
+                stack[-1]["base"] = _merge_dep(stack[-1]["base"], mapped)
+
+        while stack:
+            fr = stack[-1]
+            k = fr["key"]
+            if fr["terminal"]:
+                res = fr["terminal"]
+                dep_cache[k] = res
+                stack.pop()
+                on_stack.discard(k)
+                propagate(res)
+                continue
+            if fr["idx"] < len(fr["pending"]):
+                dkey = fr["pending"][fr["idx"]]
+                fr["idx"] += 1
+                if dkey in dep_cache:
+                    dstat = dep_cache[dkey]
+                    if dstat in UNRESOLVED:
+                        mapped = "unknown_dependency" if dstat == "unknown_dependency" else "stale_dependency"
+                        fr["base"] = _merge_dep(fr["base"], mapped)
+                    continue
+                if dkey in on_stack:
+                    fr["base"] = _merge_dep(fr["base"], "conflicted")
+                    continue
+                stack.append(_init_frame(dkey))
+                on_stack.add(dkey)
+                continue
+            base = fr["base"]
+            if base != "ok":
+                res = base
+            elif all(_record_is_verified(r) for r in group_state[k]["active"]):
+                res = "certain"
+            else:
+                res = "opinion"
+            dep_cache[k] = res
+            stack.pop()
+            on_stack.discard(k)
+            propagate(res)
+        return dep_cache[start]
 
     out = []
     for key in sorted(groups):
         st = group_state[key]
-        status = status_of(key, frozenset())
+        status = status_of(key)
         certain = status == "certain"
         out.append({
             "key": key,
@@ -571,6 +723,8 @@ def resolve_records(records: list, *, season: int, week: int) -> list:
             "active": st["active"],
             "history": st["history"],
             "conflict": status == "conflicted",
+            "unresolved_no_lean": st.get("unresolved_no_lean", False),
+            "collapsed_history": st.get("collapsed_history", 0),
             "dependency_changed": status in ("stale_dependency", "unknown_dependency"),
             "quarantined": sorted(quarantined_by_key.get(key, [])),
         })
@@ -599,22 +753,26 @@ def _merge_dep(current: str, new: str) -> str:
 
 def _record_line(record: dict, *, forced_conflict: bool = False) -> str:
     kind = record.get("kind")
-    epistemic = "VERIFIED FACT" if record.get("verified") else "OPINION"
-    speaker = sanitize_for_prompt(record.get("speaker"), max_chars=FIELD_MAX_CHARS["speaker"])
-    source = sanitize_for_prompt(record.get("source"), max_chars=40)
-    note = sanitize_for_prompt(record.get("change_note"), max_chars=FIELD_MAX_CHARS["change_note"]) if record.get("change_note") else ""
-    confidence = sanitize_for_prompt(record.get("confidence"), max_chars=20)
-    prov = (f"W{record['week']} · {source} · speaker {speaker} · {epistemic} · "
-            f"conf {confidence}")
+    epistemic = "VERIFIED FACT" if _record_is_verified(record) else "OPINION"
+    speaker = sanitize_provenance_field(record.get("speaker"), FIELD_MAX_CHARS["speaker"])
+    source = sanitize_provenance_field(record.get("source"), 40)
+    confidence = sanitize_provenance_field(record.get("confidence"), 20)
+    prov = f"W{record['week']} · {epistemic} · {source} · speaker {speaker} · conf {confidence}"
     text = sanitize_for_prompt(record.get("text"), max_chars=KIND_MAX_CHARS.get(kind, 280) + 32)
     detail = ""
     if kind == "PREDICTION" and record.get("subject_type") and record.get("subject_id") is not None:
-        subject_type = sanitize_for_prompt(record.get("subject_type"), max_chars=FIELD_MAX_CHARS["subject_type"])
-        subject_id = sanitize_for_prompt(record.get("subject_id"), max_chars=FIELD_MAX_CHARS["subject_id"])
+        subject_type = sanitize_provenance_field(record.get("subject_type"), FIELD_MAX_CHARS["subject_type"])
+        subject_id = sanitize_provenance_field(record.get("subject_id"), FIELD_MAX_CHARS["subject_id"])
         detail = f" ({subject_type} {subject_id}"
         if record.get("lean") is not None:
-            detail += f", lean {record['lean']:+d}"
+            try:
+                detail += f", lean {int(record['lean']):+d}"
+            except (TypeError, ValueError):
+                detail += f", lean {sanitize_provenance_field(record['lean'], 20)}"
         detail += ")"
+        detail = sanitize_for_prompt(detail, max_chars=400)
+    note = sanitize_provenance_field(record.get("change_note"), FIELD_MAX_CHARS["change_note"]) \
+        if record.get("change_note") else ""
     if note:
         detail += f" [changed: {note}]"
     line = f"- [{prov}] {text}{detail}"
@@ -665,9 +823,12 @@ def render_memory_block(records: list, *, account_id: str, person_key: str = Non
     subject_set = {str(s).strip().lower() for s in (subjects or ()) if str(s).strip()}
 
     units = []
+    inactive_conflict_groups = 0
     for group in resolve_records(owned, season=season, week=week):
         active = group["active"]
         if not active:
+            if group.get("conflict") or group.get("status") == "conflicted":
+                inactive_conflict_groups += 1
             continue
         is_conflict = group["conflict"]
         group_lines = []
@@ -675,22 +836,38 @@ def render_memory_block(records: list, *, account_id: str, person_key: str = Non
         for rec in active:
             rec_subjects = {str(rec.get("subject_id") or "").lower(), str(rec.get("key") or "").lower(),
                             str(rec.get("logical_key") or "").lower()}
-            rec_tags = {str(t).strip().lower() for t in (rec.get("meta") or {}).get("tags") or ()}
+            rec_tags = {str(t).strip().lower()
+                        for t in (rec.get("meta") or {}).get("tags") or ()} \
+                if isinstance(rec.get("meta"), dict) else set()
             score = 4 * len(rec_subjects & subject_set) + 2 * len(rec_tags & tag_set)
-            score += max(0.0, 1.0 - max(0, week - int(rec["week"])) / 10.0) + (0.25 if rec.get("verified") else 0)
+            score += max(0.0, 1.0 - max(0, week - int(rec["week"])) / 10.0)
+            score += 0.25 if _record_is_verified(rec) else 0.0
             prefix = ""
+            if group.get("unresolved_no_lean"):
+                prefix += "[UNRESOLVED: no consistent lean] "
             if group["status"] in ("stale_dependency", "unknown_dependency"):
-                prefix = f"[UNSETTLED: {group['status'].replace('_', ' ')}] "
+                prefix += f"[UNSETTLED: {group['status'].replace('_', ' ')}] "
             line = prefix + _record_line(rec, forced_conflict=is_conflict)
-            group_lines.append({"kind": rec["kind"], "line": line, "record_id": rec["record_id"]})
+            safe_kind = rec.get("kind") if rec.get("kind") in KINDS else "TAKE"
+            group_lines.append({"kind": safe_kind, "line": line, "record_id": rec["record_id"]})
             best_score = score if best_score is None else max(best_score, score)
         units.append({
-            "kind": active[0]["kind"], "lines": group_lines, "score": best_score or 0.0,
+            "kind": active[0].get("kind") if active[0].get("kind") in KINDS else "TAKE",
+            "lines": group_lines, "score": best_score or 0.0,
             "week": max(int(r["week"]) for r in active), "record_id": active[0]["record_id"],
             "conflict": is_conflict, "status": group["status"],
+            "collapsed": int(group.get("collapsed_history") or 0),
         })
     if not units:
-        return withheld_note[:max_chars] if withheld_note else ""
+        if not inactive_conflict_groups:
+            return withheld_note[:max_chars] if withheld_note else ""
+        parts = [HEADER]
+        if inactive_conflict_groups:
+            parts.append(f"[unresolved {inactive_conflict_groups} conflict group(s) with no active record]")
+        if withheld_note:
+            parts.append(withheld_note)
+        out = "\n\n".join(p for p in parts if p)
+        return out[:max_chars] if len(out) > max_chars else out
     units.sort(key=lambda u: (-u["score"], -u["week"], u["kind"], u["record_id"]))
 
     lines_by_kind = {k: [] for k in KINDS}
@@ -716,6 +893,7 @@ def render_memory_block(records: list, *, account_id: str, person_key: str = Non
             cost += len(item["line"]) + 1 + heading
         return cost
 
+    shown_collapsed = 0
     for unit in units:
         prospective = kind_counts_after(unit)
         over_cap = any(prospective.get(k, 0) > max_items_per_kind for k in counts)
@@ -729,16 +907,20 @@ def render_memory_block(records: list, *, account_id: str, person_key: str = Non
             kind = item["kind"]
             lines_by_kind[kind].append(item["line"])
             counts[kind] += 1
+        shown_collapsed += unit.get("collapsed", 0)
         budget_used += cost
 
     parts = [HEADER]
     for kind in KINDS:
         if lines_by_kind[kind]:
             parts.append(KIND_HEADINGS[kind] + "\n" + "\n".join(lines_by_kind[kind]))
-    total_omitted = omitted + (1 if withheld_note and not any(lines_by_kind.values()) else 0)
     if omitted:
         extra = f" ({conflict_omitted} unresolved conflict group(s))" if conflict_omitted else ""
         parts.append(f"[omitted {omitted} lower-relevance memor(y/ies){extra} to stay within the prompt budget]")
+    if inactive_conflict_groups:
+        parts.append(f"[unresolved {inactive_conflict_groups} conflict group(s) with no active record]")
+    if shown_collapsed:
+        parts.append(f"[+{shown_collapsed} older same-lean take(s) not shown]")
     if withheld_note:
         parts.append(withheld_note)
     out = "\n\n".join(p for p in parts if p)
@@ -828,11 +1010,11 @@ class MemoryVault:
         person = self.accounts.get(aid)
         season = _as_int(rec.get("season"), "season", minimum=0)
         week = _as_int(rec.get("week"), "week", minimum=1)
-        verified = bool(rec.get("verified"))
+        verified = _as_bool(rec.get("verified", False), "verified")
         opinion = rec.get("opinion")
         if opinion is None:
             opinion = not verified
-        opinion = bool(opinion)
+        opinion = _as_bool(opinion, "opinion")
         if verified and opinion:
             raise MemoryProvenanceError("a record is either a verified fact or an opinion, not both")
         if not verified and not opinion:
@@ -842,7 +1024,10 @@ class MemoryVault:
         raw_fields = {
             "text": rec.get("text"), "speaker": rec.get("speaker"), "subject_type": rec.get("subject_type"),
             "subject_id": rec.get("subject_id"), "change_note": rec.get("change_note"), "key": rec.get("key"),
+            "record_id": rec.get("record_id"), "logical_key": rec.get("logical_key"),
         }
+        if rec.get("subject_type") is not None or rec.get("subject_id") is not None:
+            raw_fields["subject_joined"] = f"{rec.get('subject_type') or ''} {rec.get('subject_id') or ''}"
         flags = set()
         for value in raw_fields.values():
             if value is not None:
@@ -936,6 +1121,8 @@ class MemoryVault:
         # Screen every caller-supplied string before make_record neutralises it.
         raw_flags = set()
         raw_strings = [text, speaker, subject_type, subject_id, key, change_note, record_id]
+        if subject_type is not None or subject_id is not None:
+            raw_strings.append(f"{subject_type or ''} {subject_id or ''}")
         for value in raw_strings:
             if value is not None:
                 raw_flags.update(screen_text(value))

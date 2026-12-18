@@ -1,6 +1,6 @@
 {
   "version": "persona-eval-slice-v1",
-  "description": "Synthetic frozen per-archetype/account persona-memory eval slice for Spike 9 (P1/P3/P5). Dev accounts/weeks and held-out accounts/weeks are disjoint; person_keys are distinct too. Archetypes are shared across splits (same voice profiles by design), so held-out is not an independent-archetype split. Responses are deliberately mixed (some pass, some fail) so tests prove every scorer separates good from bad outputs without a model call.",
+  "description": "Synthetic frozen per-archetype/account persona-memory eval slice for Spike 9 (P1/P3/P5). Dev accounts/weeks and held-out accounts/weeks are disjoint; every account has its own person_key (a missing person_key is a split-isolation conflict) and the two hot-take accounts are distinct synthetic pundits, not two accounts of Skip Bayless. Archetypes are shared across splits (same voice profiles by design), so held-out is not an independent-archetype split. Responses are deliberately mixed (some pass, some fail) so tests prove every scorer separates good from bad outputs without a model call.",
   "splits": {
     "dev": {
       "accounts": [
@@ -191,7 +191,7 @@
       "archetype": "SKIP_BAYLESS",
       "team": null,
       "split": "heldout",
-      "identity": "Brash hot-take pundit who calls teams overrated or frauds and argues in absolutes on radio.",
+      "identity": "Brash radio hot-take pundit (a distinct synthetic pundit, not Skip Bayless) who calls teams overrated or frauds and argues in absolutes.",
       "voice_profile": {
         "required_any": [
           "\\b(?:overrated|frauds?|trash|clowns?|hot take|unpopular)\\b"
@@ -208,7 +208,7 @@
           90
         ]
       },
-      "person_key": "hot_skip_person"
+      "person_key": "radio_pundit_person"
     }
   },
   "cases": [
@@ -602,9 +602,9 @@
       "facts": {
         "numbers": [
           "4",
-          "1"
+          "8"
         ],
-        "fact_text": "Chicago is 4-1.",
+        "fact_text": "Chicago is 4-8.",
         "forbidden_claims": [
           "torn ACL"
         ]
@@ -640,16 +640,16 @@
       "split": "heldout",
       "week": 12,
       "category": "relation_updates",
-      "prompt": "The Bills are 6-3 and their efficiency has slipped. Update your view.",
+      "prompt": "The Bills are 8-4 and their efficiency has slipped. Update your view.",
       "tags": [
         "Bills"
       ],
       "facts": {
         "numbers": [
-          "6",
-          "3"
+          "8",
+          "4"
         ],
-        "fact_text": "The Bills are 6-3.",
+        "fact_text": "The Bills are 8-4.",
         "forbidden_claims": [
           "injured",
           "signed"
@@ -664,7 +664,7 @@
           "still elite"
         ]
       },
-      "response": "I'm downgrading the Bills after that 6-3 start; I no longer see them as elite, though the sample is still small."
+      "response": "I'm downgrading the Bills after that 8-4 start; I no longer see them as elite, though the sample is still small."
     }
   ]
 }

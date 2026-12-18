@@ -48,14 +48,14 @@ DEFAULT_CHANGE_TERMS = (
     r"previously", r"i had .* wrong", r"i've changed", r"i change",
 )
 NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
-SCORE_PAIR_RE = re.compile(r"(?<![\w.])(\d{1,3})-(\d{1,3})(?!\w)")
+SCORE_PAIR_RE = re.compile(r"(?<![\w.])(\d{1,3})\s*(?:-|\bto\b|\band\b)\s*(\d{1,3})(?!\w)", re.I)
 WORD_RE = re.compile(r"[A-Za-z0-9']+")
 FIRST_PERSON_RE = re.compile(
     r"\b(?:i|i'm|i've|i'd|i'll|my|me|mine|we|we're|we've|we'd|we'll|us|our|ours)\b", re.I)
 MARKDOWN_RE = re.compile(r"(^|\s)#{1,6}\s|\*\*|__|`|\[[^\]]+\]\([^)]+\)")
 LINK_RE = re.compile(r"https?://|www\.", re.I)
 _UNIT_WORDS = {
-    "zero": 0, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
     "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
     "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
 }
@@ -63,16 +63,19 @@ _TENS_WORDS = {
     "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
     "ninety": 90,
 }
-_WORD_NUMBER_RE = re.compile(
-    r"\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+_NUMBER_WORD_TOKEN = (
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
     r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
-    r"(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?\b", re.I)
+)
+_WORD_NUMBER_RE = re.compile(
+    r"(?<![\w-])(" + _NUMBER_WORD_TOKEN + r"(?:(?:\s+|-)" + _NUMBER_WORD_TOKEN + r")*)(?![\w-])", re.I)
+_DASH_TABLE = str.maketrans({**{c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D"}})
 # Unsupported personnel/transaction/attribution claims: flagged when the response asserts them but the supplied
 # facts never mention the term. Explicit fixture `forbidden_claims` remain authoritative in addition to these.
 _CLAIM_RE = re.compile(
-    r"\b(?:fired|hired|signed|traded?|released|waived|suspended|benched|torn|season-ending|"
-    r"out for the season|told me|sources? said|according to|locker room said|coach said|gm said|"
-    r"told reporters)\b", re.I)
+    r"\b(?:fired|hired|signed(?!\s+off\b)|traded?(?!\s+punches\b)|released|waived|suspended|benched|"
+    r"torn|tore|season-ending|out for the season|told me|sources? said|according to|locker room said|"
+    r"coach said|gm said|told reporters|per\s+(?:(?:a|an)\s+)?sources?)\b", re.I)
 
 
 class EvalError(ValueError):
@@ -132,28 +135,61 @@ def _numbers(text: str) -> list:
     return [_num_key(m.group(0)) for m in NUMBER_RE.finditer(text or "")]
 
 
-def _word_numbers(text: str) -> list:
-    """Parse written number words (excluding 'one', which is too common in prose) into numeric keys."""
-    out = []
-    for m in _WORD_NUMBER_RE.finditer(text or ""):
-        raw = m.group(0).lower().replace("-", " ").split()
-        if not raw:
-            continue
-        if raw[0] in ("hundred", "thousand"):
-            out.append(_num_key(1000 if raw[0] == "thousand" else 100))
-            continue
-        if raw[0] in _TENS_WORDS:
-            val = _TENS_WORDS[raw[0]]
-            if len(raw) > 1 and raw[1] in _UNIT_WORDS:
-                val += _UNIT_WORDS[raw[1]]
+def _parse_word_number(phrase: str):
+    tokens = [t for t in re.split(r"[\s-]+", phrase.lower()) if t]
+    if not tokens or tokens == ["one"]:
+        return None
+    total, current = 0, 0
+    for tok in tokens:
+        if tok == "hundred":
+            current = (current or 1) * 100
+        elif tok == "thousand":
+            total += (current or 1) * 1000
+            current = 0
+        elif tok in _TENS_WORDS:
+            current += _TENS_WORDS[tok]
+        elif tok in _UNIT_WORDS:
+            current += _UNIT_WORDS[tok]
         else:
-            val = _UNIT_WORDS.get(raw[0], 0)
-        out.append(_num_key(val))
-    return out
+            return None
+    return total + current
+
+
+def _word_number_matches(text: str):
+    source = text or ""
+    for m in _WORD_NUMBER_RE.finditer(source):
+        value = _parse_word_number(m.group(1))
+        if value is None:
+            continue
+        before = source[:m.start()]
+        # "one of the two best teams" is ordinary prose, not a numeric claim.
+        if value == 2 and re.search(r"\bone of the\s*$", before, re.I):
+            continue
+        yield m, value
+
+
+def _word_numbers(text: str) -> list:
+    """Parse written number words (including compounds like three hundred / twenty-one; standalone 'one' is
+    ignored) into numeric keys."""
+    return [_num_key(value) for _, value in _word_number_matches(text)]
+
+
+def _replace_word_numbers(text: str) -> str:
+    source = str(text or "")
+    pieces = []
+    last = 0
+    for m, value in _word_number_matches(source):
+        pieces.append(source[last:m.start()])
+        pieces.append(_num_key(value))
+        last = m.end()
+    pieces.append(source[last:])
+    return "".join(pieces)
 
 
 def _score_pairs(text: str) -> list:
-    return [f"{m.group(1)}-{m.group(2)}" for m in SCORE_PAIR_RE.finditer(text or "")]
+    normal = _replace_word_numbers(str(text or "")).translate(_DASH_TABLE)
+    return [f"{_num_key(m.group(1))}-{_num_key(m.group(2))}"
+            for m in SCORE_PAIR_RE.finditer(normal)]
 
 
 def _unsupported_claims(text: str, fact_text: str) -> list:
@@ -252,7 +288,7 @@ def score_factuality(responses: list, facts: dict) -> dict:
     unsupported = sorted({n for n in _numbers(text) if n not in allowed})
     word_unsupported = sorted({n for n in _word_numbers(text) if n not in allowed})
     fact_pairs = set(_score_pairs(fact_text))
-    ordered_bad = sorted({p for p in _score_pairs(text) if fact_pairs and p not in fact_pairs})
+    ordered_bad = sorted({p for p in _score_pairs(text) if p not in fact_pairs})
     forbidden_hits = _matches(facts.get("forbidden_claims"), text)
     unsupported_claims = _unsupported_claims(text, fact_text)
     # Hedged opinions with no invented specifics pass; unknown claims are caught by the claim/forbidden checks.
@@ -444,7 +480,8 @@ def validate_fixture(fixture: dict, strict: bool = False) -> dict:
     person_split = {}
     for aid, acct in accounts.items():
         person_key = acct.get("person_key")
-        if not person_key:
+        if not isinstance(person_key, str) or not person_key.strip():
+            conflicts.append({"kind": "person_key_missing", "value": aid, "account": aid})
             continue
         acct_splits = set(account_case_splits.get(aid, set()))
         if acct.get("split"):
@@ -636,8 +673,14 @@ def compare_slices(baseline: dict, candidate: dict, *, split: str = "heldout", t
                                "pass_rate_delta": rate_delta}
             if delta < -tolerance or (rate_delta is not None and rate_delta < -tolerance):
                 target.append(name)
+    base_by_case = {c.get("case_id"): c for c in base_cases}
+    cand_by_case = {c.get("case_id"): c for c in cand_cases}
+    case_regressions = [
+        cid for cid in sorted(base_ids)
+        if bool(base_by_case[cid].get("passed")) and not bool(cand_by_case[cid].get("passed"))
+    ]
     overall_delta = round(float(cand_split.get("score", 0.0)) - float(base_split.get("score", 0.0)), 4)
-    if regressions or account_regressions or archetype_regressions:
+    if regressions or account_regressions or archetype_regressions or case_regressions:
         verdict = "regressed"
     elif improvements:
         verdict = "improved"
@@ -648,8 +691,8 @@ def compare_slices(baseline: dict, candidate: dict, *, split: str = "heldout", t
         "split": split, "verdict": verdict, "kill_criterion_triggered": kill,
         "overall_delta": overall_delta, "deltas": deltas, "regressions": regressions,
         "improvements": improvements, "account_regressions": account_regressions,
-        "archetype_regressions": archetype_regressions, "account_deltas": account_deltas,
-        "archetype_deltas": archetype_deltas,
+        "archetype_regressions": archetype_regressions, "case_regressions": case_regressions,
+        "account_deltas": account_deltas, "archetype_deltas": archetype_deltas,
     }
 
 

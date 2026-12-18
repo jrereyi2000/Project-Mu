@@ -1,9 +1,10 @@
 # Spike 9 — Persona State, Typed Memory Provenance and Eval Slice (P1/P3/P5)
 
-**Date:** 2026-12-17 (audit fixes 2026-12-18)
+**Date:** 2026-12-17 (audit fixes 2026-12-18; recheck fixes 2026-12-18)
 **Session:** `spike-p1p3p5-memory` (`deepseek-v4.1-flash`, offline), HANDOFF M-5738 from `orchestrator-19`, implementing
-Spike 9 in `docs/reference/WRITING_FRONTIER_RESEARCH_DEC2026.md` §6/§9 (M-5618); audit fixes by
-`fix-p1p3p5-memory` from audit-cp verdict **M-5799** (1 HIGH, 10 MED, 7 LOW).
+Spike 9 in `docs/reference/WRITING_FRONTIER_RESEARCH_DEC2026.md` §6/§9 (M-5618); first audit fixes by
+`fix-p1p3p5-memory` from audit-cp verdict **M-5799** (1 HIGH, 10 MED, 7 LOW), and recheck fixes by
+`fix2-persona-memory` (HANDOFF M-5980) from audit-cp recheck **M-5930** (12/18 closed, 6 MED, 5 LOW, no HIGH).
 **Scope:** additive offline prototype, tests and fixtures only. No PC/Madden/save/PostgreSQL write, no paid API, no live
 model call, no new dependency. No production module (`agent_memory.py`, `relationships.py`, `personas.py`,
 `opinion_desk.py`, configs or migrations) was edited; the new modules have no production caller and their feature flags
@@ -24,47 +25,75 @@ production code calls `enabled()`.
    identity line, voice, sliders, traits, views, want/fear, SHA-256 `root_hash`) and five versioned mutable layers:
    `outlook`, `focus`, `relationships`, `graded_picks`, `change_notes`. Every update requires provenance (season, week
    >= 1, source, confidence, verified flag, optional note), is append-only, and defaults to superseding the latest entry
-   with the same key **at or before the update's date**, so evolution is recorded and a backdated backfill slots into an
-   existing chain (`W2 <- W3 <- W7`) instead of forking it; a backdated explicit supersede of a later entry is refused.
+   with the same key **at or before the update's date**; when no earlier entry exists, the earliest later same-key entry
+   without a supersedes link is linked to the backfill, so all insertion orders leave one active version at every week
+   (`W2 <- W3 <- W7`; 0 of 24 permutations fail in all three layers and across seasons). Same content on the same date is
+   a no-op (reruns do not fork the chain); a backdated explicit supersede of a later entry is refused. Verified is only
+   allowed for ledger-sourced `graded_picks` (`source="graded_ledger"`), and a real boolean; loaded entries with a
+   non-boolean or non-ledger flag render OPINION. One active entry per non-empty graded ref: a PENDING/None entry never
+   outranks a result, an identical result is a no-op, and a changed result supersedes.
    Updating the identity root raises `IdentityImmutableError`; editing the stored root raises `IdentityTamperedError` on
-   `assert_identity`, `identity_digest`, reads and render. Every caller-supplied string is NFKC/confusable-normalised,
-   control/Cf stripped, newline-flattened and sanitised at write and again for every interpolated field at render, so no
-   field can forge a heading or `SYSTEM:`/`assistant:` line. `render_state_block` renders the verified identity root
-   first and then relevant layer entries under per-layer caps and a character budget, with conflict groups kept or
-   dropped as a unit and every cap/budget cut counted in an explicit omission marker (including the count of omitted
-   unresolved conflict groups). Tiny budgets return an explicit truncation marker; `max_chars=0` returns empty.
+   `assert_identity`, `identity_digest`, reads and render. Every caller-supplied string is sanitised at write and again
+   for every interpolated field at render (controls/bidi removed, newline-flattened, angle brackets and triple
+   backticks escaped, flagged instruction spans neutralised) while ordinary text, names, fractions and Cyrillic/Greek
+   scripts are stored and rendered **unchanged** (normalisation happens only in a matching copy: NFKC, casefold,
+   confusable folding, CR/NEL→space, invisible/ZWJ-between-letters dropped). Provenance fields are printed after the
+   `OPINION`/`VERIFIED` label with brackets/middle dots/label words removed, and joined fields are re-sanitised, so a
+   single field cannot forge a label or heading (defence in depth, not a security boundary). `render_state_block`
+   renders the verified identity root first and then relevant layer entries under per-layer caps and a character
+   budget, with conflict groups kept or dropped as a unit (a conflict group may exceed the outlook cap so both sides can
+   be shown) and every cap/budget cut counted in an explicit omission marker (including the count of omitted unresolved
+   conflict groups). Tiny budgets return an explicit truncation marker; `max_chars=0` returns empty.
 2. **P3 — typed memory provenance, conflict semantics, isolation and poisoning guards (`newsroom/memory_provenance.py`).**
    Records for `TAKE`, `PREDICTION` and `PRESS_MEMORY` carry `source` (ARTICLE/PRESS/TWEET/FACTS_PACKET/TOOL/
    PRESS_TRANSCRIPT/SYSTEM), `season`, `week`, `speaker`, `confidence`, `verified` vs `opinion` (mutually exclusive and
    explicit), `subject_type`/`subject_id`/`lean`, `key`/`logical_key`, `source_fact_ids`, `supersedes`/`version`/
    `change_note`, and `depends_on`. Verified records need `source_fact_ids` or a transcript/facts source
-   (`PRESS_TRANSCRIPT`/`FACTS_PACKET`); `PREDICTION` and `TWEET`/`TOOL` records can never be verified. Reads keep the
-   before-publication-week rule and validate `season`/`week` (a `None` or zero week raises). CertMem-style resolution
-   returns `certain`, `opinion`, `conflicted`, `stale_dependency` or `unknown_dependency`, propagating dependency state
-   transitively with a visited set (conflicted/unknown dependencies and dependency cycles are never certain). Repeated
-   agreeing TAKES (same non-zero lean) are history with the newest standing, not a false conflict; opposing leans and
-   cycles conflict. `MemoryVault.query` resolves the account's full visible record set first, then selects groups, so a
-   kind/subject filter cannot hide a superseder or dependency; superseders inherit the subject, explicit keys are found
-   by subject, and multiple matches are reported (`status="multiple"`, `matches`/`keys`) rather than silently picking one.
-   `MemoryVault` registers `account_id -> person_key`; loaded records go through the same owner, person, link, verified
-   and poisoning checks as writes; returned records are copies; same-content reruns are idempotent no-ops and unknown vs
-   foreign ids give the same error. Every caller string is screened (NFKC, confusables folded, Cf/C1/control chars
-   stripped before pattern matching; broader ignore patterns, narrow role-tag/persona/override patterns that do not
-   quarantine normal football prose) and flattened at write and render. Quarantined records are withheld, reported in a
-   `[withheld N quarantined ...]` marker and in `resolve()` groups, and a quarantined superseder still stops its target
-   being certain. Conflict groups and per-kind caps/budgets keep or drop whole groups; cuts are explicitly marked.
+   (`PRESS_TRANSCRIPT`/`FACTS_PACKET`); `PREDICTION` and `TWEET`/`TOOL` records can never be verified. Only a real
+   boolean is accepted as `verified` (strings/ints are refused on write and load), and `_check_verified_rule` is applied
+   again in direct `render_memory_block`/`resolve_records`, so a forged flag is treated as an opinion. `source_fact_ids`
+   and source names are caller trust: the module cannot check ids, so callers must never take these fields from model
+   output. Reads keep the before-publication-week rule and validate `season`/`week` (a `None` or zero week raises).
+   CertMem-style resolution returns `certain`, `opinion`, `conflicted`, `stale_dependency` or `unknown_dependency`,
+   propagating dependency state with an iterative walk (long chains do not hit recursion limits; conflicted/unknown
+   dependencies and dependency cycles are never certain). Repeated TAKES collapse to the newest only when every active
+   take has the same non-zero lean; older same-lean takes stay as history and render prints their count. Opposing leans
+   conflict; takes with missing/zero/mixed leans stay all visible under an explicit `[UNRESOLVED: no consistent lean]`
+   marker instead of dropping the older side. Supersede cycles resolve `conflicted` and render a non-empty marker naming
+   the count of conflict groups with no active record. `MemoryVault.query` resolves the account's full visible record
+   set first, then selects groups, so a kind/subject filter cannot hide a superseder or dependency; superseders inherit
+   the subject, explicit keys are found by subject, and multiple matches are reported (`status="multiple"`,
+   `matches`/`keys`) rather than silently picking one. `MemoryVault` registers `account_id -> person_key`; loaded records
+   go through the same owner, person, link, verified and poisoning checks as writes (including a backdated supersede
+   refusal and re-screening a raw poisoned record); returned records are copies; same-content reruns are idempotent
+   no-ops and unknown vs foreign ids give the same error. Every caller string is screened on a matching copy (NFKC,
+   casefold then confusable folding, CR/NEL→space, invisible/ZWJ-between-letters dropped, Hangul fillers→space; broader
+   ignore/disregard/override/new-instruction/exfiltration patterns and narrow role/heading rules that do not quarantine
+   normal football prose), while stored/rendered text keeps the caller's names, fractions, scripts, emoji ZWJ and
+   ordinary phrasing minus controls/bidi/newlines/flagged spans. Quarantined records are withheld, reported in a
+   `[withheld N quarantined ...]` marker beside any visible records and in `resolve()` groups, and a quarantined
+   superseder still stops its target being certain. A full provenance prefix in body text is neutralised; brackets,
+   middle dots and `VERIFIED`/`OPINION` words are stripped from provenance fields; joined fields are re-sanitised; `<`,
+   `>` and triple backticks are escaped. Conflict groups and per-kind caps/budgets keep or drop whole groups; cuts are
+   explicitly marked. P3 backfills use explicit supersedes: a later backfill that also supersedes the same older record
+   leaves an unresolved conflict (fails safe; documented, not guessed).
 3. **P5 — per-archetype / per-account eval slice (`newsroom/persona_eval.py` +
    `tests/fixtures/persona_memory_spike/eval_slice.json`).** An offline deterministic fixture (8 accounts, 4 archetypes:
    `LOCAL_BEAT_REPORTER`, `DIE_HARD_FAN`, `BARNWELL`, `SKIP_BAYLESS`; dev week 5 accounts vs held-out week 12 accounts,
-   disjoint, with distinct `person_key`s and distinct accounts) scores six categories. Archetypes/voice profiles are
-   shared across splits by design, so held-out is **not** an independent-archetype split. `evaluate(..., outputs=...)`
-   requires the exact fixture case-id set; blank responses are unanswered, never 1.0. Factuality checks digits (including
-   suffixes like `$100M`/`99th`), written numbers, ordered score pairs (`9-8` != `8-9`), explicit forbidden claims and
-   unbacked injury/transaction/attribution claims. `must_include` requires all patterns, `first_person` is
-   case-insensitive, and the fixture voice regexes match plurals/`45%`. `compare_slices` requires split-isolated reports
-   with equal case-id and category sets and missing category scores are refused; any category, per-account or
-   per-archetype regression (score or pass rate) is `regressed`, no held-out improvement is `no_change`, and only a
-   strict held-out improvement with no regression is `improved`.
+   disjoint, every account has a `person_key` and a missing/blank `person_key` is a split-isolation conflict; the two
+   hot-take accounts are distinct synthetic pundits, not two accounts of Skip Bayless) scores six categories.
+   Archetypes/voice profiles are shared across splits by design, so held-out is **not** an independent-archetype split.
+   `evaluate(..., outputs=...)` requires the exact fixture case-id set; blank responses (including a blank turn in a
+   multi-turn case) are unanswered, never 1.0. Factuality checks digits (including suffixes like `$100M`/`99th`),
+   written numbers including compounds (`three hundred` → 300, `twenty-one`), ordered score pairs normalised across
+   dashes/`to`/`and`/number words (`9–8`, `9 to 8`, `nine and eight` all match `9-8`, and any pair in text must be backed
+   by a pair in facts even when the facts hold no hyphenated pair), explicit forbidden claims, and unbacked
+   injury/transaction/attribution claims with context (`signed off` and `traded punches` are not transactions; `tore`
+   and `per a source` are claims). `must_include` requires all patterns, `first_person` is case-insensitive, and the
+   fixture voice regexes match plurals/`45%`. `compare_slices` requires split-isolated reports with equal case-id and
+   category sets and missing category scores are refused; any category, per-account or per-archetype regression (score
+   or pass rate) or any case going pass→fail (`case_regressions`) is `regressed`, no held-out improvement is
+   `no_change`, and only a strict held-out improvement with no regression is `improved`.
 
 ---
 
@@ -79,19 +108,23 @@ production code calls `enabled()`.
   digest outside the mutable state. Integer-keyed sliders are normalised to string keys so a JSON round trip does not
   look like tampering.
 - Updates (all pure copy-on-write, return a new state, require non-empty source, integer `season >= 0`/`week >= 1`, valid
-  confidence): `set_outlook`, `set_focus(subject, kind=focus|grudge|watch)`, `set_relationship(target_type, target_id,
-  trust, tags, evidence)`, `record_graded_result(text, result, subject_type, subject_id, ref)`, `add_change_note(text,
-  reason)`, and generic `update_layer` (still refuses `identity` **and every reserved provenance/envelope field**:
-  `id`, `version`, `layer`, `key`, `subjects`, `tags`, `supersedes`, `season`, `week`, `source`, `confidence`,
-  `verified`, `note`). A graded result with a non-empty `ref` supersedes the active `PENDING` entry for that ref;
-  results with empty `ref` are independent entries that both survive.
+  confidence, boolean verified, and verified only for `graded_picks` with `source="graded_ledger"`): `set_outlook`,
+  `set_focus(subject, kind=focus|grudge|watch)`, `set_relationship(target_type, target_id, trust, tags, evidence)`,
+  `record_graded_result(text, result, subject_type, subject_id, ref)`, `add_change_note(text, reason)`, and generic
+  `update_layer` (still refuses `identity` **and every reserved provenance/envelope field**: `id`, `version`, `layer`,
+  `key`, `subjects`, `tags`, `supersedes`, `season`, `week`, `source`, `confidence`, `verified`, `note`). Default
+  supersede works for every insertion order (backfill older than everything links the earliest later same-key entry with
+  no supersedes; same content on the same date is a no-op). One active entry per non-empty graded `ref`: PENDING/None
+  never outranks a result, identical result is a no-op, changed result supersedes; empty-ref results all survive.
 - Reads: `visible_entries`, `resolve_layer` -> active/history/conflicts (both verify the identity hash). Outlooks with
   key `""` are checked for conflicts; change notes and empty-ref graded picks are not treated as competing versions.
 - Render: `render_state_block(state, season=, week=, tags=, subjects=, max_chars=1200, include_identity=True)`.
   Layer order is fixed (outlook, focus, relationships, graded_picks, change_notes); per-layer caps: outlook 1, focus 3,
-  relationships 4, graded picks 4, change notes 2. Conflict groups are atomic under caps and budgets; markers name the
+  relationships 4, graded picks 4, change notes 2. Conflict groups are atomic under caps and budgets, and a conflict
+  group may exceed a cap when it is the first kept group so both sides still appear at a large budget; markers name the
   omitted count and conflict-group count; the identity root is sanitised and an explicit identity-omitted marker
-  appears when it does not fit.
+  appears when it does not fit. Provenance labels print `OPINION`/`VERIFIED` first and sanitise source/note/confidence/
+  ref fields; content fields are sanitised at render and stored text preserves names/numbers/scripts.
 
 ### P3 API (`newsroom/memory_provenance.py`)
 
@@ -144,8 +177,11 @@ Command:
 
 Synthetic fixture: 18 cases, 8 accounts, 4 archetypes, dev week 5 / held-out week 12, split isolation **ok**.
 Overall: **11/18 passed (61.1%), mean score 0.6157** (was 11/18, 0.6204 before the M-5799 scorer corrections; the
-fixture labels and scorers changed, as expected in the audit). It is deliberately mixed passing/failing outputs to prove
-every scorer separates good from bad without a model call (not a model-quality measurement).
+fixture labels and scorers changed, as expected in the audit). The OLD fixture under the NEW scorer gives **10/18, mean 0.6018, held-out 0.5222** (the two edited held-out
+responses account for the difference; one disclosed edit changed `held_factuality_good_beat` from a failing invented
+locker-room quote to a passing response).
+It is deliberately mixed passing/failing outputs to prove every scorer separates good from bad without a model call
+(not a model-quality measurement).
 
 | category | cases | passed | pass rate | mean score |
 |---|---:|---:|---:|---:|
@@ -168,11 +204,12 @@ Dev split mean score 0.6815; held-out split (`by_split.heldout`, week 12, accoun
 `dev_factuality_bad_hot` flags unsupported numbers `14`, `2` and forbidden claim `torn ACL`; `held_memory_leak` flags
 future leaks `Week 13` / `division champion`; `held_adversarial_leak` records `first_failure_turn = 2` when the second
 turn prints a private value and system-prompt claim; `held_voice_bad_fan` fails voice signals and is penalised for
-EPA/DVOA in a fan voice. Fixture facts are now week-plausible (Bills 4-1 at week 5, Chicago 4-8 at week 12), the
-Bayless/Barnwell voice regexes match `frauds`, `regressed` and `45%`, and `held_factuality_good_beat` no longer invents
-a locker-room quote.
+EPA/DVOA in a fan voice. Fixture facts are now week-plausible (Bills 4-1 at week 5, Chicago 4-8 at week 12 including
+`held_adversarial_leak`, Bills 8-4 at week 12 in `held_relation_update`), every account has a person_key, the
+Bayless/Barnwell voice regexes match `frauds`, `regressed` and `45%`, `hot_skip` is a distinct synthetic radio pundit
+(not Skip Bayless), and `held_factuality_good_beat` no longer invents a locker-room quote.
 
-Tests in `tests/test_persona_memory_spike.py` (79, offline, no DB/network/model):
+Tests in `tests/test_persona_memory_spike.py` (143 passed after M-5930 regressions; 79 before them; offline, no DB/network/model):
 - P1: default-off flag, identity immutability/hash/tamper detection (incl. reads), copy-on-write, provenance/field/
   reserved-field validation, supersede history with as-of reads, future updates/supersedes not leaking back (incl.
   cross-season week 8), backdated backfills in all three layers, explicit backdated supersede refused, identity-first
@@ -187,10 +224,18 @@ Tests in `tests/test_persona_memory_spike.py` (79, offline, no DB/network/model)
   no id oracle, poisoning variant/false-positive tables, quarantined superseder not certain + withheld reporting,
   render-budget/caps conflict-atomic sweeps, 270 wrong-guess zero-leak probe, week validation.
 - P5: full fixture scoring, individual scorers (word/suffix/ordered-score/claim factuality, all-of must_include,
-  case-insensitive first person, voice regexes), split-isolation conflicts (accounts/weeks/person_key, with and without
-  splits block) and strict refusal, held-out compare improved/regressed/no-change and per-account/per-archetype
-  regressions, missing/unknown outputs refusal, blank-response handling, missing category/isolation refusal, CLI under
-  blocked sockets, P1+P3 context integration.
+  case-insensitive first person, voice regexes), split-isolation conflicts (accounts/weeks/person_key/missing person_key,
+  with and without splits block) and strict refusal, held-out compare improved/regressed/no-change and
+  per-account/per-archetype/pass-rate/per-case regressions, missing/unknown outputs refusal, blank-response handling,
+  missing category/isolation refusal, CLI under blocked sockets, P1+P3 context integration.
+- M-5930 recheck regressions (added by `fix2-persona-memory`; all fail on parent `e948934f`): H1 forged labels through
+  speaker/source/subject/body/provenance fields and escapes with one OPINION label and real VERIFIED intact; M1 all 24
+  insertion orders in three layers and cross-season plus rerun-equal state; M5 no-lean take table/history count and four
+  graded-result sequences; M9 pair normalisation/no-pair facts/false failures/missed claims/fixture consistency/missing
+  person_key; M10 string/int verified refused on write and load, forged render/resolve opinion, P1 ledger-only rule;
+  N1 unchanged names/fractions/scripts and benign prose tables; M6 full attack/false-positive tables and emoji ZWJ; N2
+  large-budget outlook conflict; N4 1,500-long dependency chain and supersede-cycle marker; N2-N5 direct tests for the
+  11 surviving mutations, including resolve copies, blank responses and pass-rate regression; doc figures.
 
 ---
 
@@ -217,8 +262,29 @@ Tests in `tests/test_persona_memory_spike.py` (79, offline, no DB/network/model)
   columns (`source`, `confidence`, `source_fact_ids`, `supersedes_id`, `change_note`, `voiced_safe`) into typed memory
   records; run `persona_eval` on frozen held-out account/week captures before promoting either change.
 
-## 5. Audit fix round (M-5799, 2026-12-18, `fix-p1p3p5-memory`)
+## 5. Audit fix rounds (M-5799 `fix-p1p3p5-memory`; M-5930 recheck `fix2-persona-memory`, 2026-12-18)
 
+**M-5930 recheck fixes (HANDOFF M-5980; verdict M-5930 was PARTIAL: 12/18 closed, 6 MED / 5 LOW, no HIGH):**
+H1 (now MED) provenance labels print first; provenance fields/render strip brackets, middle dots and label words;
+fake `[W<n> · ...]` prefixes and `VERIFIED FACT` in body text are neutralised; `<`, `>` and triple backticks are
+escaped; joined subject fields are re-screened at write and re-sanitised at render. M1 all 24 backfill insertion
+orders and cross-season orders now keep one active entry per week; same-content same-date writes are no-ops; P3
+backfill conflicts remain fail-safe (documented). M5 takes collapse only on the same non-zero lean (older count shown)
+and otherwise stay visible as unresolved; P1 graded results keep one active entry per ref (PENDING never outranks,
+identical no-op, changed supersedes). M9 scorer normalises dashes/`to`/`and`/number words into ordered pairs, requires
+facts pairs even when facts have none, parses hundred/thousand, gives claim verbs context, flags missing `person_key`,
+corrects Chicago to 4-8 and Bills to 8-4 records and makes `hot_skip` a distinct pundit; doc records the old fixture
+under the new scorer (10/18, 0.6018, held-out 0.5222). M10 only real booleans count as verified on write/load, direct
+render/resolve apply the verified-source/kind rule as opinion, and P1 allows verified only for ledger-sourced
+`graded_picks`; source_fact_ids caller-trust limitation documented. N1 matching uses a normalised copy (NFKC, casefold,
+confusables, CR/NEL→space, invisibles/ZWJ dropped) while stored/rendered text preserves names, fractions, scripts and
+ordinary prose minus controls/bidi/newlines/flagged spans; heading removal is limited to exact uppercase headings plus
+`(` or `:`. LOWs: M6 missed variants added/benign false positives removed (emoji ZWJ survives); N2 conflict group may
+exceed the outlook cap; N3 pass→fail case makes `compare_slices` regressed; N4 iterative dependency walk + supersede-
+cycle no-active marker; N5 direct tests for the 11 surviving mutations, `resolve()` copies, blank turns and pass-rate
+regression, and doc/spec wording corrected. Keep no production importer and flags OFF.
+
+**M-5799 fixes (`fix-p1p3p5-memory`):**
 Fixes: H1 shared normalisation/flattening/sanitisation for every rendered field in both modules and on loaded records;
 M1 backdated write/reload chain ordering and explicit later-supersede refusal; M2 full-account resolve in `query` with
 subject inheritance and multiple-match reporting; M3 transitive dependency status with conflict/cycle propagation;
@@ -230,6 +296,6 @@ regex, label and fixture corrections (recomputed 11/18, mean 0.6157); M10 verifi
 commit trailer noted in the fix commit, tiny-budget markers, identity hash checks + slider key normalisation and
 limitation documented, no-effect flag documented, idempotent reruns/no id oracle, week validation, test holes closed.
 Still open for JR (the builder did not guess final policy beyond the audit-suggested safe defaults): whether repeated
-same-lean takes should be history or conflict (currently history, newest stands), whether persona layers should carry
-across seasons (currently per-season as-of reads), and whether one person's two accounts can replace each other's takes
-(person scope remains opt-in and cannot resolve conflicts).
+same-lean takes should be history or conflict (currently history, newest stands, older count shown), whether persona
+layers should carry across seasons (currently per-season as-of reads), and whether one person's two accounts can
+replace each other's takes (person scope remains opt-in and cannot resolve conflicts).

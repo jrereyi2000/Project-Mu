@@ -33,7 +33,7 @@ import hashlib
 import json
 import os
 
-from newsroom.memory_provenance import sanitize_for_prompt
+from newsroom.memory_provenance import sanitize_for_prompt, sanitize_provenance_field
 
 SCHEMA_VERSION = "persona-state-v1"
 
@@ -155,8 +155,10 @@ def _provenance(season, week, source, confidence, verified, note="") -> dict:
     confidence = str(confidence or "medium").strip().lower()
     if confidence not in CONFIDENCE_LEVELS:
         raise PersonaStateError(f"confidence must be one of {CONFIDENCE_LEVELS}, got {confidence!r}")
+    if not isinstance(verified, bool):
+        raise PersonaStateError(f"verified must be a boolean, got {verified!r}")
     return {"season": season, "week": week, "source": source, "confidence": confidence,
-            "verified": bool(verified), "note": _clean(note, 300)}
+            "verified": verified, "note": _clean(note, 300)}
 
 
 def _tags(values, max_chars: int = 60) -> list:
@@ -249,16 +251,32 @@ def _default_supersede(state: dict, layer: str, key: str, season: int, week: int
 
 
 def _append(state: dict, layer: str, *, key: str = "", subjects=(), tags=(), provenance: dict,
-            supersedes: str = None, fields: dict = None) -> dict:
+            supersedes: str = None, fields: dict = None, auto_supersede: bool = False) -> dict:
     if layer == IDENTITY:
         raise IdentityImmutableError("the identity root is immutable; only mutable layers can be updated")
     if layer not in MUTABLE_LAYERS:
         raise PersonaStateError(f"unknown persona-state layer {layer!r}")
     if fields and RESERVED_UPDATE_FIELDS & set(fields):
         raise PersonaStateError(f"fields cannot override reserved names: {sorted(RESERVED_UPDATE_FIELDS & set(fields))}")
+    if provenance.get("verified") is True and not (
+            layer == "graded_picks" and str(provenance.get("source") or "").strip().lower() == "graded_ledger"):
+        raise PersonaStateError("verified is only allowed for ledger-sourced graded_picks")
     assert_identity(state)
     entries = state["layers"][layer]
     new_date = (int(provenance["season"]), int(provenance["week"]))
+    subjects_clean = _subjects(subjects)
+    tags_clean = _tags(tags)
+    new_like = {**provenance, **copy.deepcopy(fields or {}), "key": key,
+                "subjects": subjects_clean, "tags": tags_clean}
+    envelope = {"id", "version", "layer", "key", "subjects", "tags", "supersedes"}
+    new_content = canonical_json({k: v for k, v in new_like.items() if k not in envelope})
+    for existing in entries:
+        if (existing.get("key", "") == key
+                and (int(existing["season"]), int(existing["week"])) == new_date):
+            old_content = canonical_json({k: v for k, v in existing.items() if k not in envelope})
+            if old_content == new_content:
+                # Same content on the same date is a no-op (reruns do not fork or duplicate the chain).
+                return copy.deepcopy(state)
     if supersedes:
         target = next((e for e in entries if e["id"] == supersedes), None)
         if target is None:
@@ -279,20 +297,29 @@ def _append(state: dict, layer: str, *, key: str = "", subjects=(), tags=(), pro
         "version": next_version,
         "layer": layer,
         "key": key,
-        "subjects": _subjects(subjects),
-        "tags": _tags(tags),
+        "subjects": subjects_clean,
+        "tags": tags_clean,
         "supersedes": supersedes,
         **provenance,
         **copy.deepcopy(fields or {}),
     }
     target_entries.append(entry)
     # A backfill inserted into an existing chain becomes the parent of the later entries that superseded its
-    # target, keeping one linear history: W2 <- W3 <- W7 rather than W2 <- W3 and W2 <- W7.
+    # target, keeping one linear history: W2 <- W3 <- W7 rather than W2 <- W3 and W2 <- W7. A backfill older
+    # than every stored entry links the earliest later same-key entry (with no supersedes yet) to it instead.
     if supersedes:
         for existing in target_entries:
             if (existing["id"] != entry_id and existing.get("supersedes") == supersedes
                     and (int(existing["season"]), int(existing["week"])) > new_date):
                 existing["supersedes"] = entry_id
+    elif auto_supersede:
+        later = [e for e in target_entries
+                 if e["id"] != entry_id and e.get("key", "") == key
+                 and (int(e["season"]), int(e["week"])) > new_date and not e.get("supersedes")]
+        if later:
+            earliest = min(later, key=lambda e: (int(e["season"]), int(e["week"]),
+                                                 int(e.get("version", 0)), e["id"]))
+            earliest["supersedes"] = entry_id
     return new
 
 
@@ -303,10 +330,11 @@ def set_outlook(state: dict, text: str, *, season: int, week: int, source: str, 
     if not text:
         raise PersonaStateError("outlook text must not be empty")
     prov = _provenance(season, week, source, confidence, verified, note)
-    sup = supersedes if supersedes is not None else _default_supersede(
+    auto = supersedes is None
+    sup = supersedes if not auto else _default_supersede(
         state, "outlook", "", prov["season"], prov["week"])
     return _append(state, "outlook", key="", subjects=subjects, tags=tags, provenance=prov, supersedes=sup,
-                   fields={"text": text})
+                   fields={"text": text}, auto_supersede=auto)
 
 
 def set_focus(state: dict, subject: str, *, text: str = "", kind: str = "focus", season: int, week: int, source: str,
@@ -323,10 +351,12 @@ def set_focus(state: dict, subject: str, *, text: str = "", kind: str = "focus",
     if not text:
         text = f"{kind} on {subject}"
     prov = _provenance(season, week, source, confidence, verified, note)
-    sup = supersedes if supersedes is not None else _default_supersede(
+    auto = supersedes is None
+    sup = supersedes if not auto else _default_supersede(
         state, "focus", subject.lower(), prov["season"], prov["week"])
     return _append(state, "focus", key=subject.lower(), subjects=[subject], tags=tags, provenance=prov,
-                   supersedes=sup, fields={"subject": subject, "text": text, "kind": kind})
+                   supersedes=sup, fields={"subject": subject, "text": text, "kind": kind},
+                   auto_supersede=auto)
 
 
 def set_relationship(state: dict, target_type: str, target_id, *, trust: float, tags=(), evidence: str = "",
@@ -345,11 +375,13 @@ def set_relationship(state: dict, target_type: str, target_id, *, trust: float, 
         raise PersonaStateError(f"trust must be numeric, got {trust!r}")
     key = f"{tt}:{target_id}"
     prov = _provenance(season, week, source, confidence, verified, note)
-    sup = supersedes if supersedes is not None else _default_supersede(
+    auto = supersedes is None
+    sup = supersedes if not auto else _default_supersede(
         state, "relationships", key, prov["season"], prov["week"])
     return _append(state, "relationships", key=key, subjects=[key], tags=tags, provenance=prov, supersedes=sup,
                    fields={"target_type": tt, "target_id": target_id, "trust": trust,
-                           "relationship_tags": _tags(tags), "evidence": _clean(evidence, 300)})
+                           "relationship_tags": _tags(tags), "evidence": _clean(evidence, 300)},
+                   auto_supersede=auto)
 
 
 def record_graded_result(state: dict, text: str, *, season: int, week: int, result: str = None,
@@ -357,8 +389,8 @@ def record_graded_result(state: dict, text: str, *, season: int, week: int, resu
                          subject_type: str = None, subject_id=None, ref: str = "", tags=(), note: str = "") -> dict:
     """Append one deterministic graded pick/season-call result.
 
-    A graded result with a non-empty ref supersedes the active PENDING entry for that ref; two results with an
-    empty ref both survive.
+    One active entry per graded ref: a PENDING/None entry never outranks a graded result, an identical result is
+    a no-op, and a changed result supersedes the active version. Two results with an empty ref both survive.
     """
     text = _clean(text, 500)
     if not text:
@@ -374,12 +406,27 @@ def record_graded_result(state: dict, text: str, *, season: int, week: int, resu
         subjects = [f"{subject_type}:{subject_id}"]
     prov = _provenance(season, week, source, confidence, verified, note)
     sup = None
-    if ref and result != "PENDING":
-        pending = [e for e in _active_entries(state, "graded_picks")
-                   if e.get("key", "") == ref and e.get("result") == "PENDING"
-                   and (int(e["season"]), int(e["week"])) <= (prov["season"], prov["week"])]
-        if pending:
-            sup = max(pending, key=lambda e: (int(e["season"]), int(e["week"]), int(e.get("version", 0))))["id"]
+    if ref:
+        actives = [e for e in _active_entries(state, "graded_picks") if e.get("key", "") == ref]
+        is_final = result not in (None, "PENDING")
+        final_actives = [e for e in actives if e.get("result") not in (None, "PENDING")]
+        if is_final:
+            if any(e.get("result") == result and e.get("text") == text
+                   and e.get("subject_type") == subject_type and e.get("subject_id") == subject_id
+                   for e in final_actives):
+                return copy.deepcopy(state)
+        else:
+            if final_actives:
+                return copy.deepcopy(state)
+
+            if any(e.get("result") == result and e.get("text") == text
+                   and e.get("subject_type") == subject_type and e.get("subject_id") == subject_id
+                   for e in actives):
+                return copy.deepcopy(state)
+        if actives:
+            latest = max(actives, key=lambda e: (int(e["season"]), int(e["week"]),
+                                                 int(e.get("version", 0)), e["id"]))
+            sup = latest["id"]
     return _append(state, "graded_picks", key=ref, subjects=subjects, tags=tags, provenance=prov,
                    supersedes=sup,
                    fields={"text": text, "result": result, "subject_type": subject_type,
@@ -481,6 +528,16 @@ def _normalize_terms(values) -> list:
     return out
 
 
+def _entry_is_verified(layer: str, entry: dict) -> bool:
+    """Verified is only valid for ledger-sourced graded_picks; anything else (or a non-boolean flag) is an
+    opinion at render/read time."""
+    if layer != "graded_picks":
+        return False
+    if entry.get("verified") is not True:
+        return False
+    return str(entry.get("source") or "").strip().lower() == "graded_ledger"
+
+
 def _entry_relevance(entry: dict, tags: set, subjects: set, season: int, week: int, layer: str) -> float:
     entry_tags = {str(t).lower() for t in entry.get("tags") or ()}
     entry_subjects = {str(s).lower() for s in entry.get("subjects") or ()}
@@ -493,40 +550,46 @@ def _entry_relevance(entry: dict, tags: set, subjects: set, season: int, week: i
     score = LAYER_PRIORITY.get(layer, 1) + subject_hits * 4 + tag_hits * 2
     age = max(0, week - int(entry.get("week", 0)))
     score += max(0.0, 1.0 - age / 10.0)
-    if entry.get("verified"):
+    if _entry_is_verified(layer, entry):
         score += 0.25
     return score
 
 
 def _entry_line(layer: str, entry: dict) -> str:
-    flag = "VERIFIED" if entry.get("verified") else "OPINION"
-    source = _clean(entry.get("source"), 80)
-    confidence = _clean(entry.get("confidence"), 20)
-    prov = f"W{int(entry['week'])} · {source} · {flag} · conf {confidence}"
-    note = _clean(entry.get("note"), 300)
+    flag = "VERIFIED" if _entry_is_verified(layer, entry) else "OPINION"
+    source = sanitize_provenance_field(entry.get("source"), 80)
+    confidence = sanitize_provenance_field(entry.get("confidence"), 20)
+    prov = f"W{int(entry['week'])} · {flag} · {source} · conf {confidence}"
+    note = sanitize_provenance_field(entry.get("note"), 300) if entry.get("note") else ""
     if note:
         prov += f" · {note}"
     if layer == "outlook":
-        return f"- [{prov}] {_clean(entry.get('text'), 1000)}"
-    if layer == "focus":
-        return (f"- [{prov}] {_clean(entry.get('kind', 'focus'), 20)} — "
-                f"{_clean(entry.get('subject', ''), 120)}: {_clean(entry.get('text'), 500)}")
-    if layer == "relationships":
+        content = _clean(entry.get("text"), 1000)
+    elif layer == "focus":
+        content = (f"{_clean(entry.get('kind', 'focus'), 20)} — "
+                   f"{_clean(entry.get('subject', ''), 120)}: {_clean(entry.get('text'), 500)}")
+    elif layer == "relationships":
         tags = ", ".join(str(t) for t in (entry.get("relationship_tags") or entry.get("tags") or [])) or "no tags"
         tags = _clean(tags, 300)
         evidence = _clean(entry.get("evidence"), 300)
         ev = f"; evidence: {evidence}" if evidence else ""
-        return (f"- [{prov}] {_clean(entry.get('key'), 160)}: trust {float(entry.get('trust', 0.0)):+.2f} "
-                f"({tags}){ev}")
-    if layer == "graded_picks":
+        try:
+            trust = float(entry.get("trust", 0.0))
+        except (TypeError, ValueError):
+            trust = 0.0
+        content = (f"{_clean(entry.get('key'), 160)}: trust {trust:+.2f} ({tags}){ev}")
+    elif layer == "graded_picks":
         res = f": {_clean(entry.get('result'), 20)}" if entry.get("result") else ""
-        ref = f" [{_clean(entry.get('ref'), 120)}]" if entry.get("ref") else ""
-        return f"- [{prov}]{ref} {_clean(entry.get('text'), 500)}{res}"
-    if layer == "change_notes":
+        ref = f" [{sanitize_provenance_field(entry.get('ref'), 120)}]" if entry.get("ref") else ""
+        content = f"{ref} {_clean(entry.get('text'), 500)}{res}"
+    elif layer == "change_notes":
         reason = _clean(entry.get("reason"), 300)
         reason_text = f" — reason: {reason}" if reason else ""
-        return f"- [{prov}] {_clean(entry.get('text'), 500)}{reason_text}"
-    return f"- [{prov}] {_clean(entry, 500)}"
+        content = f"{_clean(entry.get('text'), 500)}{reason_text}"
+    else:
+        content = _clean(entry, 500)
+    content = sanitize_for_prompt(content, max_chars=5000).strip()
+    return f"- [{prov}] {content}"
 
 
 def _budget_split(max_chars: int) -> int:
@@ -621,7 +684,7 @@ def render_state_block(state: dict, *, season: int, week: int, tags=(), subjects
         limit = LAYER_LIMITS.get(layer, len(active))
         kept = 0
         for unit in layer_units:
-            if kept + len(unit["entries"]) <= limit:
+            if kept + len(unit["entries"]) <= limit or (unit["conflict"] and kept == 0):
                 units.append(unit)
                 kept += len(unit["entries"])
             else:
