@@ -119,6 +119,31 @@ closest generics — **2 Fly** (two fingers), **Point At Fans** (Six),
 **Swing For The Fences** (the archer) — are recorded for reference only;
 **no generic assignment is written to any save** (JR, 2026-12-13).
 
+**Reopened check (2026-12-17, desk-only; decision unchanged): the resolver
+is code.** `SignatureCelebrationController` is only an exe string (postplay
+game-state block, file offset `0xA0D7770`), not an EBX asset or class. The
+player-to-signature mapping is a 339-row, 16-byte struct array in
+`Madden27.exe` `.rdata` (file offset `0xAB09A40`, RVA `0xAB0A840`, VA
+`0x14AB0A840`): `{const char* PLYR_ASSETNAME, uint32_t SignatureStyleEnum,
+uint32_t pad}`. It is keyed by the exact `PLYR_ASSETNAME` string (e.g.
+`WilliamsCaleb_14500` -> 310 `SIGNATURESTYLEENUM_CALEBWILLIAMS`,
+`sandersShedeur_14770` -> 327 `SHEDEURSANDERS`), and the enum also exists
+as EBX `antifreeze/Shared/Utility/Enumeration/SignatureStyleEnum`. The
+animations are per-player EBX graphs plus RES payloads (type `0x4088BF7E`),
+e.g. `antifreeze/Shared/PostPlay/Celebration/PostPlay_TD_Sig_Celeb_CWilliams_1man0.seq`,
+`CWilliams_PlayerSpecific_TD_Celeb_Random_Chooser`,
+`antifreeze/Shared/Signature/CalebWilliams` and
+`ProxyBankDSub/CalebWilliams/CalebWilliams`. The save schema re-check
+(1,931 tables, all schema attributes) found no signature column: only
+`PLYR_CELEBRATION` (generic), `PLYR_STYLE` (`PlayerStyle`, all Normal) and
+`PLYR_QBSTYLE` (`QBStyle` throwing motion); `ActiveSignatureData` is
+X-Factor/Gamebreaker abilities, not celebrations. Therefore an
+asset+table-row mod cannot add a player (the table is in the exe), a save
+write cannot assign a signature, and an exe patch is the only route for a
+new `PLYR_ASSETNAME` (build-pinned to `3495249`, broken by title updates).
+Full detail and the four-route answer are in
+[`CELEBRATIONS.md`](CELEBRATIONS.md#reopened-question-2026-12-17-desk-check-is-the-resolver-data-or-code).
+
 ## Sources
 
 - Operation Sports, "All Celebrations in Madden 27 & How to Do Them"
