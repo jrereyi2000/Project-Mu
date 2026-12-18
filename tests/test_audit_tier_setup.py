@@ -46,7 +46,10 @@ def test_d56_decision_records_the_tier_and_limits():
     section = decisions[decisions.index("### D56 · "):]
     for needle in ("kimi-k3.1-pro", "qwen4-max", "minimax-m4", "glm-5.3",
                    "$60/month", "$15/month", "$200/month", "strict-scope rechecker",
-                   "fresh builder", "escalate", "OpenCode Go", "DeepSeek never audits"):
+                   "fresh builder", "escalate", "OpenCode Go", "DeepSeek never audits",
+                   "Practical audit-routing test", "happy path",
+                   "If you cannot name the golden-path check that catches a regression",
+                   "docs/reference/AUDIT_ROUTING.md"):
         assert needle in section, needle
     assert "D1–D56 on PC-1" in decisions
 
@@ -56,7 +59,9 @@ def test_agents_docs_carry_the_tiered_audit_rules():
         text = _read(rel)
         for needle in ("kimi-k3.1-pro", "qwen4-max", "minimax-m4", "glm-5.3",
                        "primary-auditor", "DeepSeek never audits", "fresh", "strict",
-                       "escalation"):
+                       "escalation", "Practical audit-routing test", "happy path",
+                       "If you cannot name the golden-path check that catches a regression",
+                       "AUDIT_ROUTING.md"):
             assert needle in text, (rel, needle)
         assert "restricted to Claude Opus 5.5, Codex, Argon, Gemini 4 Hydrogen or Gemini 4 Neon" not in text
     assert (REPO_ROOT / "AGENTS.md").is_symlink()
@@ -73,6 +78,8 @@ def test_audit_skill_supports_the_primary_tier_and_escalation():
         "tools/spawn_agent.sh", "never re-arm", "primary-tier failure",
         "DeepSeek never audits", "no session audits its own work",
         "no paid API", "Extra Usage", "whole-repo", "fail-safe",
+        "Practical audit-routing test", "If you cannot name the golden-path check that catches a regression",
+        "Happy path =", "AUDIT_ROUTING.md", "M-6087", "M-6088",
     ):
         assert needle in text, needle
     # The old restriction wording is gone.
