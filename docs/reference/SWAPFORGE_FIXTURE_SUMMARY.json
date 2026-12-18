@@ -1,0 +1,252 @@
+{
+  "captured_pack": {
+    "directory": "data/swapforge/fixture/captured_pack",
+    "face_boxes": {
+      "front": {
+        "h": 973.849,
+        "w": 575.687,
+        "x": 407.949,
+        "y": 220.943
+      },
+      "left": {
+        "h": 968.591,
+        "w": 606.149,
+        "x": 403.18,
+        "y": 214.275
+      },
+      "right": {
+        "h": 936.855,
+        "w": 591.338,
+        "x": 404.651,
+        "y": 242.807
+      },
+      "three_quarter": {
+        "h": 966.264,
+        "w": 572.716,
+        "x": 413.16,
+        "y": 221.767
+      },
+      "up": {
+        "h": 970.293,
+        "w": 577.838,
+        "x": 407.013,
+        "y": 222.553
+      }
+    },
+    "faces": [
+      "front",
+      "three_quarter",
+      "left",
+      "right",
+      "up"
+    ],
+    "gate_passed": true,
+    "identity_id": "fixture-captured-01",
+    "min_short_side_px": 572.716,
+    "occlusion": {
+      "front": false,
+      "left": false,
+      "right": false,
+      "three_quarter": false,
+      "up": false
+    },
+    "provenance": "captured",
+    "self_cosine": 0.955509,
+    "sharpness": {
+      "front": 88.957,
+      "left": 140.125,
+      "right": 120.054,
+      "three_quarter": 101.77,
+      "up": 84.619
+    },
+    "source_note": "real ESPN public NFL headshot; front from the captured photo, three_quarter/left/right/up derived by yaw/pitch remap of the same captured photo for this single-subject fixture"
+  },
+  "created_at": "2026-12-18T00:00:00Z",
+  "generated_pack": {
+    "directory": "data/swapforge/fixture/generated_pack",
+    "face_boxes": {
+      "front": {
+        "h": 954.232,
+        "w": 719.166,
+        "x": 346.013,
+        "y": 231.123
+      },
+      "left": {
+        "h": 927.572,
+        "w": 710.606,
+        "x": 334.131,
+        "y": 239.23
+      },
+      "right": {
+        "h": 949.184,
+        "w": 707.48,
+        "x": 362.844,
+        "y": 222.448
+      },
+      "three_quarter": {
+        "h": 962.201,
+        "w": 707.694,
+        "x": 346.361,
+        "y": 214.077
+      },
+      "up": {
+        "h": 962.407,
+        "w": 721.917,
+        "x": 349.836,
+        "y": 225.4
+      }
+    },
+    "faces": [
+      "front",
+      "three_quarter",
+      "left",
+      "right",
+      "up"
+    ],
+    "gate_passed": true,
+    "identity_id": "fixture-generated-01",
+    "min_short_side_px": 707.694,
+    "occlusion": {
+      "front": false,
+      "left": false,
+      "right": false,
+      "three_quarter": false,
+      "up": false
+    },
+    "provenance": "generated",
+    "self_cosine": 0.906444,
+    "sharpness": {
+      "front": 228.029,
+      "left": 256.594,
+      "right": 253.347,
+      "three_quarter": 247.563,
+      "up": 251.394
+    },
+    "source_note": "existing generated college-women headshot from the local headshot library; views derived by yaw/pitch remap for this fixture"
+  },
+  "note": "Fixture images, outputs and full SwapRun reports stay local under the git-ignored data/swapforge/ tree and are not committed; this tracked JSON is the small summary.",
+  "passed": true,
+  "runs": {
+    "captured": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-captured-01",
+      "local_output": "data/swapforge/fixture/captured_output.png",
+      "local_report": "data/swapforge/fixture/captured_swap_run.json",
+      "output_sha256": "e1ebaac2577be5890311d74ede948825108fadfbed21ce8e05d7a306df90867b",
+      "passed": true,
+      "provenance": "captured",
+      "qa": {
+        "colour": {
+          "boundary_delta": 0.003417,
+          "face_delta": 0.005432
+        },
+        "identity": {
+          "cosine": 0.874868,
+          "output_present": true,
+          "reference_present": true
+        },
+        "occlusion": {
+          "contrast": 30.6113,
+          "dark_fraction": 0.02157,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.002935,
+          "natural_delta": 0.002935,
+          "score": 0.0
+        },
+        "thresholds": {
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06
+        }
+      },
+      "run_id": "sr_98881d97fd3bc3b9"
+    },
+    "generated": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-generated-01",
+      "local_output": "data/swapforge/fixture/generated_output.png",
+      "local_report": "data/swapforge/fixture/generated_swap_run.json",
+      "output_sha256": "c3c40650d50e205e163e89b7760d7a8ab6d5753fe75aaf0d6c4dac7b0a91e858",
+      "passed": true,
+      "provenance": "generated",
+      "qa": {
+        "colour": {
+          "boundary_delta": 0.003417,
+          "face_delta": 0.003682
+        },
+        "identity": {
+          "cosine": 0.829201,
+          "output_present": true,
+          "reference_present": true
+        },
+        "occlusion": {
+          "contrast": 32.037,
+          "dark_fraction": 0.032017,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.002935,
+          "natural_delta": 0.002935,
+          "score": 0.0
+        },
+        "thresholds": {
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06
+        }
+      },
+      "run_id": "sr_36057aa777b51232"
+    }
+  },
+  "schema_version": 1,
+  "target": {
+    "path_local": "data/swapforge/fixture/target.png",
+    "sha256": "99b43aa05f24049be49101b38b153b324491c55d1089832a51e293e0bceb85b9",
+    "size": [
+      1000,
+      1000
+    ],
+    "source": "real ESPN public NFL headshot (local calibration set)"
+  },
+  "wave": "W2 swapforge-core"
+}

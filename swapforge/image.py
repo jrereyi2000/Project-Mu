@@ -1,0 +1,247 @@
+"""SwapForge image pipeline (W2): gate -> detect -> swap -> restore -> composite -> QA."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Callable, Mapping, Optional
+
+from swapforge import composite, identity, qa, raster, restore
+from swapforge.detect import detect_best
+from swapforge.errors import ImageDecodeError
+from swapforge.swap import SwapBackend, resolve_backend
+
+DEFAULT_SETTINGS = {
+    "feather": composite.DEFAULT_FEATHER,
+    "colour_strength": composite.DEFAULT_COLOUR_STRENGTH,
+    "restore_strength": restore.DEFAULT_RESTORE_STRENGTH,
+    "det_size": 640,
+}
+
+
+def _sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _resolved_settings(settings: Optional[Mapping[str, Any]]) -> dict:
+    merged = dict(DEFAULT_SETTINGS)
+    if settings:
+        merged.update(settings)
+    merged["feather"] = float(merged["feather"])
+    merged["colour_strength"] = float(merged["colour_strength"])
+    merged["restore_strength"] = float(merged["restore_strength"])
+    merged["det_size"] = int(merged["det_size"])
+    return merged
+
+
+def _resolve(backend: Any,
+             factory: Optional[Callable[..., SwapBackend]],
+             settings: Mapping[str, Any]) -> SwapBackend:
+    if isinstance(backend, SwapBackend):
+        return backend
+    if not isinstance(backend, str):
+        # Duck-typed test backends are accepted too.
+        if all(hasattr(backend, attr) for attr in ("info", "detect", "embed", "swap")):
+            return backend  # type: ignore[return-value]
+        raise TypeError(f"unsupported backend object: {backend!r}")
+    maker = factory or resolve_backend
+    if maker is resolve_backend:
+        kwargs = {}
+        if backend.strip().lower() == "local":
+            kwargs["det_size"] = settings.get("det_size", 640)
+        return maker(backend, **kwargs)
+    return maker(backend)
+
+
+def _run_id(identity_id: str, target_sha: str, backend_info: Mapping[str, Any],
+            settings: Mapping[str, Any]) -> str:
+    payload = json.dumps({
+        "identity_id": identity_id,
+        "target_sha256": target_sha,
+        "backend": backend_info,
+        "settings": settings,
+    }, sort_keys=True, separators=(",", ":"))
+    return "sr_" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _write_json(path: str | Path, data: Any) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                   encoding="utf-8")
+    tmp.replace(target)
+    return target
+
+
+def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
+               backend: Any = "mock",
+               report_path: Optional[str | Path] = None,
+               settings: Optional[Mapping[str, Any]] = None,
+               backend_factory: Optional[Callable[..., SwapBackend]] = None
+               ) -> dict:
+    """Run one strict-gated image swap and return the SwapRun v1 report.
+
+    Order matters: the IdentityPack gate runs first (``identity.load_pack``),
+    before the backend factory is called, so a rejected pack never reaches a
+    backend. The target is decoded next, then the backend is resolved.
+    """
+    resolved_settings = _resolved_settings(settings)
+    pack_obj = identity.load_pack(pack)  # strict gate BEFORE any backend
+    try:
+        target_image = raster.read_png(target)
+    except ImageDecodeError:
+        raise
+    except Exception as exc:
+        raise ImageDecodeError(f"cannot decode target {target}: {exc}") from exc
+    target_sha = _sha256_file(target)
+
+    backend_obj = _resolve(backend, backend_factory, resolved_settings)
+    backend_info = dict(backend_obj.info())
+
+    target_face = detect_best(backend_obj, target_image, required=True)
+    assert target_face is not None
+    box = target_face.box
+
+    source_image = pack_obj.front_image()
+    source_box = pack_obj.face_box("front")
+
+    swapped = backend_obj.swap(source_image, source_box, target_image,
+                               target_face, resolved_settings)
+    restored = restore.restore_face(
+        swapped, box, strength=resolved_settings["restore_strength"])
+    final_image = composite.composite_face(
+        target_image, restored, box,
+        feather=resolved_settings["feather"],
+        colour_strength=resolved_settings["colour_strength"])
+
+    out_path = Path(out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    raster.write_png(final_image, out_path)
+    out_sha = _sha256_file(out_path)
+
+    reference_embedding = backend_obj.embed(source_image, source_box)
+    output_embedding = backend_obj.embed(final_image, None)
+    qa_block = qa.evaluate_qa(
+        target_image, final_image, box,
+        reference_embedding=reference_embedding,
+        output_embedding=output_embedding)
+
+    report_path_obj = (Path(report_path) if report_path is not None
+                       else out_path.with_suffix(".swaprun.json"))
+    run = {
+        "schema_version": 1,
+        "run_id": _run_id(pack_obj.identity_id, target_sha, backend_info,
+                          resolved_settings),
+        "identity_id": pack_obj.identity_id,
+        "provenance": pack_obj.provenance,
+        "target": {
+            "kind": "image",
+            "path": str(target),
+            "sha256": target_sha,
+            "size": [target_image.width, target_image.height],
+        },
+        "backend": backend_info,
+        "settings": resolved_settings,
+        "outputs": {
+            "image": {
+                "path": str(out_path),
+                "sha256": out_sha,
+                "size": [final_image.width, final_image.height],
+            },
+            "report": str(report_path_obj),
+        },
+        "detection": {
+            "target_box": target_face.to_dict(),
+            "source_box": {
+                "x": round(float(source_box["x"]), 3),
+                "y": round(float(source_box["y"]), 3),
+                "w": round(float(source_box["w"]), 3),
+                "h": round(float(source_box["h"]), 3),
+            },
+        },
+        "qa": qa_block,
+        "identity": qa_block["identity"],
+        "seam": qa_block["seam"],
+        "colour": qa_block["colour"],
+        "occlusion": qa_block["occlusion"],
+        "drift": {
+            "applicable": False,
+            "reason": "image swap; temporal drift is W3 video",
+        },
+        "passed": bool(qa_block["passed"]),
+    }
+    _write_json(report_path_obj, run)
+    return run
+
+
+def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
+             backend: Any = "mock",
+             settings: Optional[Mapping[str, Any]] = None,
+             backend_factory: Optional[Callable[..., SwapBackend]] = None,
+             report_path: Optional[str | Path] = None) -> dict:
+    """Re-score an existing swapped image against a pack, target and backend."""
+    resolved_settings = _resolved_settings(settings)
+    pack_obj = identity.load_pack(pack)  # gate before backend
+    target_image = raster.read_png(target)
+    output_image = raster.read_png(out)
+    target_sha = _sha256_file(target)
+    out_sha = _sha256_file(out)
+    backend_obj = _resolve(backend, backend_factory, resolved_settings)
+    backend_info = dict(backend_obj.info())
+    target_face = detect_best(backend_obj, target_image, required=True)
+    assert target_face is not None
+    reference_embedding = backend_obj.embed(pack_obj.front_image(),
+                                           pack_obj.face_box("front"))
+    output_embedding = backend_obj.embed(output_image, None)
+    qa_block = qa.evaluate_qa(
+        target_image, output_image, target_face.box,
+        reference_embedding=reference_embedding,
+        output_embedding=output_embedding)
+    result = {
+        "schema_version": 1,
+        "run_id": _run_id(pack_obj.identity_id + ":qa", target_sha,
+                          backend_info, resolved_settings),
+        "identity_id": pack_obj.identity_id,
+        "provenance": pack_obj.provenance,
+        "target": {
+            "kind": "image",
+            "path": str(target),
+            "sha256": target_sha,
+            "size": [target_image.width, target_image.height],
+        },
+        "output": {
+            "path": str(out),
+            "sha256": out_sha,
+            "size": [output_image.width, output_image.height],
+        },
+        "backend": backend_info,
+        "settings": resolved_settings,
+        "detection": {"target_box": target_face.to_dict()},
+        "qa": qa_block,
+        "identity": qa_block["identity"],
+        "seam": qa_block["seam"],
+        "colour": qa_block["colour"],
+        "occlusion": qa_block["occlusion"],
+        "drift": {
+            "applicable": False,
+            "reason": "image swap; temporal drift is W3 video",
+        },
+        "passed": bool(qa_block["passed"]),
+    }
+    if report_path is not None:
+        _write_json(report_path, result)
+        result["outputs"] = {"report": str(report_path)}
+    return result
+
+
+__all__ = ["DEFAULT_SETTINGS", "swap_image", "qa_image"]
