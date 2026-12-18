@@ -13,7 +13,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 
@@ -63,21 +63,34 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _media_records(media_specs: list[AssetSpec]) -> list[bytes]:
+def _media_records(
+    media_specs: list[AssetSpec],
+    bundle_only_media: set[str] | None = None,
+) -> list[bytes]:
     """Synthetic exported-fbmod records for a manifest's in-place media specs (F6)."""
     import struct
 
     requirements = manifest_mod.in_place_media_export_requirements(media_specs)
+    bundle_only = {name.strip().lower() for name in (bundle_only_media or set())}
+
+    def _index(name: str) -> int:
+        return -1 if name.strip().lower() in bundle_only else 0
+
     records: list[bytes] = []
     for name in requirements["ebx"]:
-        records.append(record(1, 0, name, size=32, bundles=(1513049150,)))
+        idx = _index(name)
+        records.append(record(1, idx, name, size=32 if idx >= 0 else 0, bundles=(1513049150,)))
     for name in requirements["res"]:
+        idx = _index(name)
         records.append(
-            record(2, 0, name, size=32, bundles=()) + struct.pack("<IQi", 3776173233, 0, 0)
+            record(2, idx, name, size=32 if idx >= 0 else 0, bundles=())
+            + struct.pack("<IQi", 3776173233, 0, 0)
         )
     for guid in requirements["chunks"]:
+        idx = _index(guid)
         records.append(
-            record(3, 0, guid, size=32, bundles=()) + chunk_fields(0, 0, 0)
+            record(3, idx, guid, size=32 if idx >= 0 else 0, bundles=())
+            + chunk_fields(0, 0, 0)
         )
     return records
 
@@ -93,6 +106,7 @@ def _make_synthetic_fbmod_bytes(
     title: str = "Mu Presentation",
     media_specs: list[AssetSpec] | None = None,
     media_requirements: dict[str, list[str]] | None = None,
+    bundle_only_media: set[str] | None = None,
 ) -> bytes:
     payload0 = (ENCRYPTED_MAGIC if encrypted else b"PLAINRAW") + b"\x11" * 40
     payload1 = (ENCRYPTED_MAGIC if encrypted else b"DDS \x00\x00\x00\x00") + b"\x22" * 40
@@ -101,18 +115,29 @@ def _make_synthetic_fbmod_bytes(
         record(1, 1, "mu/presentation/cbs/fonts/cbsbold", size=256, bundles=bundles_b),
     ]
     if media_specs is not None:
-        records.extend(_media_records(media_specs))
+        records.extend(_media_records(media_specs, bundle_only_media))
     elif media_requirements is not None:
         requirements = media_requirements
+        bundle_only = {name.strip().lower() for name in (bundle_only_media or set())}
+
+        def _index(name: str) -> int:
+            return -1 if name.strip().lower() in bundle_only else 0
+
         for name in requirements.get("ebx", []):
-            records.append(record(1, 0, name, size=32, bundles=bundles_a))
+            idx = _index(name)
+            records.append(record(1, idx, name, size=32 if idx >= 0 else 0, bundles=bundles_a))
         for name in requirements.get("res", []):
+            idx = _index(name)
             records.append(
-                record(2, 0, name, size=32, bundles=())
+                record(2, idx, name, size=32 if idx >= 0 else 0, bundles=())
                 + struct.pack("<IQi", 3776173233, 0, 0)
             )
         for guid in requirements.get("chunks", []):
-            records.append(record(3, 0, guid, size=32, bundles=()) + chunk_fields(0, 0, 0))
+            idx = _index(guid)
+            records.append(
+                record(3, idx, guid, size=32 if idx >= 0 else 0, bundles=())
+                + chunk_fields(0, 0, 0)
+            )
     if extra_records:
         records.extend(extra_records)
     raw = bytearray(
@@ -1159,6 +1184,8 @@ class TestAuditCp6160Fixes:
         monkeypatch: pytest.MonkeyPatch,
         *,
         omit_media_path: str | None = None,
+        unflag_command: Callable[[list[str]], bool] | None = None,
+        build_name: str = "build",
     ) -> dict[str, Any]:
         specs = generate_default_manifest()
         synthetic = _make_synthetic_fbmod_bytes(media_specs=specs)
@@ -1177,18 +1204,24 @@ class TestAuditCp6160Fixes:
 
         monkeypatch.setattr(pb_build, "stage_assets", _fake_stage)
         base_harness = self._fake_default_build_harness(specs, synthetic)
-        if omit_media_path is not None:
-            omit_norm = omit_media_path.strip().lower()
+        if omit_media_path is not None or unflag_command is not None:
+            omit_norm = omit_media_path.strip().lower() if omit_media_path else None
 
             def harness(cmd: list[str]) -> dict[str, Any]:
                 res = base_harness(cmd)
                 destination = str(res.get("destination") or "").strip().lower()
-                if cmd[0] in ("import-res", "import-cas") and destination == omit_norm:
+                should_unflag = False
+                if cmd[0] in ("import-res", "import-cas"):
+                    if omit_norm is not None and destination == omit_norm:
+                        should_unflag = True
+                    if unflag_command is not None and unflag_command(cmd):
+                        should_unflag = True
+                if should_unflag:
                     res["original_identity_overwrite"] = False
                 return res
         else:
             harness = base_harness
-        build_dir = tmp_path / ("omit" if omit_media_path else "full")
+        build_dir = tmp_path / build_name
         return pb_build.run_build(
             build_dir=build_dir,
             harness_runner=harness,
@@ -1242,6 +1275,70 @@ class TestAuditCp6160Fixes:
         assert len(rows) == 42
         assert by_file[omitted]["status"] != "written"
         assert sum(1 for row in rows if row["status"] == "written") == 41
+
+    def test_qa_csv_requires_both_movie_ebx_and_chunk_steps(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6179 F3: one movie half unflagged leaves its qa row not written."""
+        owner = "content/fmv/ig/high/bumper_nfl_tn_high"
+        assert owner in manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS
+
+        def _run(label: str, unflag: Callable[[list[str]], bool], expected_written: int):
+            receipt = self._run_default_mocked(
+                tmp_path,
+                monkeypatch,
+                unflag_command=unflag,
+                build_name=label,
+            )
+            with Path(receipt["qa_csv_path"]).open(encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            by_file = {row["file"].strip().lower(): row for row in rows}
+            written = sum(1 for row in rows if row["status"] == "written")
+            assert len(rows) == 42
+            assert written == expected_written, (label, written)
+            return by_file
+
+        by_file = _run(
+            "chunk_only_unflagged",
+            lambda c: c[0] == "import-cas" and c[2].strip().lower().startswith(owner + "#chunk:"),
+            41,
+        )
+        assert by_file[owner]["status"] != "written"
+        by_file = _run(
+            "ebx_only_unflagged",
+            lambda c: c[0] == "import-cas" and c[2].strip().lower() == owner,
+            41,
+        )
+        assert by_file[owner]["status"] != "written"
+        by_file = _run(
+            "every_chunk_unflagged",
+            lambda c: c[0] == "import-cas" and "#chunk:" in c[2].lower(),
+            18,
+        )
+        for row in by_file.values():
+            if row["kind"] == "ebx_edit":
+                assert row["status"] != "written"
+            else:
+                assert row["status"] == "written"
+
+    def test_default_manifest_guard_refuses_a_second_chunk_with_another_guid(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6179 N3: owner chunk count must be exactly one, not merely >= 1."""
+        import copy
+
+        specs = generate_default_manifest()
+        chunk = next(spec for spec in specs if spec.kind == "movie_chunk")
+        extra = copy.deepcopy(chunk)
+        extra.key = chunk.key + ".second"
+        owner = chunk.dest_asset.split("#chunk:", 1)[0]
+        extra.dest_asset = owner + "#chunk:00000000-0000-0000-0000-000000000001"
+        extra.metadata = {**chunk.metadata, "chunk_guid": "00000000-0000-0000-0000-000000000001"}
+        monkeypatch.setattr(
+            pb_build, "generate_default_manifest", lambda **_k: [*specs, extra]
+        )
+        with pytest.raises(pb_build.BuildError, match="exactly 1 movie_chunk"):
+            pb_build.run_build(build_dir=tmp_path / "second_chunk", dry_run=True)
 
     @pytest.mark.parametrize(
         "drop_label,match_text",
@@ -1336,6 +1433,29 @@ class TestAuditCp6160Fixes:
             pb_build.verify_exported_fbmod(
                 mod_missing_chunk, expected_media=requirements
             )
+        missing_flow = dict(requirements, res=[])
+        mod_missing_flow = tmp_path / "missing_flow.fbmod"
+        mod_missing_flow.write_bytes(
+            _make_synthetic_fbmod_bytes(media_requirements=missing_flow)
+        )
+        with pytest.raises(pb_build.BuildVerificationError, match="missing expected in-place media"):
+            pb_build.verify_exported_fbmod(
+                mod_missing_flow, expected_media=requirements
+            )
+        # Wrong resource type: a required EBX name present only as a chunk does not count.
+        wrong_type = dict(
+            requirements,
+            ebx=requirements["ebx"][1:],
+            chunks=[*requirements["chunks"], requirements["ebx"][0]],
+        )
+        mod_wrong_type = tmp_path / "wrong_type.fbmod"
+        mod_wrong_type.write_bytes(
+            _make_synthetic_fbmod_bytes(media_requirements=wrong_type)
+        )
+        with pytest.raises(pb_build.BuildVerificationError, match="missing expected in-place media"):
+            pb_build.verify_exported_fbmod(
+                mod_wrong_type, expected_media=requirements
+            )
         complete = tmp_path / "complete.fbmod"
         complete.write_bytes(
             _make_synthetic_fbmod_bytes(media_requirements=requirements)
@@ -1345,6 +1465,25 @@ class TestAuditCp6160Fixes:
         assert len(summary["expected_media"]["ebx"]) == 24
         assert len(summary["expected_media"]["res"]) == 1
         assert len(summary["expected_media"]["chunks"]) == 24
+
+    @pytest.mark.parametrize("kind", ["ebx", "res", "chunks"])
+    def test_verify_exported_fbmod_refuses_bundle_only_media_record(
+        self, tmp_path: Path, kind: str
+    ):
+        """Audit-cp M-6179 N2: a required media record with index -1 is not a payload."""
+        requirements = manifest_mod.in_place_media_export_requirements(
+            generate_default_manifest()
+        )
+        target = requirements[kind][0]
+        mod_path = tmp_path / f"bundle_only_{kind}.fbmod"
+        mod_path.write_bytes(
+            _make_synthetic_fbmod_bytes(
+                media_requirements=requirements,
+                bundle_only_media={target},
+            )
+        )
+        with pytest.raises(pb_build.BuildVerificationError, match="missing expected in-place media"):
+            pb_build.verify_exported_fbmod(mod_path, expected_media=requirements)
 
 
 class TestInstallBrief:
@@ -1372,14 +1511,191 @@ class TestInstallBrief:
     ):
         """Audit-cp M-6160 F6: install-brief warns when the sibling receipt is a stale manifest."""
         mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(b"presentation-mod-bytes")
         receipt_path = tmp_path / "build_receipt.json"
-        receipt_path.write_text(json.dumps({"manifest_count": 226}), encoding="utf-8")
+        sha = _sha256_bytes(b"presentation-mod-bytes")
+        receipt_path.write_text(
+            json.dumps(
+                {"manifest_count": 226, "status": "complete", "fbmod_sha256": sha}
+            ),
+            encoding="utf-8",
+        )
         res = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
         assert res["warnings"]
         assert any("226" in warning and "275" in warning for warning in res["warnings"])
-        receipt_path.write_text(json.dumps({"manifest_count": 275}), encoding="utf-8")
+        assert not any("does not match" in warning for warning in res["warnings"])
+        receipt_path.write_text(
+            json.dumps(
+                {"manifest_count": 275, "status": "complete", "fbmod_sha256": sha}
+            ),
+            encoding="utf-8",
+        )
         res_ok = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
         assert res_ok["warnings"] == []
+
+    def test_apply_refuses_after_refused_rebuild_over_existing_mod(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6179 N1 Case A: a refused rebuild must not leave the old mod installable."""
+        from tools.mod_builder import harness as mod_harness
+
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "n1a")
+        build_dir = tmp_path / "build_a"
+        build_dir.mkdir()
+        mod_path = build_dir / "mu_presentation.fbmod"
+        old_bytes = _make_synthetic_fbmod_bytes(media_specs=specs)
+        mod_path.write_bytes(old_bytes)
+        (build_dir / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": len(specs),
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(old_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def _refuse_import(cmd: list[str]) -> dict[str, Any]:
+            if cmd[0] == "import-cas":
+                raise mod_harness.HarnessError("simulated import-cas refusal")
+            if cmd[0] == "ebx-dump":
+                out = Path(cmd[2])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text("{}", encoding="utf-8")
+            return {"ok": True}
+
+        with pytest.raises(pb_build.BuildError, match="import-cas"):
+            pb_build.run_build(
+                manifest_path=manifest_path,
+                build_dir=build_dir,
+                assets_root=assets_root,
+                harness_runner=_refuse_import,
+                info_data=_make_info(),
+            )
+        assert not mod_path.exists()
+        assert (build_dir / "mu_presentation.previous.fbmod").is_file()
+        receipt = json.loads((build_dir / "build_receipt.json").read_text(encoding="utf-8"))
+        assert receipt["status"] == "refused"
+        assert receipt["manifest_count"] == len(specs)
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=mod_path, pack="Mu Test", apply=True, info=_make_info()
+            )
+        assert called == []
+
+    def test_apply_refuses_after_export_verification_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6179 N1 Case B: a rejected export must not stay installable."""
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "n1b")
+        build_dir = tmp_path / "build_b"
+        build_dir.mkdir()
+        mod_path = build_dir / "mu_presentation.fbmod"
+        old_bytes = _make_synthetic_fbmod_bytes(media_specs=specs)
+        mod_path.write_bytes(old_bytes)
+        (build_dir / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": len(specs),
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(old_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def _bad_export(cmd: list[str]) -> dict[str, Any]:
+            if cmd[0] == "ebx-dump":
+                out = Path(cmd[2])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text("{}", encoding="utf-8")
+            elif cmd[0] == "export-mod":
+                # No media resources: verify_exported_fbmod must reject this export.
+                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes())
+            return {"ok": True}
+
+        with pytest.raises(pb_build.BuildVerificationError, match="missing expected in-place media"):
+            pb_build.run_build(
+                manifest_path=manifest_path,
+                build_dir=build_dir,
+                assets_root=assets_root,
+                harness_runner=_bad_export,
+                info_data=_make_info(),
+            )
+        assert not mod_path.exists()
+        assert (build_dir / "mu_presentation.rejected.fbmod").is_file()
+        receipt = json.loads((build_dir / "build_receipt.json").read_text(encoding="utf-8"))
+        assert receipt["status"] == "refused"
+        assert receipt["manifest_count"] == len(specs)
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=mod_path, pack="Mu Test", apply=True, info=_make_info()
+            )
+        assert called == []
+
+    def test_apply_refuses_receipt_sha_mismatch_and_accepts_matching_sha(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6179 N1: receipt fbmod_sha256 must match the file before --apply."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_bytes = b"presentation-installable-bytes"
+        mod_path.write_bytes(mod_bytes)
+        receipt_path = tmp_path / "build_receipt.json"
+        receipt_path.write_text(
+            json.dumps(
+                {
+                    "manifest_count": 275,
+                    "status": "complete",
+                    "fbmod_sha256": "0" * 64,
+                }
+            ),
+            encoding="utf-8",
+        )
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        with pytest.raises(mod_install.InstallError, match="does not match"):
+            pb_build.install_brief(
+                mod_path=mod_path,
+                pack="Mu Test",
+                apply=True,
+                preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+            )
+        assert called == []
+        receipt_path.write_text(
+            json.dumps(
+                {
+                    "manifest_count": 275,
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(mod_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
+        res = pb_build.install_brief(
+            mod_path=mod_path,
+            pack="Mu Test",
+            apply=True,
+            preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+        )
+        assert res["applied"] is True
+        assert len(called) == 1
 
     @pytest.mark.parametrize("pack_name", ["Mu Base", "mu base", "  Mu Base  ", ""])
     @pytest.mark.parametrize("apply_flag", [False, True])
@@ -1956,6 +2272,28 @@ class TestCliMain:
         assert len(payload["in_place_media_overwrites"]) == 25
         assert payload["out_of_scope_media_gap_count"] == 7
         assert not build_dir.exists()
+
+    def test_cli_install_brief_prints_stale_receipt_warning(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ):
+        """Audit-cp M-6179 N3: the CLI prints WARNING for a stale sibling receipt."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(b"presentation-mod")
+        (tmp_path / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": 226,
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(b"presentation-mod"),
+                }
+            ),
+            encoding="utf-8",
+        )
+        rc = cli_main.main(["install-brief", "--mod", str(mod_path), "--pack", "Mu Test"])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "WARNING:" in out
+        assert "226" in out and "275" in out
 
     def test_cli_check_stamp_delegates_to_preflight(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

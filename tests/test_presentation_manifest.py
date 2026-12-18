@@ -1802,6 +1802,26 @@ def test_in_place_media_specs_are_classified_recovered_media_not_vanilla():
     assert all(spec.source_recovered and spec.source_recovered.strip() for spec in media)
     assert all(spec.payload_rel and len(spec.payload_sha256) == 64 for spec in media)
     assert all(spec.metadata["recovered_media_source"]["author"] == "Icicle22" for spec in media)
+    # N3 (audit-cp M-6179): exact source-mod titles per network and the three-mod flow provenance.
+    expected_titles = {
+        "mnf": "M27  ESPN MNF Presentation Mod",
+        "snf": "M27 NBC Sunday Night Football Presentation Mod",
+        "tnf": "M27 Prime TNF Presentation Mod",
+    }
+    for network, title in expected_titles.items():
+        network_media = [spec for spec in media if spec.network == network]
+        assert network_media
+        assert {
+            spec.metadata["recovered_media_source"]["title"] for spec in network_media
+        } == {title}
+    flow = next(spec for spec in media if spec.kind == "flow_res")
+    flow_source = flow.metadata["recovered_media_source"]
+    assert [row["title"] for row in flow_source["source_mods"]] == [
+        expected_titles["mnf"],
+        expected_titles["snf"],
+        expected_titles["tnf"],
+    ]
+    assert all(row["version"] == "2.3" and row["author"] == "Icicle22" for row in flow_source["source_mods"])
     summary = source_summary(specs)
     assert summary["vanilla"] == 176
     assert summary["recovered_media"] == 49
@@ -1845,3 +1865,44 @@ def test_validate_manifest_rejects_unpinned_in_place_media_specs(mutations):
             setattr(bad, key, value)
         errors = validate_manifest([bad])
         assert any("in-place media spec requires" in error for error in errors), errors
+
+
+def test_validate_manifest_recovered_media_provenance_and_override_rules():
+    """Audit-cp M-6179 N3: recovered_media provenance is required, vanilla claims refused,
+    and a swap_override bypasses the payload-SHA pin requirement."""
+    import copy
+
+    from tools.presentation_builder.manifest import is_in_place_media_spec
+
+    base = copy.deepcopy(
+        next(
+            spec
+            for spec in generate_default_manifest()
+            if is_in_place_media_spec(spec) and spec.kind == "ebx_edit"
+        )
+    )
+    assert validate_manifest([base]) == []
+
+    no_provenance = copy.deepcopy(base)
+    no_provenance.metadata = {
+        key: value
+        for key, value in base.metadata.items()
+        if key != "recovered_media_source"
+    }
+    errors = validate_manifest([no_provenance])
+    assert any("requires metadata['recovered_media_source']" in error for error in errors), errors
+
+    vanilla_claim = copy.deepcopy(base)
+    vanilla_claim.source_vanilla = base.dest_asset
+    errors = validate_manifest([vanilla_claim])
+    assert any("must not claim a vanilla asset" in error for error in errors), errors
+
+    missing_recovered = copy.deepcopy(base)
+    missing_recovered.source_recovered = ""
+    errors = validate_manifest([missing_recovered])
+    assert any("requires a non-empty 'source_recovered'" in error for error in errors), errors
+
+    override = copy.deepcopy(base)
+    override.swap_override = "/tmp/override-media.bin"
+    override.payload_sha256 = ""
+    assert validate_manifest([override]) == []

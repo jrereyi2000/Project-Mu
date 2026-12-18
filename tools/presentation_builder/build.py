@@ -192,6 +192,29 @@ def write_original_identity_allow_list(
     return path, rows
 
 
+def _qa_step_reports_overwrite(step: dict[str, Any]) -> bool:
+    result = step.get("result") if isinstance(step.get("result"), dict) else {}
+    return (
+        step.get("status") == "ok"
+        and isinstance(result, dict)
+        and bool(result.get("original_identity_overwrite"))
+    )
+
+
+def _qa_step_media_kind(step: dict[str, Any]) -> str:
+    verb = str(step.get("verb") or "")
+    if verb == "import-res":
+        return "flow"
+    if verb == "import-cas":
+        command = step.get("command") if isinstance(step.get("command"), list) else []
+        if "--kind" in command:
+            idx = command.index("--kind")
+            if idx + 1 < len(command):
+                return str(command[idx + 1]).strip().lower()
+        return "chunk" if "#chunk:" in str(step.get("dest_asset") or "").lower() else "ebx"
+    return ""
+
+
 def write_qa_csv(
     rows: Sequence[dict[str, str]],
     executed_steps: Sequence[dict[str, Any]],
@@ -202,7 +225,9 @@ def write_qa_csv(
     That record is what replaced the old "never touch EA files" guarantee (D35): every
     overwrite is auditable after the fact, next to the step that made it. Build 1B's 25
     in-place media owner paths must be recorded here too (audit-cp M-6160 F3): 42 rows,
-    each ``written`` only when its harness step reported ``original_identity_overwrite``.
+    each ``written`` only when its harness step(s) reported ``original_identity_overwrite``.
+    A movie row needs both its EBX and its chunk step to report the overwrite (not just
+    either one); the 17 original-identity rows keep their existing flag behaviour.
     """
     written_paths: set[str] = set()
     for step in executed_steps:
@@ -215,12 +240,55 @@ def write_qa_csv(
             value = result.get(key)
             if isinstance(value, str) and value.strip():
                 written_paths.add(value.strip().lower())
+    write_verbs = {
+        "res-clone",
+        "texture-clone",
+        "ebx-clone",
+        "import-texture",
+        "hud-conference-route",
+        "import-res",
+        "import-cas",
+    }
+    steps_by_target: dict[str, list[dict[str, Any]]] = {}
+    for step in executed_steps:
+        if str(step.get("verb") or "") not in write_verbs:
+            continue
+        targets: set[str] = set()
+        dest = step.get("dest_asset")
+        if isinstance(dest, str) and dest.strip():
+            targets.add(dest.split("#chunk:", 1)[0].strip().lower())
+        result = step.get("result") if isinstance(step.get("result"), dict) else {}
+        if isinstance(result, dict):
+            for key in ("destination", "dest_res", "afc_variant"):
+                value = result.get(key)
+                if isinstance(value, str) and value.strip():
+                    targets.add(value.split("#chunk:", 1)[0].strip().lower())
+        for target in targets:
+            steps_by_target.setdefault(target, []).append(step)
+
+    def _media_row_written(row: dict[str, str], file_norm: str) -> bool:
+        relevant = steps_by_target.get(file_norm, [])
+        if not relevant:
+            return False
+        if not all(_qa_step_reports_overwrite(step) for step in relevant):
+            return False
+        if row.get("kind") == "ebx_edit":
+            kinds = {_qa_step_media_kind(step) for step in relevant}
+            return "ebx" in kinds and "chunk" in kinds
+        if row.get("kind") == "flow_res":
+            return any(_qa_step_media_kind(step) == "flow" for step in relevant)
+        return True
+
     path = Path(build_dir) / QA_CSV_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [",".join(QA_CSV_HEADER)]
     for row in rows:
         file_norm = row["file"].strip().lower()
-        status = OVERWRITE_WRITTEN if file_norm in written_paths else DEFERRED_STATUS
+        if row.get("kind") in ("ebx_edit", "flow_res"):
+            written = _media_row_written(row, file_norm)
+        else:
+            written = file_norm in written_paths
+        status = OVERWRITE_WRITTEN if written else DEFERRED_STATUS
         lines.append(
             ",".join(
                 (
@@ -1162,10 +1230,16 @@ def verify_exported_fbmod(
         names_by_type: dict[str, set[str]] = {"ebx": set(), "res": set(), "chunk": set()}
         for res in resources:
             rtype = str(res.get("type") or "")
-            if rtype in names_by_type:
-                name_norm = _norm(str(res.get("name") or ""))
-                if name_norm:
-                    names_by_type[rtype].add(name_norm)
+            if rtype not in names_by_type:
+                continue
+            # N2 (audit-cp M-6179): a bundle-only record (index -1) or a record with no
+            # payload data cannot prove the media reached the export; count only real
+            # payload-bearing resources.
+            if int(res.get("index", -1)) < 0 or int(res.get("data_size") or 0) <= 0:
+                continue
+            name_norm = _norm(str(res.get("name") or ""))
+            if name_norm:
+                names_by_type[rtype].add(name_norm)
         for key, rtype in (("ebx", "ebx"), ("res", "res"), ("chunks", "chunk")):
             for expected_name in expected_media_norm[key]:
                 if expected_name not in names_by_type[rtype]:
@@ -1340,6 +1414,12 @@ def run_build(
     build_path = Path(build_dir) if build_dir is not None else DEFAULT_BUILD_DIR
     project_path = build_path / "mu_presentation.fbproject"
     fbmod_path = build_path / "mu_presentation.fbmod"
+    previous_fbmod_path = fbmod_path.with_name(f"{fbmod_path.stem}.previous{fbmod_path.suffix}")
+    rejected_fbmod_path = fbmod_path.with_name(f"{fbmod_path.stem}.rejected{fbmod_path.suffix}")
+    # N1 (audit-cp M-6179): move any old artifact aside at build start so a failed or
+    # refused rebuild cannot leave the previous mod installable beside a refused receipt.
+    if not dry_run and fbmod_path.exists():
+        fbmod_path.replace(previous_fbmod_path)
 
     if manifest_path is not None:
         specs = load_manifest(manifest_path)
@@ -1511,7 +1591,9 @@ def run_build(
                 "refused": True,
                 "build_dir": str(build_path),
                 "project_path": str(project_path),
+                "fbmod_path": str(fbmod_path),
                 "manifest_path": str(manifest_path) if manifest_path is not None else None,
+                "manifest_count": len(specs),
                 "step_index": index,
                 "step": {**step, "status": "refused"},
                 "verb": step["verb"],
@@ -1531,20 +1613,46 @@ def run_build(
             ) from exc
         executed_steps.append({**step, "status": "ok", "result": res})
 
-    inspect_summary = verify_exported_fbmod(
-        fbmod_path,
-        expected_game_build=None if skip_preflight else info.get("game_build"),
-        expected_fingerprint=None if skip_preflight else info.get("fingerprint"),
-        expected_media=in_place_media_export_requirements(specs),
-    )
-
-    preflight_result = preflight.check_stamp(fbmod_path, info=info)
-    if not skip_preflight and preflight_result.get("verdict") != preflight.VERDICT_MATCH:
-        reasons = "; ".join(preflight_result.get("reasons") or [])
-        raise BuildVerificationError(
-            f"post-export preflight failed with verdict {preflight_result.get('verdict')!r}: {reasons}",
-            errors=list(preflight_result.get("reasons") or []),
+    try:
+        inspect_summary = verify_exported_fbmod(
+            fbmod_path,
+            expected_game_build=None if skip_preflight else info.get("game_build"),
+            expected_fingerprint=None if skip_preflight else info.get("fingerprint"),
+            expected_media=in_place_media_export_requirements(specs),
         )
+
+        preflight_result = preflight.check_stamp(fbmod_path, info=info)
+        if not skip_preflight and preflight_result.get("verdict") != preflight.VERDICT_MATCH:
+            reasons = "; ".join(preflight_result.get("reasons") or [])
+            raise BuildVerificationError(
+                f"post-export preflight failed with verdict {preflight_result.get('verdict')!r}: {reasons}",
+                errors=list(preflight_result.get("reasons") or []),
+            )
+    except BuildError as exc:
+        # N1: a rejected export must not stay at the install path beside an older complete
+        # receipt; move it aside and write a refused receipt with the manifest count.
+        if fbmod_path.exists():
+            fbmod_path.replace(rejected_fbmod_path)
+        refusal = {
+            "schema_version": 1,
+            "ok": False,
+            "complete": False,
+            "status": "refused",
+            "refused": True,
+            "build_dir": str(build_path),
+            "project_path": str(project_path),
+            "fbmod_path": str(fbmod_path),
+            "rejected_fbmod_path": str(rejected_fbmod_path),
+            "manifest_path": str(manifest_path) if manifest_path is not None else None,
+            "manifest_count": len(specs),
+            "error": str(exc),
+            "errors": list(getattr(exc, "errors", [str(exc)])),
+            "steps": executed_steps,
+            "receipt_path": str(build_path / "build_receipt.json"),
+        }
+        refusal_path = build_path / "build_receipt.json"
+        refusal_path.write_text(json.dumps(refusal, indent=2) + "\n", encoding="utf-8")
+        raise
 
     fbmod_sha256 = sha256_file(fbmod_path)
     harness_exe, harness_sha256 = _harness_sha256()
@@ -1655,11 +1763,28 @@ def install_brief(
         "build_dir": str(resolved_mod.parent),
     }
     warnings: list[str] = []
+    receipt_error: str | None = None
     sibling_receipt = resolved_mod.parent / "build_receipt.json"
     if sibling_receipt.is_file():
         try:
             loaded = json.loads(sibling_receipt.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
+        except (OSError, json.JSONDecodeError) as exc:
+            loaded = None
+            warning = (
+                f"sibling build_receipt.json could not be read ({exc}); cannot verify the mod "
+                "matches a complete build receipt — rebuild before installing"
+            )
+            warnings.append(warning)
+            receipt_error = warning
+        else:
+            if not isinstance(loaded, dict):
+                warning = (
+                    "sibling build_receipt.json is not a JSON object; cannot verify the mod "
+                    "matches a complete build receipt — rebuild before installing"
+                )
+                warnings.append(warning)
+                receipt_error = warning
+            else:
                 receipt_for_md = loaded
                 receipt_manifest_count = loaded.get("manifest_count")
                 current_manifest_count = len(generate_default_manifest())
@@ -1672,9 +1797,43 @@ def install_brief(
                         f"differs from the current default manifest ({current_manifest_count}); "
                         "this artifact is stale relative to the current manifest — rebuild before installing"
                     )
-        except (OSError, json.JSONDecodeError):
-            pass
+                status = loaded.get("status")
+                if status != "complete":
+                    warning = (
+                        f"sibling build_receipt.json status is {status!r}, not 'complete'; "
+                        f"refusing to trust {resolved_mod.name} — rebuild before installing"
+                    )
+                    warnings.append(warning)
+                    receipt_error = receipt_error or warning
+                expected_sha = loaded.get("fbmod_sha256")
+                try:
+                    actual_sha = sha256_file(resolved_mod) if resolved_mod.is_file() else None
+                except OSError:
+                    actual_sha = None
+                if (
+                    not isinstance(expected_sha, str)
+                    or not expected_sha.strip()
+                    or actual_sha is None
+                    or expected_sha.strip().lower() != actual_sha.lower()
+                ):
+                    detail = (
+                        "mod file is missing"
+                        if actual_sha is None
+                        else f"fbmod_sha256 {expected_sha!r} != file {actual_sha!r}"
+                    )
+                    warning = (
+                        f"sibling build_receipt.json does not match {resolved_mod.name} ({detail}); "
+                        "rebuild before installing"
+                    )
+                    warnings.append(warning)
+                    receipt_error = receipt_error or warning
+    else:
+        warnings.append(
+            "no sibling build_receipt.json found; cannot verify the mod matches a complete build receipt"
+        )
 
+    if apply and receipt_error is not None:
+        raise mod_install.InstallError(f"refusing --apply: {receipt_error}")
     acceptance_md = build_acceptance_markdown(receipt_for_md)
     stamp = preflight_result
     if apply and stamp is None:
@@ -1699,6 +1858,8 @@ def install_brief(
     }
 
     if apply:
+        if receipt_error is not None:
+            raise mod_install.InstallError(f"refusing --apply: {receipt_error}")
         if not isinstance(stamp, dict) or stamp.get("verdict") != preflight.VERDICT_MATCH:
             verdict = stamp.get("verdict") if isinstance(stamp, dict) else "not run"
             reasons = "; ".join((stamp or {}).get("reasons") or []) if isinstance(stamp, dict) else ""
