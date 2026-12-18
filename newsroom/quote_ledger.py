@@ -18,8 +18,13 @@ import json
 import re
 from datetime import datetime
 
-SOURCE_KINDS = ("press_transcript", "simulated_availability", "quote_card")
+SOURCE_KINDS = ("press_transcript", "simulated_availability", "quote_card",
+                "gm_trade_rationale", "player_statement")
 VOICED_SAFE_SOURCES = frozenset(SOURCE_KINDS)
+# D59: only the current season and one prior season are quotable; the prior season is strongly down-weighted
+# in brief/tool ordering (current-season quotes always come first) and never older/future seasons.
+BEFORE_WEEK_SOURCE_KINDS = frozenset({"press_transcript", "gm_trade_rationale"})
+PRIOR_SEASON_WEIGHT = 0.25
 QUOTE_COLUMNS = (
     "q.id, q.card_id, q.speaker_type, q.speaker_id, q.person_key, q.speaker_name, q.team_id, q.team_abbr, "
     "q.season, q.week, q.event, q.game_id, q.topic, q.quote_text, q.source_kind, q.source_ref, "
@@ -68,6 +73,21 @@ def _table_exists(cur, name: str) -> bool:
         return bool(row and row[0])
     except Exception:
         return False
+
+
+def _team_lookup(cur) -> dict:
+    """Lower-cased team label (abbr/city/name/full) -> (team_id, abbr) for source syncs; {} when unreadable."""
+    try:
+        cur.execute("SELECT id, abbreviation, city, name FROM teams")
+        rows = cur.fetchall()
+    except Exception:
+        return {}
+    out = {}
+    for tid, abbr, city, name in rows or []:
+        for label in (abbr, name, f"{city or ''} {name or ''}".strip(), city):
+            if label:
+                out.setdefault(str(label).strip().lower(), (tid, abbr))
+    return out
 
 
 def tables_ready(cur) -> bool:
@@ -156,23 +176,58 @@ def _fetch_quote_row(cur, where: str, params: tuple, order: str = "q.week DESC, 
         return None
 
 
-def _filter_as_of(rows, week: int) -> list:
-    """D54 as-of-publication-week cutoff: press transcripts strictly before week N, quote cards through N."""
+def _filter_as_of(rows, week: int, season=None) -> list:
+    """D54/D59 as-of-publication-week cutoff.
+
+    Press transcripts and GM trade rationales count strictly before week N; quote cards and player
+    statements count through N. With ``season`` given (D59), rows from that season follow the as-of rule,
+    rows from exactly the one prior season (season - 1) are settled history and all count, and older or
+    future seasons never count."""
     if rows is None:
         return None
     w = int(week)
+    season_i = int(season) if season is not None else None
     out = []
     for r in rows:
+        rs = r.get("season")
+        try:
+            rs_i = int(rs) if rs is not None else None
+        except (TypeError, ValueError):
+            rs_i = None
+        if season_i is not None and rs_i is not None:
+            if rs_i == season_i - 1:
+                out.append(r)
+                continue
+            if rs_i != season_i:
+                continue
         wk = r.get("week")
         try:
             wk = int(wk) if wk is not None else None
         except (TypeError, ValueError):
             wk = None
-        if r.get("source_kind") == "press_transcript":
+        if r.get("source_kind") in BEFORE_WEEK_SOURCE_KINDS:
             if wk is not None and wk < w:
                 out.append(r)
         elif wk is None or wk <= w:
             out.append(r)
+    return out
+
+
+def _order_recency(rows, season: int) -> list:
+    """D59 recency weighting: current season first (weight 1.0), one prior season last (weight 0.25)."""
+    season_i = int(season)
+    out = []
+    for r in rows or []:
+        item = dict(r)
+        try:
+            rs = int(item.get("season")) if item.get("season") is not None else None
+        except (TypeError, ValueError):
+            rs = None
+        item["recency_weight"] = 1.0 if rs == season_i else PRIOR_SEASON_WEIGHT
+        out.append(item)
+    out.sort(key=lambda r: (-float(r.get("recency_weight") or 0.0),
+                            -int(r.get("week") or 0) if str(r.get("week") or "").lstrip("-").isdigit() else 0,
+                            -int(r.get("quote_id") or 0) if str(r.get("quote_id") or "").isdigit() else 0))
     return out
 
 
@@ -312,6 +367,262 @@ def sync_press_transcripts(cur, season=None, week=None, before_week=None) -> dic
     return out
 
 
+def _upsert_source_quote(cur, *, source_ref, speaker_type, speaker_id, person_key, speaker_name,
+                         team_id, team_abbr, season, week, event, topic, quote_text, source_kind,
+                         exchange_id=None, source_fact_ids=None, prompt_version="source_sync_v1") -> str:
+    """Insert/skip/supersede one canonical source quote inside its own savepoint (never commits)."""
+    sp = _savepoint(cur, "quote_ledger_sync_source")
+    try:
+        cur.execute("/* q:quote_ledger_active */ SELECT id, version, quote_text "
+                    "FROM quote_ledger_quotes WHERE source_ref = %s AND lifecycle = 'active'",
+                    (source_ref,))
+        existing = cur.fetchone()
+        if existing and _norm(_clean_str(existing[2])) == _norm(quote_text):
+            _release(cur, "quote_ledger_sync_source", sp)
+            return "skipped"
+        supersedes_id, version = None, 1
+        if existing:
+            cur.execute("/* q:quote_ledger_supersede */ UPDATE quote_ledger_quotes "
+                        "SET lifecycle = 'superseded' WHERE id = %s", (existing[0],))
+            supersedes_id, version = existing[0], int(existing[1] or 1) + 1
+        else:
+            cur.execute("SELECT COALESCE(MAX(version), 0) FROM quote_ledger_quotes WHERE source_ref = %s",
+                        (source_ref,))
+            maxv = cur.fetchone()
+            if maxv and maxv[0]:
+                version = int(maxv[0]) + 1
+        voiced = derive_voiced_safe(source_kind, "validated", "active")
+        cur.execute(
+            """/* q:quote_ledger_source_insert */ INSERT INTO quote_ledger_quotes
+               (card_id, speaker_type, speaker_id, person_key, speaker_name, team_id, team_abbr,
+                season, week, event, game_id, topic, quote_text, source_kind, source_ref,
+                conference_id, turn_id, exchange_id, facts_packet_hash, source_fact_ids,
+                validation_status, voiced_safe, supersedes_id, version, lifecycle, model, prompt_version)
+               VALUES (NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s, %s, %s,
+                       NULL, NULL, %s, NULL, %s::jsonb, 'validated', %s, %s, %s, 'active', NULL, %s)
+               RETURNING id""",
+            (speaker_type, speaker_id, person_key, speaker_name, team_id, team_abbr,
+             int(season), int(week), event, topic, quote_text, source_kind, source_ref,
+             exchange_id, json.dumps(source_fact_ids or [], ensure_ascii=False), voiced,
+             supersedes_id, version, prompt_version))
+        cur.fetchone()
+        _release(cur, "quote_ledger_sync_source", sp)
+        return "superseded" if existing else "inserted"
+    except Exception:
+        _rollback_sp(cur, "quote_ledger_sync_source", sp)
+        return "error"
+
+
+def _retire_source_kind(cur, source_kind: str, eligible_refs: set, *, season=None, week=None,
+                        before_week=None, ref_like="%") -> tuple:
+    """Retire active rows of one source kind in scope whose source disappeared; (retired, errors)."""
+    rs = ("/* q:quote_ledger_source_active */ SELECT id, source_ref FROM quote_ledger_quotes "
+          "WHERE lifecycle = 'active' AND source_kind = %s AND source_ref LIKE %s")
+    params = [source_kind, ref_like]
+    if season is not None:
+        rs += " AND season = %s"
+        params.append(int(season))
+    if week is not None:
+        rs += " AND week = %s"
+        params.append(int(week))
+    if before_week is not None:
+        rs += " AND week < %s"
+        params.append(int(before_week))
+    try:
+        cur.execute(rs, tuple(params))
+        active_rows = cur.fetchall()
+    except Exception:
+        return 0, 1
+    retired, errors = 0, 0
+    for qid, source_ref in active_rows or []:
+        if source_ref in eligible_refs:
+            continue
+        sp = _savepoint(cur, "quote_ledger_sync_retire")
+        try:
+            cur.execute("/* q:quote_ledger_retire */ UPDATE quote_ledger_quotes "
+                        "SET lifecycle = 'retired' WHERE id = %s AND lifecycle = 'active'", (qid,))
+            _release(cur, "quote_ledger_sync_retire", sp)
+            retired += 1
+        except Exception:
+            _rollback_sp(cur, "quote_ledger_sync_retire", sp)
+            errors += 1
+    return retired, errors
+
+
+def sync_gm_trade_rationales(cur, season=None, week=None, before_week=None) -> dict:
+    """Ingest canonical GM trade rationale (D59) from executed ``gm_trade_proposals`` rows (M-6234).
+
+    Each side's rationale_a/b is a canonical GM statement attributed to the team's GM (gm_profiles tenure
+    for the proposal season); a leading "GM Name: " prefix is stripped so the quote body matches what a
+    writer quotes verbatim. Idempotent per ``trade:<proposal>:<side>``; changed text supersedes with a new
+    version, and active rows in scope whose executed rationale disappeared are retired. Never commits."""
+    out = {"scanned": 0, "inserted": 0, "skipped": 0, "superseded": 0, "retired": 0, "errors": 0}
+    if not tables_ready(cur) or not _table_exists(cur, "public.gm_trade_proposals") \
+            or not _table_exists(cur, "public.teams"):
+        return out
+    sql = ("/* q:quote_ledger_trade_source */ "
+           "SELECT p.id, p.season, p.week, p.team_a_id, ta.abbreviation, p.rationale_a, "
+           "p.team_b_id, tb.abbreviation, p.rationale_b, "
+           "(SELECT g.gm_name FROM gm_profiles g WHERE g.team_id = p.team_a_id "
+           " AND g.start_season <= p.season AND (g.end_season IS NULL OR g.end_season >= p.season) "
+           " ORDER BY g.start_season DESC, g.id DESC LIMIT 1), "
+           "(SELECT g.gm_name FROM gm_profiles g WHERE g.team_id = p.team_b_id "
+           " AND g.start_season <= p.season AND (g.end_season IS NULL OR g.end_season >= p.season) "
+           " ORDER BY g.start_season DESC, g.id DESC LIMIT 1) "
+           "FROM gm_trade_proposals p JOIN teams ta ON ta.id = p.team_a_id "
+           "JOIN teams tb ON tb.id = p.team_b_id "
+           "WHERE p.status = 'EXECUTED' "
+           "AND (COALESCE(btrim(p.rationale_a), '') <> '' OR COALESCE(btrim(p.rationale_b), '') <> '')")
+    params = []
+    if season is not None:
+        sql += " AND p.season = %s"
+        params.append(int(season))
+    if week is not None:
+        sql += " AND p.week = %s"
+        params.append(int(week))
+    if before_week is not None:
+        sql += " AND p.week < %s"
+        params.append(int(before_week))
+    sql += " ORDER BY p.season, p.week, p.id"
+    try:
+        cur.execute(sql, tuple(params))
+        rows = cur.fetchall()
+    except Exception:
+        out["errors"] += 1
+        return out
+    eligible = set()
+    for (pid, pseason, pweek, ta_id, ta_abbr, rationale_a,
+         tb_id, tb_abbr, rationale_b, gm_a, gm_b) in rows or []:
+        for side, tid, abbr, text, gm in (("a", ta_id, ta_abbr, rationale_a, gm_a),
+                                           ("b", tb_id, tb_abbr, rationale_b, gm_b)):
+            raw = _clean_str(text).strip()
+            if not raw:
+                continue
+            out["scanned"] += 1
+            gm_clean = _clean_str(gm).strip()
+            body = raw
+            if gm_clean:
+                prefix = re.match(rf"^{re.escape(gm_clean)}\s*:\s*", body, re.I)
+                if prefix:
+                    body = body[prefix.end():].strip()
+            else:
+                m = re.match(r"^([A-Z][A-Za-z'\u2019 .-]{1,60}):\s+(.*)$", body, re.S)
+                if m and len(m.group(2).strip()) >= 8:
+                    gm_clean, body = m.group(1).strip(), m.group(2).strip()
+            if not gm_clean or not _is_speech(body):
+                out["skipped"] += 1
+                continue
+            source_ref = f"trade:{pid}:{side}"
+            eligible.add(source_ref)
+            result = _upsert_source_quote(
+                cur, source_ref=source_ref, speaker_type="gm", speaker_id=None,
+                person_key=f"gm:{_slug(gm_clean)}", speaker_name=gm_clean, team_id=tid, team_abbr=abbr,
+                season=int(pseason), week=int(pweek), event="trade_rationale", topic="trade rationale",
+                quote_text=body, source_kind="gm_trade_rationale", exchange_id=f"trade:{pid}",
+                source_fact_ids=[f"trade:{pid}"], prompt_version="gm_trade_rationale_sync_v1")
+            if result == "superseded":
+                out["superseded"] += 1
+                out["inserted"] += 1
+            elif result in ("inserted", "skipped"):
+                out[result] += 1
+            else:
+                out["errors"] += 1
+    retired, errors = _retire_source_kind(
+        cur, "gm_trade_rationale", eligible, season=season, week=week, before_week=before_week,
+        ref_like="trade:%")
+    out["retired"] += retired
+    out["errors"] += errors
+    return out
+
+
+def sync_player_statements(cur, season=None, week=None, before_week=None) -> dict:
+    """Ingest canonical public player statements (D59) from ``agent_loop_decisions`` LEAK rows (M-6234).
+
+    Only ``kind='LEAK' AND visibility='public'`` rows are canonical; the recorded statement text (or the
+    player loop's figure-free template when the row has no model text) is stored verbatim for the named
+    player. Idempotent per ``statement:<league>:<season>:<tick>:<subject>``; changed text supersedes, and
+    active rows in scope whose statement disappeared are retired. Never commits."""
+    out = {"scanned": 0, "inserted": 0, "skipped": 0, "superseded": 0, "retired": 0, "errors": 0}
+    if not tables_ready(cur) or not _table_exists(cur, "public.agent_loop_decisions"):
+        return out
+    team_map = _team_lookup(cur)
+    sql = ("/* q:quote_ledger_statement_source */ SELECT league_id, season, tick, subject_key, text, facts "
+           "FROM agent_loop_decisions WHERE kind = 'LEAK' AND visibility = 'public'")
+    params = []
+    if season is not None:
+        sql += " AND season = %s"
+        params.append(int(season))
+    if week is not None:
+        sql += " AND tick = %s"
+        params.append(int(week))
+    if before_week is not None:
+        sql += " AND tick < %s"
+        params.append(int(before_week))
+    sql += " ORDER BY season, tick, subject_key"
+    try:
+        cur.execute(sql, tuple(params))
+        rows = cur.fetchall()
+    except Exception:
+        out["errors"] += 1
+        return out
+    eligible = set()
+    for (league_id, s, tick, subject_key, text, facts) in rows or []:
+        out["scanned"] += 1
+        facts_data = _loads(facts, {})
+        if not isinstance(facts_data, dict):
+            facts_data = {}
+        pid = facts_data.get("player_id")
+        name = _clean_str(facts_data.get("player") or "").strip()
+        if pid is None or not name:
+            out["skipped"] += 1
+            continue
+        statement = _clean_str(text).strip()
+        if not statement:
+            try:
+                from engines.agent_loops.player import statement_text
+                statement = statement_text(facts_data)
+            except Exception:
+                statement = ""
+        if not _is_speech(statement):
+            out["skipped"] += 1
+            continue
+        source_ref = f"statement:{league_id}:{int(s)}:{int(tick)}:{subject_key}"[:160]
+        eligible.add(source_ref)
+        team_label = _clean_str(facts_data.get("team") or "").strip()
+        tid, abbr = team_map.get(team_label.lower(), (None, None)) if team_label else (None, None)
+        result = _upsert_source_quote(
+            cur, source_ref=source_ref, speaker_type="player", speaker_id=pid,
+            person_key=f"player:{pid}", speaker_name=name, team_id=tid, team_abbr=abbr,
+            season=int(s), week=int(tick), event="player_statement", topic="contract statement",
+            quote_text=statement, source_kind="player_statement", exchange_id=str(subject_key)[:120],
+            source_fact_ids=[f"statement:{pid}:{int(s)}:{int(tick)}"],
+            prompt_version="player_statement_sync_v1")
+        if result == "superseded":
+            out["superseded"] += 1
+            out["inserted"] += 1
+        elif result in ("inserted", "skipped"):
+            out[result] += 1
+        else:
+            out["errors"] += 1
+    retired, errors = _retire_source_kind(
+        cur, "player_statement", eligible, season=season, week=week, before_week=before_week,
+        ref_like="statement:%")
+    out["retired"] += retired
+    out["errors"] += errors
+    return out
+
+
+def sync_canonical_sources(cur, season=None, week=None, before_week=None) -> dict:
+    """Sync all canonical quote sources in one call (press transcripts, GM rationales, player statements)."""
+    press = sync_press_transcripts(cur, season=season, week=week, before_week=before_week)
+    trade = sync_gm_trade_rationales(cur, season=season, week=week, before_week=before_week)
+    player = sync_player_statements(cur, season=season, week=week, before_week=before_week)
+    out = {"press_transcript": press, "gm_trade_rationale": trade, "player_statement": player}
+    for key in ("scanned", "inserted", "skipped", "superseded", "retired", "errors"):
+        out[key] = sum(int((part or {}).get(key) or 0) for part in (press, trade, player))
+    return out
+
+
 # --------------------------------------------------------------------------------------------- card store
 
 def store_card(cur, record: dict, replace_rejected: bool = False) -> dict:
@@ -393,7 +704,8 @@ def store_card(cur, record: dict, replace_rejected: bool = False) -> dict:
         if source_kind not in SOURCE_KINDS:
             source_kind = "quote_card"
         event = str(record.get("event") or "weekly_availability")
-        if event not in ("postgame_press", "weekly_availability", "quote_card", "other"):
+        if event not in ("postgame_press", "weekly_availability", "quote_card", "trade_rationale",
+                         "player_statement", "other"):
             event = "weekly_availability"
         voiced = derive_voiced_safe(source_kind, "validated", "active")
         source_ref = f"card:{card_id}"
@@ -468,47 +780,72 @@ def fetch_ledger_quotes(cur, *, season=None, week=None, before_week=None, week_l
     return _fetch_quote_row(cur, " AND ".join(where), tuple(params), limit=limit)
 
 
+def _window_rows(cur, season: int, week: int = None, *, team_id=None, team_ids=None,
+                 speaker=None, topic=None) -> list:
+    """Current-season rows (as-of ``week`` when given) plus the one prior season's settled rows (D59).
+
+    Returns None when either read is unreadable (distinct from a readable empty ledger)."""
+    current = fetch_ledger_quotes(cur, season=season, week_lte=week, team_id=team_id,
+                                  team_ids=team_ids, speaker=speaker, topic=topic)
+    if current is None:
+        return None
+    rows = list(current)
+    if int(season) > 1:
+        prior = fetch_ledger_quotes(cur, season=int(season) - 1, team_id=team_id, team_ids=team_ids,
+                                    speaker=speaker, topic=topic)
+        if prior is None:
+            return None
+        rows.extend(prior)
+    return rows
+
+
 def ledger_entries_for_gate(cur, season: int, week: int, team_ids=None):
     """Canonical ledger rows as-of publication ``week`` for the strict deterministic gate.
 
     Returns None when the ledger tables are absent or unreadable (fail-open: the caller keeps T-13 behaviour).
     Returns a list (possibly empty) when the ledger is readable; an empty list still rejects invented named
-    quotes under D54. Press transcripts count only from strictly earlier weeks; quote cards through week N.
+    quotes under D54. Press transcripts and GM trade rationales count only from strictly earlier weeks; quote
+    cards and player statements count through week N (D59). Only the current season and one prior season
+    (``season - 1``, strongly down-weighted but quotable) are included; older and future seasons never are.
     No row cap: every active as-of row must reach the gate (M-5800 M2)."""
     if not tables_ready(cur):
         return None
-    rows = fetch_ledger_quotes(cur, season=season, week_lte=week, team_ids=team_ids)
+    rows = _window_rows(cur, season, week, team_ids=team_ids)
     if rows is None:
         return None
-    rows = _filter_as_of(rows, week)
+    rows = _order_recency(_filter_as_of(rows, week, season=season), season)
     return [{
         "quote_id": r.get("quote_id"), "speaker": r.get("speaker_name"), "person_key": r.get("person_key"),
         "text": r.get("text"), "source_kind": r.get("source_kind"), "season": r.get("season"),
         "week": r.get("week"), "team_id": r.get("team_id"), "team_abbr": r.get("team_abbr"),
         "event": r.get("event"), "topic": r.get("topic"), "voiced_safe": bool(r.get("voiced_safe")),
-        "speaker_type": r.get("speaker_type"),
+        "speaker_type": r.get("speaker_type"), "recency_weight": r.get("recency_weight"),
     } for r in rows]
 
 
 def brief_block(cur, team_id, season: int, week: int, limit: int = 8):
-    """The beat/article brief's ``quote_ledger`` block (D54), or None when there are no quotes/table missing/
-    unreadable. As-of week: press transcripts strictly before N, quote cards through N."""
+    """The beat/article brief's ``quote_ledger`` block (D54/D59), or None when there are no quotes/table
+    missing/unreadable. As-of week: press transcripts and GM rationales strictly before N, quote cards and
+    player statements through N. Current-season quotes come first; at most one prior season is included,
+    strongly down-weighted (PRIOR_SEASON_WEIGHT)."""
     if team_id is None:
         return None
-    rows = fetch_ledger_quotes(cur, season=season, week_lte=week, team_id=team_id)
+    rows = _window_rows(cur, season, week, team_id=team_id)
     if rows is None:
         return None
-    rows = _filter_as_of(rows, week)[:max(1, int(limit or 8))]
+    rows = _order_recency(_filter_as_of(rows, week, season=season), season)[:max(1, int(limit or 8))]
     if not rows:
         return None
     return {
-        "note": ("Canonical quote ledger (D54). Quote a named person only verbatim from these entries or "
-                 "get_quotes; if no ledger quote exists, paraphrase or analyze. Head coaches remain "
-                 "transcript-only. Never invent a named quote."),
+        "note": ("Canonical quote ledger (D54/D59). Quote a named person only verbatim from these entries or "
+                 "get_quotes; current-season quotes come first and at most one prior season is included, "
+                 "strongly down-weighted. If no ledger quote exists, paraphrase or analyze. Head coaches "
+                 "remain transcript-only. Never invent a named quote."),
         "quotes": [{
             "quote_id": r["quote_id"], "speaker": r["speaker_name"], "speaker_type": r["speaker_type"],
             "event": r.get("event"), "topic": r.get("topic"), "season": r.get("season"), "week": r.get("week"),
             "source_kind": r.get("source_kind"), "voiced_safe": bool(r.get("voiced_safe")),
+            "recency_weight": r.get("recency_weight"),
             "text": r.get("text"),
         } for r in rows],
     }
@@ -519,15 +856,17 @@ def format_ledger_brief(rows: list, season: int, as_of_week: int, team_label: st
     return {
         "season": int(season), "as_of_week": int(as_of_week),
         "team": team_label,
-        "note": ("Canonical quote ledger (D54): quote named people only verbatim from these entries; if no quote "
-                 "exists for that person, paraphrase or analyze. Head coaches are quoted only from press "
-                 "transcripts. Never invent a named quote."),
+        "note": ("Canonical quote ledger (D54/D59): quote named people only verbatim from these entries; "
+                 "current-season quotes come first and at most one prior season is included, strongly "
+                 "down-weighted. If no quote exists for that person, paraphrase or analyze. Head coaches are "
+                 "quoted only from press transcripts. Never invent a named quote."),
         "quotes": [{
             "quote_id": r.get("quote_id"), "speaker": r.get("speaker_name") or r.get("speaker"),
             "speaker_type": r.get("speaker_type"), "person_key": r.get("person_key"),
             "team": r.get("team_abbr"), "season": r.get("season"), "week": r.get("week"),
             "event": r.get("event"), "topic": r.get("topic"), "text": r.get("text"),
             "source_kind": r.get("source_kind"), "voiced_safe": bool(r.get("voiced_safe", True)),
+            "recency_weight": r.get("recency_weight"),
         } for r in (rows or [])],
     }
 
@@ -588,11 +927,11 @@ def get_quotes(team_identifier: str = "", season: int = 0, week: int = 0, speake
                     as_of = int(row[0]) if row and row[0] is not None else 23
                 except Exception:
                     as_of = 23
-            rows = fetch_ledger_quotes(cur, season=season_i, week_lte=as_of, team_id=team_id,
-                                       speaker=speaker or None, topic=topic or None)
+            rows = _window_rows(cur, season_i, as_of, team_id=team_id,
+                                speaker=speaker or None, topic=topic or None)
             if rows is None:
                 return json.dumps({"quotes": [], "note": "Canonical quote ledger is unreadable; fail open."})
-            rows = _filter_as_of(rows, as_of)
+            rows = _order_recency(_filter_as_of(rows, as_of, season=season_i), season_i)
             max_rows = max(1, int(limit or 20))
             rows = rows[:max_rows]
             return json.dumps(format_ledger_brief(rows, season_i, as_of, team_label),

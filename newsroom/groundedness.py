@@ -291,6 +291,21 @@ def _ledger_direct_context(before: str, after: str, quote_text: str = "") -> boo
     b, a = before or "", after or ""
     if re.search(rf"(?:{_VERB_RE_LEDGER.pattern})\b[^.!?;\n]{{0,140}}?[,:]\s*$", b, re.I):
         return True
+    # M-6044 H3(a): a no-comma reporting verb directly before the quote ("Bryce Young said \"...\"",
+    # "Bryce Young tells @x \"...\""). The verb must follow a speaker/role/pronoun, so a bare reporter
+    # question ("Asked \"...\"") is not read as an attribution.
+    m = re.search(
+        rf"(?:{_VERB_RE_LEDGER.pattern})\b"
+        r"(?:\s+(?:to\s+[A-Za-z@][\w@.'-]*|@[\w.-]+|reporters|everyone|us|me|him|her|them|the\s+media))?\s*$",
+        b, re.I)
+    if m and re.search(r"\b[A-Za-z]+\b", b[:m.start()]):
+        prefix = b[:m.start()].strip().lower()
+        if prefix not in ("when", "after", "before", "then", "while"):
+            return True
+    # M-6044 H3(b): possessive + noun + colon ("Bryce Young's message: \"...\"").
+    if re.search(r"[A-Z][A-Za-z'\u2019.-]+(?:['\u2019]s|s['\u2019])\s+"
+                 r"[a-z][A-Za-z'\u2019 -]{0,60}:\s*$", b):
+        return True
     # Name: "quote" and Coach Name: "quote"
     if re.search(r"(?:[A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2})\s*:\s*$", b):
         return True
@@ -302,6 +317,13 @@ def _ledger_direct_context(before: str, after: str, quote_text: str = "") -> boo
         if _VERB_RE_LEDGER.search(rest[:160]):
             # "..., he said" / "..., said Name" / "..., Name said"
             return True
+    # M-6044 H3(c): trailing attribution after a closing ./!/? without a comma ("\"...\" Bryce Young said.").
+    if re.match(
+        r"^[\s,;:\-\u2014\u2013]*"
+        r"(?:[A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2}"
+        r"|he|she|they|the\s+[A-Za-z][A-Za-z'\u2019 -]{1,40})?\s*"
+        rf"(?:{_VERB_RE_LEDGER.pattern})\b", a, re.I):
+        return True
     if (quote_text or "").rstrip().endswith((",", ":", ";")) and tail:
         if re.match(r"^(?:he|she|they)\b", tail, re.I) and _VERB_RE_LEDGER.search(tail[:120]):
             return True
@@ -348,6 +370,13 @@ def _name_from_attr(before: str, after: str, ctx: dict) -> str:
             clean = _strip_possessive(m.group(1))
             if clean:
                 return clean
+    # M-6044 H3(b): possessive + noun + colon ("Bryce Young's message: ...").
+    m = re.search(r"([A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2})['\u2019]s\s+"
+                  r"[a-z][A-Za-z'\u2019 -]{0,60}:\s*$", (before or "").strip())
+    if m:
+        clean = _strip_possessive(m.group(1))
+        if clean:
+            return clean
     m = re.search(r"([A-Z][A-Za-z'\u2019.-]+(?:\s+[A-Z][A-Za-z'\u2019.-]+){0,2})\s*:\s*$",
                   (before or "").strip())
     if m:
@@ -1136,10 +1165,11 @@ def _matches_ledger(quote_text: str, who: dict, ledger_index: dict, kinds=None, 
             pos = found + len(seg)
         if not ok:
             continue
-        if len(segments) > 1:
-            entry_tokens = set(entry["text"].split())
-            if (entry_tokens & _NEGATION_TOKENS) - quote_tokens:
-                continue
+        # M-6044 M4: a quote must not drop a negation from its ledger entry, whether it spans several
+        # ellipsis segments or is a single-segment substring ("play well enough" inside "I did not ...").
+        entry_tokens = set(entry["text"].split())
+        if (entry_tokens & _NEGATION_TOKENS) - quote_tokens:
+            continue
         return entry
     return None
 
@@ -1313,6 +1343,8 @@ def _analyze_quotes_ledger(article: str, evidence: str, ctx: dict, strict_named,
             "speaker_kind": who["speaker_kind"],
             "role_phrase": who["role_phrase"],
             "attribution": who["attribution"][:240],
+            "start": quote["start"],
+            "end": quote["end"],
             "matches_evidence": bool(matches_evidence),
             "matches_speaker_evidence": bool(matches_speaker_evidence),
             "matches_transcript": bool(matches_transcript),
@@ -1519,6 +1551,104 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
             item["voiced_safe"] = bool(matches_evidence)
         out.append(item)
     return out
+
+
+def _quote_removal_bounds(text: str, all_quotes: list, quote: dict) -> tuple:
+    """Deterministic sentence range to delete for one unledgered quotation (M-6234 / D59).
+
+    The range covers the sentence holding the quote (its attribution phrase included) and, when the
+    quote ends a sentence but a short same-line reporting attribution follows without a comma
+    ("\"...\" Bryce Young said."), that attribution too. No new words are ever written."""
+    start, end = int(quote["start"]), int(quote["end"])
+    masked = _masked_quotes_ledger(text, all_quotes)
+    sent_start = 0
+    for m in re.finditer(r'(?<=[.!?])["\'\u201d\u2019]?\s+|\n+', masked[:start]):
+        sent_start = m.end()
+    quote_text = (quote.get("text") or "").strip()
+    inner_terminal = bool(re.search(r'[.!?]["\'\u201d\u2019)]*$', quote_text))
+    if inner_terminal or (end < len(text) and text[end] in ".!?\"'\u201d\u2019)]"):
+        base_end = end
+        if not inner_terminal:
+            m = re.match(r'["\'\u201d\u2019)]*[.!?]["\'\u201d\u2019)]*', text[end:])
+            if m:
+                base_end = end + m.end()
+    else:
+        m = re.search(r'[.!?][\"\'\u201d\u2019)]*(?=\s|$)', text[end:])
+        base_end = end + m.end() if m else end
+    line_tail = text[base_end:].split("\n", 1)[0]
+    tail_end = base_end + len(line_tail)
+    if 0 < len(line_tail.strip()) <= 200 and len(line_tail.split()) <= 16 \
+            and _VERB_RE_LEDGER.search(line_tail):
+        m = re.search(r'[.!?][\"\'\u201d\u2019)]*(?=\s|$)', line_tail)
+        if m:
+            tail_end = base_end + m.end()
+        return sent_start, tail_end
+    return sent_start, max(base_end, end)
+
+
+def remove_unledgered_quotes(article: str, evidence: str = "", ledger_quotes=None,
+                             ledger_only: bool = True) -> dict:
+    """Hold + deterministic removal for an invented named quote that survived the one rewrite (JR D59).
+
+    Finds every quotation the canonical ledger gate marks CONTRADICTED (named_quote_ledger /
+    head_coach_quote) and deletes the sentence that contains it (plus a short trailing attribution),
+    writing no new words. Returns ``{"text", "removed", "issues"}`` where ``issues`` is the residual
+    quote-provenance findings on the cleaned text. With ``ledger_quotes=None`` it is a no-op.
+    """
+    text = article or ""
+    if ledger_quotes is None:
+        return {"text": text, "removed": 0, "issues": []}
+    try:
+        ctx = build_evidence_context(evidence or "")
+        quotes = _extract_quotes_ledger(text)
+        items = analyze_quotes(text, evidence or "", ctx=ctx, ledger_quotes=ledger_quotes,
+                               ledger_only=ledger_only)
+    except Exception:
+        return {"text": text, "removed": 0, "issues": []}
+    targets = []
+    for it in items or []:
+        issue = it.get("issue")
+        if not isinstance(issue, dict):
+            continue
+        if str(issue.get("verdict") or "").upper() != "CONTRADICTED":
+            continue
+        if str(issue.get("category") or "") != "quote_provenance":
+            continue
+        if it.get("start") is None or it.get("end") is None:
+            continue
+        targets.append(it)
+    if not targets:
+        return {"text": text, "removed": 0, "issues": []}
+    by_span = {(q["start"], q["end"]): q for q in quotes}
+    intervals = []
+    for it in targets:
+        q = by_span.get((int(it["start"]), int(it["end"]))) or {
+            "start": int(it["start"]), "end": int(it["end"]), "text": it.get("quote") or ""}
+        intervals.append(_quote_removal_bounds(text, quotes, q))
+    merged = []
+    for a, b in sorted(intervals):
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    cleaned = text
+    for a, b in reversed(merged):
+        cleaned = cleaned[:a] + cleaned[b:]
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    cleaned = re.sub(r"\n[ \t]+", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"[ \t]+([.,;:!?])", r"\1", cleaned)
+    cleaned = cleaned.strip()
+    residual = []
+    try:
+        after = analyze_quotes(cleaned, evidence or "", ledger_quotes=ledger_quotes, ledger_only=ledger_only)
+        residual = [it["issue"] for it in (after or [])
+                    if isinstance(it.get("issue"), dict)
+                    and str(it["issue"].get("category") or "") == "quote_provenance"]
+    except Exception:
+        residual = []
+    return {"text": cleaned, "removed": len(targets), "issues": residual}
 
 
 # --------------------------------------------------------------------------------------------- identity

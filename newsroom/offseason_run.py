@@ -96,6 +96,32 @@ def resolve_sub_event_slate(only: Optional[str]) -> List[Dict[str, Any]]:
     return filtered
 
 
+def sync_offseason_quote_ledger(conn_str: str, season: int):
+    """D54/D59 quote-ledger hook for the Week 24 offseason stop (M-5800 L5a, M-6044 L5a).
+
+    Syncs settled Week 23 press transcripts plus the canonical GM trade rationale and player statement
+    sources inside the connection's context (commit inside the ``with`` block, never on a closed
+    connection) and never blocks the offseason package: any error is logged and returns None."""
+    try:
+        from newsroom import quote_desk, quote_ledger
+        if not quote_desk.enabled():
+            return None
+        with psycopg.connect(conn_str) as qconn:
+            with qconn.cursor() as qcur:
+                qsync = quote_ledger.sync_press_transcripts(qcur, season=season, before_week=24)
+                trade_sync = quote_ledger.sync_gm_trade_rationales(qcur, season=season, before_week=24)
+                statement_sync = quote_ledger.sync_player_statements(qcur, season=season)
+            qconn.commit()
+        print(f"\n🧾 Quote ledger sync through Week 23: {qsync.get('inserted', 0)} press inserted, "
+              f"{trade_sync.get('inserted', 0)} GM rationale inserted, "
+              f"{statement_sync.get('inserted', 0)} player statement inserted.")
+        return {"press_transcript": qsync, "gm_trade_rationale": trade_sync,
+                "player_statement": statement_sync}
+    except Exception as exc:  # noqa: BLE001 - the quote ledger never blocks the offseason package
+        print(f"⚠️  Quote ledger press sync failed ({type(exc).__name__}: {exc}); continuing.")
+        return None
+
+
 def run_offseason_package(
     season: int,
     manifest_path_or_dict: Union[str, Path, Dict[str, Any]],
@@ -177,19 +203,11 @@ def run_offseason_package(
         "articles": [],
     }
 
-    # D54 canonical quote ledger: sync settled Week 23 (Super Bowl) press transcripts at the Week 24
-    # offseason stop, since weekly_run only syncs press rows strictly before its publication week (M-5800 L5a).
+    # D54 canonical quote ledger: sync settled Week 23 (Super Bowl) press transcripts and all canonical
+    # sources at the Week 24 offseason stop, since weekly_run only syncs press rows strictly before its
+    # publication week (M-5800 L5a; M-6044 L5a commit inside the connection context; D59 sources).
     if not dry_run:
-        try:
-            from newsroom import quote_desk, quote_ledger
-            if quote_desk.enabled():
-                with psycopg.connect(conn_str) as qconn, qconn.cursor() as qcur:
-                    qsync = quote_ledger.sync_press_transcripts(qcur, season=season, before_week=24)
-                qconn.commit()
-                print(f"\n🧾 Quote ledger press sync through Week 23: {qsync.get('inserted', 0)} inserted, "
-                      f"{qsync.get('retired', 0)} retired.")
-        except Exception as exc:  # noqa: BLE001 - the quote ledger never blocks the offseason package
-            print(f"⚠️  Quote ledger press sync failed ({type(exc).__name__}: {exc}); continuing.")
+        sync_offseason_quote_ledger(conn_str, season)
 
     # 5. Dispatch each article under strict event cutoff context
     for item in target_articles:

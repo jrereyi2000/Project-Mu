@@ -2169,6 +2169,9 @@ Analyze the subject through your assigned lens.
                             except Exception as exc:  # noqa: BLE001 - the gate must never fail a write
                                 print(f"⚠️  [FACT GATE] gate failed: {exc}")
                                 fact_gate_status, fact_gate_payload = "skipped", None
+                            if isinstance(fact_gate_payload, dict) \
+                                    and (fact_gate_payload.get("quote_hold") or {}).get("held"):
+                                failure_reason = "quote ledger hold: invented named quote could not be removed"
                         else:
                             fact_gate_status = "skipped"
 
@@ -2693,6 +2696,66 @@ Analyze the subject through your assigned lens.
             else:
                 print("   -> The rewrite returned no text; the contradicting article stands (flagged).")
 
+        # D59 (JR, 2026-12-18): an invented named quote that survives the one rewrite is never published
+        # flagged with the quote intact. Hold the article, deterministically delete the quote sentence, then
+        # publish the cleaned text; if removal cannot clear every quote finding the article is held (not saved).
+        quote_checks = ("named_quote_ledger", "head_coach_quote", "named_quote_strict")
+
+        def _quote_provenance_contradictions(claims):
+            return [c for c in (claims or [])
+                    if isinstance(c, dict)
+                    and str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"
+                    and str(c.get("category") or "") == "quote_provenance"
+                    and str(c.get("check") or "") in quote_checks]
+
+        quotes_removed = 0
+        quote_hold_failed = False
+        if ledger_quotes is not None and _quote_provenance_contradictions(kept_claims):
+            try:
+                from newsroom import groundedness
+                removal = groundedness.remove_unledgered_quotes(
+                    kept, evidence, ledger_quotes=ledger_quotes, ledger_only=True)
+            except Exception as exc:  # noqa: BLE001 - a failed removal holds, never publishes the quote
+                removal = {"text": kept, "removed": 0, "issues": []}
+                print(f"⚠️  [FACT GATE] quote removal failed: {exc}")
+            removed_n = int(removal.get("removed") or 0)
+            cleaned = removal.get("text") or ""
+            if removed_n > 0 and cleaned.strip() and cleaned != kept:
+                broken = validate(cleaned) if validate is not None else []
+                if broken:
+                    quote_hold_failed = True
+                    print("⚠️  [FACT GATE] unledgered-quote removal rejected: it breaks the article's "
+                          "structure: " + " | ".join(str(e) for e in broken[:5]))
+                else:
+                    try:
+                        cleaned_gate = _gate_check(cleaned)
+                    except Exception as exc:  # noqa: BLE001 - cannot verify removal -> hold
+                        cleaned_gate = None
+                        print(f"⚠️  [FACT GATE] post-removal re-check failed: {exc}")
+                    if (cleaned_gate and not cleaned_gate.get("skipped")
+                            and not _quote_provenance_contradictions(cleaned_gate.get("claims"))):
+                        attempts.append({"counts": dict(cleaned_gate.get("counts") or {}),
+                                         "model": cleaned_gate.get("model"),
+                                         "truncated": bool(cleaned_gate.get("truncated"))})
+                        kept = cleaned
+                        kept_counts = dict(cleaned_gate.get("counts") or {})
+                        kept_claims = list(cleaned_gate.get("claims") or [])
+                        kept_truncated = bool(cleaned_gate.get("truncated"))
+                        kept_truncation = dict(cleaned_gate.get("truncation") or {})
+                        kept_provenance = list(cleaned_gate.get("quote_provenance") or [])
+                        kept_grounding = dict(cleaned_gate.get("grounding") or {})
+                        kept_extras = _gate_extras(cleaned_gate)
+                        rewritten = True
+                        quotes_removed = removed_n
+                        print(f"🔒 [FACT GATE] held article; removed {removed_n} invented named quote(s) before publish")
+                    else:
+                        quote_hold_failed = True
+                        print("🔒 [FACT GATE] article held: quote findings remain after deterministic removal")
+            else:
+                quote_hold_failed = True
+                if removed_n == 0:
+                    print("🔒 [FACT GATE] article held: invented named quote could not be removed")
+
         kept_contradicted = int(kept_counts.get("CONTRADICTED") or 0)
         if not first_contradicted:
             status = "clean"
@@ -2732,6 +2795,8 @@ Analyze the subject through your assigned lens.
             # deterministic identity/record/quote findings for the published text.
             "quote_provenance": kept_provenance,
             "grounding": kept_grounding,
+            **({"quote_hold": {"held": bool(quote_hold_failed), "removed": int(quotes_removed)}}
+               if ledger_quotes is not None and (quotes_removed or quote_hold_failed) else {}),
             **kept_extras,
         }
         two_reader_guarded = [c for c in kept_claims

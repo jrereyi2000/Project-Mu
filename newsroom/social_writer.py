@@ -778,6 +778,41 @@ def _finish(raw: str, assignment, corpus, same_kind, fantasy_active, allowed, ru
     return post, similar
 
 
+def _strip_surviving_unledgered_quote(post: dict, assignment, ledger_quotes, ledger_only: bool) -> dict:
+    """D59 hold + deterministic removal: after the one rewrite, delete an invented quote sentence so no
+    unledgered named quote is published intact. No new words are written; if nothing is left the post is
+    held (empty/not publishable). No-op while the ledger is off."""
+    if ledger_quotes is None or not post.get("text"):
+        return post
+    if not any(str(p).startswith(UNLEDGERED_QUOTE_PROBLEM) for p in post.get("problems", [])):
+        return post
+    try:
+        from newsroom import groundedness
+        evidence = json.dumps(assignment or {}, default=str)
+        res = groundedness.remove_unledgered_quotes(post["text"], evidence,
+                                                    ledger_quotes=ledger_quotes, ledger_only=ledger_only)
+        if not res.get("removed"):
+            return post
+        post = dict(post)
+        post["text"] = res.get("text") or ""
+        post["quotes_removed"] = int(res.get("removed") or 0)
+        post["problems"] = [p for p in post.get("problems", [])
+                            if not str(p).startswith(UNLEDGERED_QUOTE_PROBLEM)]
+        if post["text"].strip():
+            analysis = groundedness.analyze(post["text"], evidence,
+                                            ledger_quotes=ledger_quotes, ledger_only=ledger_only)
+            for issue in analysis.get("issues") or []:
+                if str(issue.get("category") or "") == "quote_provenance":
+                    post["problems"].append(
+                        f"{UNLEDGERED_QUOTE_PROBLEM}: {str(issue.get('claim') or '')[:160]}")
+                    break
+        elif "empty" not in post["problems"]:
+            post["problems"].append("empty")
+    except Exception:
+        pass
+    return post
+
+
 def _is_go_client(client) -> bool:
     """True when `client` can reach OpenCode Go: a genai.Client aimed at Go's Google-compatible endpoint, or a
     test double (nothing to read HTTP options from, so the caller is trusted). A real client pointed at a
@@ -869,6 +904,7 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
             except OLLAMA_FALLBACK_EXCEPTIONS as e:
                 print(f"[social_writer] Ollama rewrite failed ({type(e).__name__}: {e}); keeping initial post.", flush=True)
 
+        post = _strip_surviving_unledgered_quote(post, assignment, ledger_quotes, ledger_only)
         return {"raw": raw, **post, "usage": usage_total, "cost_usd": 0.0,
                 "billing": billing(model), "cost_note": cost_note(model),
                 "seconds": round(time.time() - start, 2), "calls": calls}
@@ -905,6 +941,7 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
         post2, _ = finish(raw2)
         post2["problems"] = [f"rewritten once for {' and '.join(reasons)}"] + post2["problems"]
         raw, post = raw2, post2
+    post = _strip_surviving_unledgered_quote(post, assignment, ledger_quotes, ledger_only)
     return {"raw": raw, **post, "usage": usage_total, "cost_usd": cost_usd(model, usage_total),
             "billing": billing(model), "cost_note": cost_note(model),
             "seconds": round(time.time() - start, 2), "calls": calls}

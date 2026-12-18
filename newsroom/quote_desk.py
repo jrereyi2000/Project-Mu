@@ -603,6 +603,8 @@ def run_quote_ledger_week(conn_info: str, season: int, week: int, model: str = N
             return {"status": "no_schema", "season": season, "week": week,
                     "error": "quote_ledger_cards/quote_ledger_quotes missing (apply 2027_03_12_quote_ledger.sql)"}
         sync = quote_ledger.sync_press_transcripts(cur, season=season, before_week=week)
+        trade_sync = quote_ledger.sync_gm_trade_rationales(cur, season=season, before_week=week)
+        statement_sync = quote_ledger.sync_player_statements(cur, season=season)
         if facts_packet is None:
             base_packet = od.build_facts_packet(cur, season, week, ctx=base_ctx)
         else:
@@ -646,7 +648,8 @@ def run_quote_ledger_week(conn_info: str, season: int, week: int, model: str = N
             return {"status": "dry_run", "season": season, "week": week, "on_demand": on_demand,
                     "teams": len(team_ids), "planned": planned, "existing": len(existing),
                     "speakers_per_team": per_team, "facts_packet_hash": packet_hash(base_packet),
-                    "transcripts": sync}
+                    "transcripts": sync, "trade_rationales": trade_sync,
+                    "player_statements": statement_sync}
         batch = [j for j in jobs if j["card_key"] not in existing]
         if llm_fn is None:
             if client is None:
@@ -675,7 +678,9 @@ def run_quote_ledger_week(conn_info: str, season: int, week: int, model: str = N
         conn.commit()
     out = {"status": "published", "season": season, "week": week, "on_demand": on_demand, "model": model,
            "teams": len(team_ids), "planned": planned, "skipped_existing": len(existing),
-           "facts_packet_hash": packet_hash(base_packet), "transcripts": sync, "seconds": round(time.monotonic() - started, 2),
+           "facts_packet_hash": packet_hash(base_packet), "transcripts": sync,
+           "trade_rationales": trade_sync, "player_statements": statement_sync,
+           "seconds": round(time.monotonic() - started, 2),
            **counts, "store_failures": store_failures, "store_errors": store_errors,
            "errors": result["errors"], "stats": result["stats"], "public_posts": 0}
     if log:

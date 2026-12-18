@@ -13,10 +13,14 @@
 --                        text is stored.
 --   quote_ledger_quotes  one canonical quote record: speaker identity / type / person key / team, season/week/
 --                        event/game/topic, exact quote text, source kind (press_transcript / simulated_availability /
---                        quote_card), provenance (facts packet hash or transcript conference/turn ids), validation
+--                        quote_card / gm_trade_rationale / player_statement), provenance (facts packet hash,
+--                        transcript conference/turn ids, executed-trade id or player-statement key), validation
 --                        status (validated only: unvalidated text is never stored), voiced_safe, supersedes/version/
---                        lifecycle. A partial unique index keeps one active row per source_ref; a changed transcript
---                        supersedes the old row (lifecycle='superseded') and inserts version+1.
+--                        lifecycle. A partial unique index keeps one active row per source_ref; a changed source
+--                        text supersedes the old row (lifecycle='superseded') and inserts version+1.
+--                        D59 (JR 2026-12-18) adds the canonical GM trade rationale (executed gm_trade_proposals
+--                        rationale_a/b) and public player statement (agent_loop_decisions LEAK) sources; the
+--                        migration remains UNAPPLIED until JR's live approval (MU_QUOTE_LEDGER_ENABLED off).
 --
 -- Idempotent thanks to IF NOT EXISTS. Apply with:
 --   docker exec -i madden-db psql -U postgres -d madden -v ON_ERROR_STOP=1 < db/migrations/2027_03_12_quote_ledger.sql
@@ -59,12 +63,14 @@ CREATE TABLE IF NOT EXISTS quote_ledger_quotes (
     season INT NOT NULL,
     week INT NOT NULL,
     event VARCHAR(40) NOT NULL DEFAULT 'postgame_press'
-        CHECK (event IN ('postgame_press', 'weekly_availability', 'quote_card', 'other')),
+        CHECK (event IN ('postgame_press', 'weekly_availability', 'quote_card', 'trade_rationale',
+                         'player_statement', 'other')),
     game_id INT REFERENCES games(id) ON DELETE SET NULL,
     topic VARCHAR(160),
     quote_text TEXT NOT NULL,
     source_kind VARCHAR(24) NOT NULL
-        CHECK (source_kind IN ('press_transcript', 'simulated_availability', 'quote_card')),
+        CHECK (source_kind IN ('press_transcript', 'simulated_availability', 'quote_card',
+                               'gm_trade_rationale', 'player_statement')),
     source_ref VARCHAR(160) NOT NULL,
     conference_id INT,
     turn_id INT,

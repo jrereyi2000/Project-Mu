@@ -2512,12 +2512,14 @@ CREATE TABLE IF NOT EXISTS quote_ledger_quotes (
     season INT NOT NULL,
     week INT NOT NULL,
     event VARCHAR(40) NOT NULL DEFAULT 'postgame_press'
-        CHECK (event IN ('postgame_press', 'weekly_availability', 'quote_card', 'other')),
+        CHECK (event IN ('postgame_press', 'weekly_availability', 'quote_card', 'trade_rationale',
+                         'player_statement', 'other')),
     game_id INT REFERENCES games(id) ON DELETE SET NULL,
     topic VARCHAR(160),
     quote_text TEXT NOT NULL,
     source_kind VARCHAR(24) NOT NULL
-        CHECK (source_kind IN ('press_transcript', 'simulated_availability', 'quote_card')),
+        CHECK (source_kind IN ('press_transcript', 'simulated_availability', 'quote_card',
+                               'gm_trade_rationale', 'player_statement')),
     source_ref VARCHAR(160) NOT NULL,
     conference_id INT,
     turn_id INT,
@@ -4500,5 +4502,5 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_09_drop_obsolete_history_staging', '2027_03_09_drop_obsolete_history_staging.sql', '7ff2d6569cd9b35f675e5f11deb63cd9985f2189152a248cd90babac8d89caf5', 'init_db.sql'),
     ('2027_03_10_staff_moves_tree_provenance', '2027_03_10_staff_moves_tree_provenance.sql', '04652e0da49715b2b6a763dd819cd47abff681cad7e2c13e16ab9b369b38cedb', 'init_db.sql'),
     ('2027_03_11_opinion_desk', '2027_03_11_opinion_desk.sql', '539df09f3523b49fd350b208d5289832452329f83dbd5762f2472933cc4a31bd', 'init_db.sql'),
-    ('2027_03_12_quote_ledger', '2027_03_12_quote_ledger.sql', 'bd9398d25be133ccfebab3ad60483820b3201b08ed1b9f671872eafd310dd012', 'init_db.sql')
+    ('2027_03_12_quote_ledger', '2027_03_12_quote_ledger.sql', 'a4c6dccf777fb7490c9686e3e55c0073d7beef97c89e415ff2435d19420ed6c1', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

@@ -579,6 +579,17 @@ _EVIDENCE = json.dumps({"players": [
     'The Panthers quarterback said, "I am demanding a trade tomorrow morning."',
     'Jaycee Horn said, "I did ... play well enough."',
     'Jaguars pass rusher Josh Allen said, "I told the guys to keep swinging until the clock hits zero."',
+    # M-6044 H3(a) no-comma reporting verbs
+    'Bryce Young said "I am demanding a trade tomorrow morning."',
+    'Jaycee Horn said "I quit."',
+    'Bryce Young tells @x "I quit."',
+    # M-6044 H3(b) possessive + noun + colon
+    'Bryce Young\'s message: "I am demanding a trade tomorrow morning."',
+    # M-6044 H3(c) trailing attribution after ./!/? without a comma
+    '"I am demanding a trade tomorrow morning." Bryce Young said.',
+    '"I am demanding a trade tomorrow morning!" Bryce Young shouted.',
+    # M-6044 M4 single-segment substring that drops the ledger's negation
+    'Jaycee Horn said, "play well enough."',
 ])
 def test_ledger_strict_gate_catches_ordinary_invented_named_quotes(article):
     res = groundedness.analyze(article, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
@@ -601,6 +612,9 @@ def test_short_and_odd_attribution_styles_pass_with_verbatim_ledger_twin():
     for art in (
         f'Bryce Young joked, "{q}"',
         f'Bryce Young: "{q}"',
+        f'Bryce Young said "{q}"',
+        f'Bryce Young\'s message: "{q}"',
+        f'"{q}" Bryce Young said.',
         f"Bryce Young's message was blunt. \"{q}\"",
         f'Bryce Young walked to the podium. "{q}," he said.',
         f'Bryce Young said, "{q}" He paused. "{q}"',
@@ -643,6 +657,25 @@ def test_ledger_ellipsis_that_drops_a_negation_is_rejected_but_full_quote_passes
     bad = groundedness.analyze(drop, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
     assert bad["issues"][0]["check"] == "named_quote_ledger"
     assert bad["quotes"][0]["voiced_safe"] is False
+    # M-6044 M4: a single-segment substring must not drop the entry's negation either.
+    single = 'Jaycee Horn said, "play well enough."'
+    bad2 = groundedness.analyze(single, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
+    assert bad2["issues"][0]["check"] == "named_quote_ledger"
+    assert bad2["quotes"][0]["voiced_safe"] is False
+
+
+def test_ledger_wrong_speaker_verbatim_quote_is_rejected():
+    """M-5800 test gap: a verbatim ledger quote attributed to the wrong speaker is not voiced-safe."""
+    wrong = 'Bryce Young said, "I did not play well enough and I will not hide from it."'
+    res = groundedness.analyze(wrong, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
+    assert any(i.get("check") == "named_quote_ledger" for i in res["issues"])
+    assert res["quotes"][0]["speaker"] == "Bryce Young"
+    assert res["quotes"][0]["voiced_safe"] is False
+    # head coach's transcript quote attributed to a player is likewise rejected
+    coach = 'Bryce Young said, "We own it. We have to be better."'
+    res2 = groundedness.analyze(coach, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
+    assert any(i.get("check") == "named_quote_ledger" for i in res2["issues"])
+    assert all(not q["voiced_safe"] for q in res2["quotes"])
 
 
 def test_flag_off_rewrite_prompt_never_names_quotes_tool_for_strict_named():
@@ -685,6 +718,149 @@ def test_checker_down_still_runs_ledger_deterministic_gate_and_requests_one_rewr
     assert payload["rewrite_attempted"] is True
 
 
+# ------------------------------------------------------------------- D59 policy + M-6044 L5a/tests ---
+
+def test_d59_remove_unledgered_quote_keeps_other_prose_and_noops_flag_off():
+    art = ('# Headline\n\nBryce Young said, "I am demanding a trade tomorrow morning."\n\n'
+           'The Panthers host Atlanta on Sunday.')
+    res = groundedness.remove_unledgered_quotes(art, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
+    assert res["removed"] == 1 and "demanding a trade" not in res["text"]
+    assert "Panthers host Atlanta" in res["text"] and res["issues"] == []
+    good = '# Headline\n\nBryce Young said, "We have to play better on offense, and the work starts this week."'
+    keep = groundedness.remove_unledgered_quotes(good, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES, ledger_only=True)
+    assert keep["removed"] == 0 and keep["text"] == good
+    off = groundedness.remove_unledgered_quotes(art, _EVIDENCE)
+    assert off["removed"] == 0 and off["text"] == art
+    coach = 'Dave Canales said, "We will score fifty points tonight."\n\nNext sentence.'
+    bad_coach = groundedness.remove_unledgered_quotes(coach, _EVIDENCE, ledger_quotes=_LEDGER_QUOTES,
+                                                      ledger_only=True)
+    assert bad_coach["removed"] == 1 and "fifty points" not in bad_coach["text"]
+    assert "Next sentence." in bad_coach["text"]
+
+
+def test_d59_surviving_invented_quote_held_removed_then_published(monkeypatch):
+    from newsroom import swarm_dispatcher
+    monkeypatch.setattr(fact_gate, "client_for_model", lambda model: (None, "no checker"))
+    article = ('# Headline\n\nBryce Young said, "I am demanding a trade tomorrow morning."\n\n'
+               'The team says it is focused on Sunday.')
+    sent = []
+
+    class _Chat:
+        def send_message(self, text):
+            sent.append(text)
+
+            class _R:
+                text = article
+            return _R()
+    disp = swarm_dispatcher.SwarmDispatcher.__new__(swarm_dispatcher.SwarmDispatcher)
+    status, payload, text = disp._apply_fact_gate(_Chat(), article, _EVIDENCE, [], ledger_quotes=_LEDGER_QUOTES)
+    assert len(sent) == 1
+    assert "demanding a trade" not in text and "focused on Sunday" in text
+    assert payload["quote_hold"] == {"held": False, "removed": 1}
+    assert status == "rewritten"
+
+
+def test_d59_article_with_unremovable_quote_is_held(monkeypatch):
+    from newsroom import swarm_dispatcher
+    monkeypatch.setattr(fact_gate, "client_for_model", lambda model: (None, "no checker"))
+    article = '# Headline\n\nBryce Young said, "I am demanding a trade tomorrow morning."'
+    monkeypatch.setattr(groundedness, "remove_unledgered_quotes",
+                        lambda *a, **k: {"text": article, "removed": 0, "issues": [{"check": "named_quote_ledger"}]})
+
+    class _Chat:
+        def send_message(self, text):
+            class _R:
+                text = article
+            return _R()
+    disp = swarm_dispatcher.SwarmDispatcher.__new__(swarm_dispatcher.SwarmDispatcher)
+    status, payload, text = disp._apply_fact_gate(_Chat(), article, _EVIDENCE, [], ledger_quotes=_LEDGER_QUOTES)
+    assert payload["quote_hold"] == {"held": True, "removed": 0}
+    assert status == "flagged"
+
+
+def test_d59_execute_agent_does_not_save_a_held_article(monkeypatch):
+    from tests.test_swarm_fact_gate import _saving_dispatcher, _save, _Client
+    monkeypatch.setenv("FACT_GATE_ARTICLES", "1")
+    dispatcher, conn = _saving_dispatcher()
+    held_text = '# Headline\n\nBryce Young said, "I quit."'
+    dispatcher._apply_fact_gate = lambda *a, **k: (
+        "flagged", {"quote_hold": {"held": True, "removed": 0}}, held_text)
+    result = _save(dispatcher, conn, _Client([held_text]))
+    assert result["article_id"] is None
+    assert "quote ledger hold" in (result["error"] or "")
+    assert conn.cur.inserts() == []
+
+
+def test_d59_social_post_removes_surviving_quote_and_publishes_rest(monkeypatch):
+    from newsroom import social_publish as sp
+    ledger = [{"quote_id": 1, "speaker": "Bryce Young", "text": "We are going to win the division.",
+               "source_kind": "quote_card", "week": 3}]
+    bad_raw = json.dumps({"text": 'Bryce Young said, "I am demanding a trade tomorrow morning." '
+                                  'The Panthers host Atlanta on Sunday.'})
+    replies = iter([bad_raw, bad_raw])
+    monkeypatch.setattr("engines.llm_provider.call_ollama",
+                        lambda **kw: (next(replies), {"input_tokens": 1, "output_tokens": 1}))
+    monkeypatch.setattr("db.llm_usage.log_usage", lambda **kw: None)
+    a = {"kind": "BEAT", "week": 3, "season": 2035, "facts": {"week": 3}}
+    post = social_writer.write_post(None, "ollama:test", "SYS", "PROMPT", assignment=a,
+                                    ledger_quotes=ledger, ledger_only=True)
+    assert "demanding a trade" not in post["text"] and "Panthers host Atlanta" in post["text"]
+    assert post["quotes_removed"] == 1
+    assert not any(p.startswith(social_writer.UNLEDGERED_QUOTE_PROBLEM) for p in post["problems"])
+    assert sp.publishable(post) is True
+
+
+def test_m6044_l5a_offseason_quote_sync_commits_inside_connection_context(monkeypatch):
+    import psycopg
+    from newsroom import offseason_run, quote_desk
+    state = {"open": False, "commit_open": False, "closed_commit_attempt": False}
+
+    class _Cur:
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+
+    class _Conn:
+        def __enter__(self):
+            state["open"] = True
+            return self
+        def __exit__(self, *exc):
+            state["open"] = False
+            return False
+        def cursor(self):
+            return _Cur()
+        def commit(self):
+            if not state["open"]:
+                state["closed_commit_attempt"] = True
+                raise psycopg.OperationalError("the connection is closed")
+            state["commit_open"] = True
+
+    monkeypatch.setattr(quote_desk, "enabled", lambda: True)
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **k: _Conn())
+    monkeypatch.setattr(ql, "sync_press_transcripts", lambda *a, **k: {"inserted": 1, "retired": 0})
+    monkeypatch.setattr(ql, "sync_gm_trade_rationales", lambda *a, **k: {"inserted": 2})
+    monkeypatch.setattr(ql, "sync_player_statements", lambda *a, **k: {"inserted": 3})
+    res = offseason_run.sync_offseason_quote_ledger("dsn", 2097)
+    assert res and res["press_transcript"]["inserted"] == 1
+    assert res["gm_trade_rationale"]["inserted"] == 2 and res["player_statement"]["inserted"] == 3
+    assert state["commit_open"] is True and state["closed_commit_attempt"] is False
+
+
+def test_d59_cross_season_filter_keeps_one_prior_season_only():
+    rows = [
+        {"quote_id": 1, "season": 2095, "week": 4, "source_kind": "quote_card", "text": "too old"},
+        {"quote_id": 2, "season": 2096, "week": 8, "source_kind": "quote_card", "text": "one prior"},
+        {"quote_id": 3, "season": 2097, "week": 3, "source_kind": "quote_card", "text": "current"},
+        {"quote_id": 4, "season": 2098, "week": 1, "source_kind": "quote_card", "text": "future"},
+    ]
+    kept = ql._filter_as_of(rows, 4, season=2097)
+    assert [r["text"] for r in kept] == ["one prior", "current"]
+    assert [r["text"] for r in ql._order_recency(kept, 2097)] == ["current", "one prior"]
+    assert ql._order_recency(kept, 2097)[0]["recency_weight"] == 1.0
+    assert ql._order_recency(kept, 2097)[1]["recency_weight"] == ql.PRIOR_SEASON_WEIGHT
+
+
 def test_rejected_quote_card_persists_only_kinds_counts_and_blank_topic():
     sl = qd.team_slice(_packet(), 1)
     speaker = qd.select_speakers(sl, _cfg())[0]
@@ -718,7 +894,10 @@ def test_social_gate_unledgered_quote_is_not_publishable_and_rewrite_can_fix_or_
     a = {"kind": "BEAT", "week": 3, "season": 2035, "facts": {"week": 3}}
     post = social_writer.write_post(None, "ollama:test", "SYS", "PROMPT", assignment=a,
                                     ledger_quotes=ledger, ledger_only=True)
-    assert any(p.startswith(social_writer.UNLEDGERED_QUOTE_PROBLEM) for p in post["problems"])
+    # D59: after the one rewrite the invented quote sentence is deterministically removed; nothing is
+    # left of this quote-only post, so it is held (not publishable) rather than published with the quote.
+    assert post["text"] == "" and post["quotes_removed"] == 1
+    assert not any(p.startswith(social_writer.UNLEDGERED_QUOTE_PROBLEM) for p in post["problems"])
     assert sp.publishable(post) is False
     # rewrite fixes it -> publishable
     post2 = social_writer.write_post(None, "ollama:test", "SYS", "PROMPT", assignment=a,
@@ -1277,4 +1456,181 @@ def test_scratch_pg_h2_unledgered_social_post_is_never_saved_to_news_feed():
             assert cur.fetchone()[0] == 1
         finally:
             cur.execute("DELETE FROM news_feed WHERE season = %s AND week = %s", (season, week))
+            conn.commit()
+
+
+@_SCRATCH_SKIP
+def test_scratch_pg_non_closed_presser_is_not_synced_until_closed():
+    """M-5800 test gap: a non-CLOSED presser's on-record answer never enters the ledger."""
+    import psycopg
+    _ensure_scratch_schema()
+    season = 2078
+    with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+        _cleanup_test_season(cur, season, ('NonClosed Name',))
+        conn.commit()
+        tid, _abbr = _new_team(cur, "NonClosed", "NC1")
+        cid, _gid, _tids = _presser(
+            cur, tid, tid, season, 4,
+            [("SUBJECT", "ANSWER", "We will not be quoted while live.", True)],
+            status="LIVE", name="Coach Live")
+        conn.commit()
+        try:
+            sync = ql.sync_press_transcripts(cur, season=season)
+            assert sync["inserted"] == 0 and sync["retired"] == 0
+            assert ql.fetch_ledger_quotes(cur, season=season) == []
+            cur.execute("UPDATE press_conferences SET status = 'CLOSED' WHERE id = %s", (cid,))
+            sync2 = ql.sync_press_transcripts(cur, season=season)
+            assert sync2["inserted"] == 1
+            assert [r["text"] for r in ql.fetch_ledger_quotes(cur, season=season)] == [
+                "We will not be quoted while live."]
+            cur.execute("UPDATE press_conferences SET status = 'REVIEW' WHERE id = %s", (cid,))
+            sync3 = ql.sync_press_transcripts(cur, season=season)
+            assert sync3["retired"] == 1
+            assert ql.fetch_ledger_quotes(cur, season=season) == []
+        finally:
+            _cleanup_test_season(cur, season, ('NonClosed Name',))
+            conn.commit()
+
+
+@_SCRATCH_SKIP
+def test_scratch_pg_d59_sync_gm_rationale_and_player_statement_sources():
+    """D59: executed GM trade rationales and public player statements are canonical ledger sources."""
+    import psycopg
+    _ensure_scratch_schema()
+    season = 2077
+    pid = 97001
+    with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM agent_loop_decisions WHERE season = %s", (season,))
+        cur.execute("DELETE FROM gm_trade_proposals WHERE season = %s", (season,))
+        cur.execute("DELETE FROM gm_profiles WHERE team_id IN "
+                    "(SELECT id FROM teams WHERE name = ANY(%s))",
+                    (['D59Source Name', 'D59Other Name'],))
+        _cleanup_test_season(cur, season, ('D59Source Name', 'D59Other Name'))
+        conn.commit()
+        tid, abbr = _new_team(cur, "D59Source", "DS1")
+        tid2, abbr2 = _new_team(cur, "D59Other", "DS2")
+        for team_id, gm in ((tid, "Silas Jessup"), (tid2, "Vera Greer")):
+            cur.execute("INSERT INTO gm_profiles(team_id, gm_name, start_season, risk_appetite, "
+                        "aggressiveness, pick_affinity, youth_bias, seed) "
+                        "VALUES (%s, %s, %s, 0.5, 0.5, 1.0, 0.0, 'seed')", (team_id, gm, season - 1))
+        cur.execute("INSERT INTO gm_trade_proposals(season, week, team_a_id, team_b_id, rationale_a, "
+                    "rationale_b, status, deal_hash) VALUES (%s, 3, %s, %s, %s, %s, 'EXECUTED', %s)",
+                    (season, tid, tid2,
+                     "Silas Jessup: We needed an edge rusher and he fits our timeline.",
+                     "We like the return and the pick fits our rebuild.", "deal-d59"))
+        cur.execute("INSERT INTO agent_loop_decisions(league_id, season, tick, kind, subject_key, options, "
+                    "policy_key, chosen_key, choice_source, text, visibility, facts) "
+                    "VALUES (0, %s, 3, 'LEAK', %s, '[]'::jsonb, 'LEAK_AND_COUNTER', 'LEAK_AND_COUNTER', "
+                    "'POLICY', %s, 'public', %s::jsonb)",
+                    (season, f"player:{pid}:leak",
+                     "I want a new deal done here and I have made my ask.",
+                     json.dumps({"player_id": pid, "player": "Dana Rivers", "position": "QB",
+                                 "team": "D59Source Name"})))
+        conn.commit()
+        try:
+            gs = ql.sync_gm_trade_rationales(cur, season=season, before_week=5)
+            ps = ql.sync_player_statements(cur, season=season)
+            assert gs["inserted"] == 2, gs
+            assert ps["inserted"] == 1, ps
+            rows = ql.fetch_ledger_quotes(cur, season=season)
+            gm_rows = [r for r in rows if r["source_kind"] == "gm_trade_rationale"]
+            assert {r["speaker_name"] for r in gm_rows} == {"Silas Jessup", "Vera Greer"}
+            silas = next(r for r in gm_rows if r["speaker_name"] == "Silas Jessup")
+            assert silas["text"] == "We needed an edge rusher and he fits our timeline."
+            assert silas["team_id"] == tid and silas["event"] == "trade_rationale"
+            assert silas["voiced_safe"] is True and silas["source_ref"].startswith("trade:")
+            player_row = next(r for r in rows if r["source_kind"] == "player_statement")
+            assert player_row["speaker_name"] == "Dana Rivers"
+            assert player_row["person_key"] == f"player:{pid}" and player_row["team_abbr"] == abbr
+            assert player_row["voiced_safe"] is True and player_row["event"] == "player_statement"
+            gate = ql.ledger_entries_for_gate(cur, season, 5)
+            assert {g["source_kind"] for g in gate} == {"gm_trade_rationale", "player_statement"}
+            art = ('Silas Jessup said, "We needed an edge rusher and he fits our timeline." '
+                   'Dana Rivers said, "I want a new deal done here and I have made my ask."')
+            ev = json.dumps({"team": "D59Source Name", "players": [
+                {"name": "Dana Rivers", "position": "QB", "team": "D59Source Name"}]})
+            res = groundedness.analyze(art, ev, ledger_quotes=gate, ledger_only=True)
+            assert res["issues"] == [], res["issues"]
+            assert all(q["provenance"] == "ledger" and q["voiced_safe"] for q in res["quotes"])
+            replay_g = ql.sync_gm_trade_rationales(cur, season=season, before_week=5)
+            replay_p = ql.sync_player_statements(cur, season=season)
+            assert replay_g["inserted"] == 0 and replay_g["skipped"] == 2
+            assert replay_p["inserted"] == 0 and replay_p["skipped"] == 1
+            cur.execute("UPDATE gm_trade_proposals SET rationale_b = %s WHERE deal_hash = 'deal-d59'",
+                        ("We like the return and the pick fits our rebuild better now.",))
+            changed = ql.sync_gm_trade_rationales(cur, season=season, before_week=5)
+            assert changed["superseded"] == 1 and changed["inserted"] == 1
+            cur.execute("DELETE FROM agent_loop_decisions WHERE season = %s", (season,))
+            retired = ql.sync_player_statements(cur, season=season)
+            assert retired["retired"] == 1
+        finally:
+            cur.execute("DELETE FROM agent_loop_decisions WHERE season = %s", (season,))
+            cur.execute("DELETE FROM gm_trade_proposals WHERE season = %s", (season,))
+            cur.execute("DELETE FROM gm_profiles WHERE team_id IN (%s, %s)", (tid, tid2))
+            _cleanup_test_season(cur, season, ('D59Source Name', 'D59Other Name'))
+            conn.commit()
+
+
+@_SCRATCH_SKIP
+def test_scratch_pg_d59_one_prior_season_only_strong_recency_weighting(monkeypatch):
+    """D59: current season primary, one prior season allowed and weighted down, never older/future."""
+    import psycopg
+    _ensure_scratch_schema()
+    season = 2076
+    monkeypatch.setenv("DATABASE_URL", DSN)
+    from newsroom import run_context as rc
+    from db.db_handler import DatabaseHandler
+    with psycopg.connect(DSN) as conn, conn.cursor() as cur:
+        _cleanup_test_season(cur, season, ('D59Weight Name',))
+        cur.execute("DELETE FROM quote_ledger_quotes WHERE season IN (%s, %s, %s, %s)",
+                    (season - 2, season - 1, season, season + 1))
+        cur.execute("DELETE FROM quote_ledger_cards WHERE season IN (%s, %s, %s, %s)",
+                    (season - 2, season - 1, season, season + 1))
+        conn.commit()
+        tid, abbr = _new_team(cur, "D59Weight", "DW1")
+        for season_i, week, speaker, text in (
+                (season - 2, 2, "Old Speaker", "Old season quote is not quotable now."),
+                (season - 1, 20, "Prior Speaker", "Prior season quote remains quotable once."),
+                (season, 3, "Current Speaker", "Current season quote is primary."),
+                (season + 1, 1, "Future Speaker", "Future season quote is never visible.")):
+            sp = {"speaker_type": "player", "speaker_id": week, "person_key": f"player:{season_i}",
+                  "speaker_name": speaker, "team_id": tid, "team_abbr": abbr}
+            st = ql.store_card(cur, {"team_id": tid, "team_abbr": abbr, "season": season_i, "week": week,
+                                     "speaker": sp, "topic": "recency", "quote_text": text,
+                                     "validation_status": "validated", "facts_packet_hash": "h",
+                                     "source_fact_ids": []})
+            assert st["quotes"] == 1
+        conn.commit()
+        try:
+            gate = ql.ledger_entries_for_gate(cur, season, 5)
+            assert [g["text"] for g in gate] == [
+                "Current season quote is primary.", "Prior season quote remains quotable once."]
+            assert gate[0]["recency_weight"] == 1.0 and gate[1]["recency_weight"] == ql.PRIOR_SEASON_WEIGHT
+            block = ql.brief_block(cur, tid, season, 5, limit=8)
+            assert [q["text"] for q in block["quotes"]] == [
+                "Current season quote is primary.", "Prior season quote remains quotable once."]
+            one = ql.brief_block(cur, tid, season, 5, limit=1)
+            assert [q["text"] for q in one["quotes"]] == ["Current season quote is primary."]
+            tok = rc.set_article_context(season, 5)
+            try:
+                out = json.loads(ql.get_quotes(abbr, season=season, week=5))
+                assert [q["text"] for q in out["quotes"]] == [
+                    "Current season quote is primary.", "Prior season quote remains quotable once."]
+                assert "Old season quote" not in json.dumps(out)
+                assert "Future season quote" not in json.dumps(out)
+            finally:
+                rc.reset_article_context(tok)
+            # prior-season quote passes the strict gate verbatim for its attributed speaker
+            res = groundedness.analyze('Prior Speaker said, "Prior season quote remains quotable once."',
+                                       "{}", ledger_quotes=gate, ledger_only=True)
+            assert res["issues"] == [] and res["quotes"][0]["voiced_safe"] is True
+            old = groundedness.analyze('Old Speaker said, "Old season quote is not quotable now."',
+                                       "{}", ledger_quotes=gate, ledger_only=True)
+            assert old["issues"][0]["check"] == "named_quote_ledger"
+        finally:
+            cur.execute("DELETE FROM quote_ledger_quotes WHERE season IN (%s, %s, %s, %s)",
+                        (season - 2, season - 1, season, season + 1))
+            cur.execute("DELETE FROM quote_ledger_cards WHERE season IN (%s, %s, %s, %s)",
+                        (season - 2, season - 1, season, season + 1))
+            cur.execute("DELETE FROM teams WHERE id = %s", (tid,))
             conn.commit()
