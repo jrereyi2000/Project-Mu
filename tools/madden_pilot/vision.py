@@ -548,6 +548,25 @@ def _usage_from_response(response: Any) -> tuple[float | None, float | None]:
     return pick("prompt_tokens", "input_tokens"), pick("completion_tokens", "output_tokens")
 
 
+def _is_ambiguous_numeric_host(host: str) -> bool:
+    """True for inet_aton-style numeric spellings, canonical IPs already excluded."""
+    name = host.rstrip(".")
+    if not name:
+        return False
+    labels = name.split(".")
+    if any(not label for label in labels):
+        return True
+    for label in labels:
+        if label.isdigit():
+            continue
+        if label.startswith("0x"):
+            body = label[2:]
+            if body and all(ch in "0123456789abcdef" for ch in body):
+                continue
+        return False
+    return True
+
+
 def _is_local_endpoint(url: str) -> bool:
     """True only for an explicit loopback/private/local OpenAI-compatible endpoint."""
     try:
@@ -561,7 +580,12 @@ def _is_local_endpoint(url: str) -> bool:
     try:
         return not ipaddress.ip_address(host).is_global
     except ValueError:
-        return "." not in host
+        pass
+    # Noncanonical numeric hosts (single decimal/hex/octal, short or dotted forms) are
+    # ambiguous network addresses, never a dotless local hostname.
+    if _is_ambiguous_numeric_host(host):
+        return False
+    return "." not in host
 
 
 def _normalised_endpoint(url: str) -> str:

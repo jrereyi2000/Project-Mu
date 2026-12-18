@@ -90,6 +90,12 @@ def _extract_openai_cost(usage_obj: Any) -> Dict[str, Any]:
 def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
     """Extract token counts (prompt, cached/miss, completion, reasoning) from OpenAI usage.
 
+    ``completion_tokens`` (or ``output_tokens``) is the inclusive completion count: OpenAI's
+    schema defines ``completion_tokens_details.reasoning_tokens`` as a breakdown of it, not an
+    extra count. ``output_tokens`` therefore already includes thinking and ``thinking_tokens``
+    stays a diagnostic breakdown. Only explicitly disjoint candidate/thought counts are summed
+    into ``output_tokens`` once.
+
     DeepSeek reports ``prompt_cache_hit_tokens`` / ``prompt_cache_miss_tokens`` and
     ``completion_tokens_details.reasoning_tokens``; its schema nests the cache fields
     under ``prompt_tokens_details`` but its example responses put them at the top
@@ -143,6 +149,20 @@ def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
     )
 
     p_tokens, c_tokens = int(p_tokens), int(c_tokens)
+    # Explicitly disjoint Google-shaped counts (candidates + thoughts) are the only shape that
+    # adds thoughts to output; OpenAI-shaped completion counts already include reasoning.
+    if (_usage_field(usage_obj, "completion_tokens") is None
+            and _usage_field(usage_obj, "output_tokens") is None):
+        candidates = _usage_field(usage_obj, "candidates_token_count")
+        if candidates is None:
+            candidates = _usage_field(usage_obj, "candidatesTokenCount")
+        if candidates is not None:
+            thoughts = _usage_field(usage_obj, "thoughts_token_count")
+            if thoughts is None:
+                thoughts = _usage_field(usage_obj, "thoughtsTokenCount")
+            c_tokens = int(candidates) + int(thoughts or 0)
+            if not thinking:
+                thinking = thoughts or 0
     cached = min(int(cached), p_tokens)
     uncached = int(uncached) if uncached else max(p_tokens - cached, 0)
     result = {
@@ -320,11 +340,10 @@ def _record_allowance(model: str, label: str, step_usage: Dict[str, Any]) -> Non
         tokens = {
             "input": step_usage.get("input_tokens"),
             "cached": step_usage.get("cached_tokens"),
-            # The ledger's output_tokens includes thinking tokens (same shape as go_transport's
-            # response_usage, which adds thoughtsTokenCount to candidates), so per-site reports add
-            # the two consistently.
-            "output": int(step_usage.get("output_tokens") or 0)
-                      + int(step_usage.get("thinking_tokens") or 0),
+            # output_tokens is already the inclusive completion total: OpenAI's completion_tokens
+            # includes reasoning_tokens (tracked separately as a diagnostic), so thinking is never
+            # added a second time. go_transport sums disjoint candidates + thoughts before recording.
+            "output": int(step_usage.get("output_tokens") or 0),
         }
         if step_usage.get("cache_write_tokens") is not None:
             tokens["cache_write"] = step_usage["cache_write_tokens"]

@@ -234,6 +234,57 @@ def test_structured_route_rejects_paid_defaults_and_direct_deepseek(tmp_path, mo
     assert built == []
 
 
+@pytest.mark.parametrize("url,expected", [
+    ("http://127.0.0.1:8000/v1", True),
+    ("http://localhost:8000/v1", True),
+    ("http://10.0.0.5:8000/v1", True),
+    ("http://192.168.1.10:8000/v1", True),
+    ("http://ollama:11434/v1", True),
+    ("https://8.8.8.8/v1", False),
+    ("http://134744072/v1", False),
+    ("http://0x08080808/v1", False),
+    ("http://010.010.010.010/v1", False),
+    ("http://0x08.0x08.0x08.0x08/v1", False),
+    ("http://134744072./v1", False),
+])
+def test_is_local_endpoint_rejects_ambiguous_numeric_hosts(url, expected):
+    assert vision._is_local_endpoint(url) is expected
+
+
+@pytest.mark.parametrize("backend,env_key", [
+    ("openai:local-vlm", "OPENAI_BASE_URL"),
+    ("deepseek:deepseek-flash", "OPENCODE_GO_BASE_URL"),
+])
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("host", [
+    "8.8.8.8", "134744072", "0x08080808", "010.010.010.010",
+    "0x08.0x08.0x08.0x08", "134744072.",
+])
+def test_structured_route_rejects_numeric_public_hosts_before_construction(
+        tmp_path, monkeypatch, backend, env_key, scheme, host):
+    png = make_png(tmp_path / "frame.png")
+    import openai
+    from newsroom.tool_loop import openai_loop
+    constructed = []
+
+    def fake_openai(**kwargs):
+        constructed.append(("sdk", kwargs))
+        return FakeChat()
+
+    def fake_build(*args, **kwargs):
+        constructed.append(("build", args, kwargs))
+        return FakeChat()
+
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+    monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
+    with pytest.raises(vision.VisionUnavailable):
+        vision.structured_call(
+            query(), png, backend=backend,
+            env={"MU_PILOT_VLM_CLOUD": "1", env_key: f"{scheme}://{host}/v1"})
+    assert constructed == []
+
+
 def test_structured_route_go_alias_without_network(tmp_path, monkeypatch):
     png = make_png(tmp_path / "frame.png")
     from newsroom.tool_loop import openai_loop

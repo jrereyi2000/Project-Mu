@@ -555,6 +555,11 @@ class TestOpenAIToolLoop(unittest.TestCase):
                                         "prompt_tokens_details": {"cached_tokens": 40},
                                         "completion_tokens": 5})
         self.assertEqual(derived["uncached_tokens"], 60)
+        # Only explicitly disjoint candidate/thought counts are added to output once.
+        disjoint = extract_openai_usage({"prompt_tokens": 100,
+                                         "candidates_token_count": 20,
+                                         "thoughts_token_count": 5})
+        self.assertEqual((disjoint["output_tokens"], disjoint["thinking_tokens"]), (25, 5))
 
     def test_usage_calls_expose_each_request(self):
         resp1 = MockResponse(
@@ -988,8 +993,60 @@ class TestGoAllowanceLedger(unittest.TestCase):
             line = self._ledger_lines(path)[0]
             self.assertEqual(line["input_tokens"], 100)
             self.assertEqual(line["cached_tokens"], 40)
-            self.assertEqual(line["output_tokens"], 25)        # output + thinking, ledger shape
+            self.assertEqual(line["output_tokens"], 20)        # inclusive completion once
+            self.assertEqual(line["input_tokens"] + line["output_tokens"], 120)
             self.assertEqual(line["cache_write_tokens"], 30)
+
+    def test_nested_reasoning_is_recorded_once_dict_and_sdk(self):
+        from openai.types.completion_usage import CompletionUsage
+        from newsroom.tool_loop.openai_loop import extract_openai_usage, _record_allowance
+        from tools import cache_usage_report as report
+        cases = []
+        for reasoning in (0, None, 5):
+            usage_dict = {
+                "prompt_tokens": 100, "completion_tokens": 20,
+                "opencode": {"allowance": 1.0e-05, "list_cost": 2.0e-05,
+                             "billing_source": "go"},
+            }
+            usage_kwargs = {
+                "prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120,
+                "opencode": {"allowance": 1.0e-05, "list_cost": 2.0e-05,
+                             "billing_source": "go"},
+            }
+            if reasoning is not None:
+                usage_dict["completion_tokens_details"] = {"reasoning_tokens": reasoning}
+                usage_kwargs["completion_tokens_details"] = {"reasoning_tokens": reasoning}
+            cases.append(("dict", reasoning, usage_dict))
+            cases.append(("sdk", reasoning, CompletionUsage(**usage_kwargs)))
+        for kind, reasoning, usage_obj in cases:
+            with self.subTest(kind=kind, reasoning=reasoning):
+                extracted = extract_openai_usage(usage_obj)
+                self.assertEqual(extracted["output_tokens"], 20)
+                self.assertEqual(extracted["thinking_tokens"], reasoning or 0)
+                with tempfile.TemporaryDirectory() as td:
+                    path = os.path.join(td, "go_allowance.jsonl")
+                    with mock.patch.dict(os.environ, {"MU_GO_ALLOWANCE_FILE": path}):
+                        _record_allowance("deepseek-v4.1-flash", "opencode-go", extracted)
+                    line = self._ledger_lines(path)[0]
+                    self.assertEqual(line["output_tokens"], 20)
+                    self.assertEqual(line["input_tokens"] + line["output_tokens"], 120)
+                    doc = report.summarize_ledger([line])
+                    self.assertEqual(doc["total"]["output_plus_thinking_tokens"], 20)
+
+    def test_loop_ledger_records_inclusive_completion_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "go_allowance.jsonl")
+            client = self._two_request_client(
+                prompt_tokens=100, completion_tokens=20, reasoning_tokens=5)
+            with mock.patch.dict(os.environ, {"MU_GO_ALLOWANCE_FILE": path}):
+                result = self._run(client, provider="opencode-go")
+            self.assertEqual(result.text, "Done")
+            lines = self._ledger_lines(path)
+            self.assertEqual(len(lines), 2)
+            for line in lines:
+                self.assertEqual(line["input_tokens"], 100)
+                self.assertEqual(line["output_tokens"], 20)
+                self.assertEqual(line["input_tokens"] + line["output_tokens"], 120)
 
     def test_loop_writes_nothing_without_an_allowance(self):
         with tempfile.TemporaryDirectory() as td:
