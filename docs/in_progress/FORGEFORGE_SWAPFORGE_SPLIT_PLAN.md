@@ -74,6 +74,11 @@ pyproject.toml
 - **W2 `swapforge-core`** (builder, launched 2026-12-17): image swap on local
   InsightFace `inswapper_128`, identity gate enforcement, QA, CLI, one captured
   fixture identity/target pair.
+- **W2.5 `swapforge-quality`** — DONE `b37b5932`: skin/beard/headwear/jewellery QA.
+  Gates pass; eyeball fails on rectangular seams, stubble and surviving target hair.
+- **W2.6 `swapforge-composite`** (launched 2026-12-18): landmark contour mask,
+  Poisson blend, two-sided skin transfer, beard inpaint, pack-hair matte, real
+  seam metrics. Video stays blocked until this passes eyeball review.
 - **W3** video: shot split, tracking, temporal pass, occlusion repair.
 - **W4** Mu adapter: profile/phone mapping and repository hooks.
 
