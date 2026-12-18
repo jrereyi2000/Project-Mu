@@ -250,3 +250,117 @@ def test_full_mode_performs_no_dossier_cache_or_compaction(monkeypatch):
     assert "chars_before" not in entry
     assert "TRUNCATED" not in entry["result"]
     assert entry["result"].endswith("-TAIL")
+
+
+def test_hybrid_prompts_keep_every_house_rule_from_split_constant(dispatcher):
+    from newsroom.tool_loop.evidence_prompt import HOUSE_RULES, sanitize_tool_mentions
+    cases = [
+        ("national", "BARNWELL", "MACRO_SLATE_RECAP", None),
+        ("beat", "LOCAL_BEAT_REPORTER", "LOCAL_POSTGAME_REPORT_CARD", 12),
+        ("fantasy", list(dispatcher.fantasy_writers)[0], "FANTASY_START_SIT", None),
+    ]
+    for kind, archetype, article_type, team in cases:
+        base = {"season": 2036, "publication_week": 18, "recap_week": 17}
+        full = dispatcher.compile_agent_prompt(
+            "A", archetype, "m", "@H", "N", team, dict(base), 2036, 18, "ARTICLE",
+            article_type=article_type)
+        slim = dispatcher.compile_agent_prompt(
+            "A", archetype, "m", "@H", "N", team, dict(base), 2036, 18, "ARTICLE",
+            article_type=article_type, evidence_mode="dossier_slim", dossier=_dossier(article_type))
+        planner = dispatcher.compile_agent_prompt(
+            "A", archetype, "m", "@H", "N", team, dict(base), 2036, 18, "ARTICLE",
+            article_type=article_type, evidence_mode="planner_writer", dossier=_dossier(article_type))
+        slim_text = slim["system_instruction"] + slim["task_instruction"]
+        plan_text = planner["system_instruction"] + planner["task_instruction"]
+        for line in HOUSE_RULES[kind].splitlines():
+            line = line.strip()
+            if not line or line.startswith(("CRITICAL", "FANTASY DESK RULES")):
+                continue
+            assert sanitize_tool_mentions(line, slim["tool_names"]) in slim_text
+            assert sanitize_tool_mentions(line, []) in plan_text
+        # the full prompt still has its original rule set (byte-identical path)
+        full_text = full["system_instruction"] + full["task_instruction"]
+        assert "Never invent a prospect" in full_text or kind != "national"
+        assert "Never mention simulations" in full_text or kind != "fantasy"
+
+
+def test_fact_gate_partial_rule_and_payload_for_compacted_evidence(monkeypatch):
+    from types import SimpleNamespace
+    from newsroom import fact_gate
+    seen = []
+
+    class FakeChecker:
+        models = None
+
+        def __init__(self):
+            self.models = self
+
+        def generate_content(self, model, contents, config):
+            seen.append(config.system_instruction)
+            return SimpleNamespace(text='{"claims": [], "note": "ok"}', candidates=[],
+                                   usage_metadata=None)
+
+    monkeypatch.setattr(fact_gate, "client_for_model", lambda model: (FakeChecker(), None))
+    monkeypatch.delenv("MU_NO_LLM", raising=False)
+    monkeypatch.delenv("FACT_GATE_ARTICLES", raising=False)
+    monkeypatch.setenv("FACT_GATE_REWRITE", "0")
+    dispatcher = _hybrid_dispatcher(monkeypatch, [])
+    chat = SimpleNamespace(send_message=lambda *a, **k: None)
+    _status, payload, _text = dispatcher._apply_fact_gate(
+        chat, "Article body.", "BRIEF\n\nTOOL get_record_book(season=2036):\n[TRUNCATED: 14000 of 22000 chars omitted]",
+        [], evidence_partial=True)
+    assert payload is not None and payload["truncated"] is True
+    assert any("PARTIAL" in rubric for rubric in seen)
+    seen.clear()
+    _status, payload2, _text = dispatcher._apply_fact_gate(
+        chat, "Article body.", "BRIEF\n\nTOOL get_record_book(season=2036):\nwhole evidence",
+        [], evidence_partial=False)
+    assert payload2 is not None and payload2["truncated"] is False
+    assert all("PARTIAL" not in rubric for rubric in seen)
+
+
+def test_full_run_capture_keeps_exact_22k_tool_text_for_runner_evidence(monkeypatch):
+    from tests.test_swarm_capture import _Client
+    big = "HEAD-" + ("B" * 22000) + "-TAIL"
+
+    def get_weekly_slate(*args, **kwargs):
+        """Weekly slate."""
+        return big
+    get_weekly_slate.__name__ = "get_weekly_slate"
+    dispatcher = _hybrid_dispatcher(monkeypatch, [get_weekly_slate])
+    prompt = {
+        "agent_id": "BARNWELL", "display_name": "Tester", "handle": "@TESTER", "archetype": "BARNWELL",
+        "content_type": "ARTICLE", "article_type": "MACRO_SLATE_RECAP", "article_type_name": "Recap",
+        "slot": "Hero Slot", "system_instruction": "Write.", "task_instruction": "Write the recap.",
+    }
+    capture = {}
+    with mock.patch("db.llm_usage.UsageMeter.record"):
+        dispatcher._execute_agent(
+            prompt, 2036, 18, None, live=True, model="glm-5.3-flash", save_to_db=False,
+            client=_Client(["# Headline\n\n> **EXCERPT:** x\n\nBody."]), capture=capture,
+            capture_full_tool_text=True,
+        )
+    entry = capture["tool_calls"][0]
+    assert len(entry["result"]) == 12000          # production trace stays bounded
+    assert entry["full_result"] == big            # runner evidence keeps the exact sent text
+
+
+def test_pinned_slim_fallback_list_and_every_other_type_is_slim():
+    from newsroom.tool_loop.evidence_prompt import slim_tool_plan
+    article_types = load_article_types()
+    allowed = {
+        "POWER_RANKINGS": "full-loop fallback",
+        "SLATE_LOOKAHEAD_PREDICTIONS": "full-loop fallback",
+        "PLAYOFF_PREDICTOR": "full-loop fallback",
+        "NATIONAL_OPINION_COLUMN": "full-loop fallback",
+        "SUPER_BOWL_ROUNDTABLE_CONSENSUS": "full-loop fallback",
+        "FRANCHISE_STATE_OF_THE_UNION": "directive names too many tools",
+    }
+    known = set(KNOWN_TOOL_NAMES) | {"get_quotes"}
+    fallback = {}
+    for article_type in article_types:
+        plan = slim_tool_plan(article_type, known_tool_names=known)
+        if plan["fallback_full"]:
+            fallback[article_type] = plan["reason"]
+    assert fallback == allowed
+    assert len(article_types) - len(fallback) == 62

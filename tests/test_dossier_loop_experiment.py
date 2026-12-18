@@ -206,7 +206,7 @@ def test_dry_run_offline_no_network_writes_e1_contract_and_is_blocked_on_error(t
         FakeDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["full", "dossier_slim"],
         out_dir=str(tmp_path / "live_blocked"), tool_runner=bad_runner,
         writer_client_factory=lambda *a: client_calls.append(a) or object(),
-        allowance_fn=lambda: None,
+        allowance_fn=lambda: _usage_payload(),
     )
     assert live["ok"] is False and client_calls == []
 
@@ -253,16 +253,30 @@ def test_blind_packet_strips_model_names_and_shuffles_deterministically(tmp_path
 
 # ------------------------------------------------------------------------------------ guards / failures
 
+def _usage_payload(rolling=5.0, weekly=5.0, monthly=5.0, *, resets_at="2099-01-01T00:00:00Z",
+                   source="api", stale=False):
+    """Build a usage payload with the real tools.go_usage._api_report shape."""
+    from tools import go_usage
+    windows = {w: {"percent": pct, "resets_at": resets_at}
+               for w, pct in (("rolling", rolling), ("weekly", weekly), ("monthly", monthly))}
+    thresholds = {"rolling": 85.0, "weekly": 99.0, "monthly": 95.0}
+    now = __import__("datetime").datetime(2026, 12, 18, tzinfo=__import__("datetime").timezone.utc)
+    try:
+        _code, _msg, out = go_usage._api_report(windows, thresholds, now)
+    except Exception:
+        out = {w: {"percent": pct, "resets_at": resets_at} for w, pct in
+               (("rolling", rolling), ("weekly", weekly), ("monthly", monthly))}
+    return {"source": source, "stale": stale, "windows": out}
+
+
 def test_allowance_and_budget_guards_refuse_before_a_cell(tmp_path, monkeypatch):
     assert DLE.budget_guard(12.0, 12.0)
     assert DLE.budget_guard(11.0, 12.0, next_estimate_usd=2.0)
     assert DLE.budget_guard(1.0, 12.0, next_estimate_usd=2.0) is None
-    over = {"windows": {"five_hour": {"percent": 30}, "weekly": {"percent": 10},
-                        "monthly": {"percent": 10}}}
+    over = _usage_payload(rolling=30, weekly=10, monthly=10)
     reason = DLE.allowance_guard("glm-5.3-flash", over)
-    assert reason and "five_hour" in reason
-    under = {"windows": {"five_hour": {"percent": 5}, "weekly": {"percent": 10},
-                         "monthly": {"percent": 10}}}
+    assert reason and "rolling" in reason
+    under = _usage_payload(rolling=5, weekly=10, monthly=10)
     assert DLE.allowance_guard("glm-5.3-flash", under) is None
     client_calls = []
     monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
@@ -273,7 +287,7 @@ def test_allowance_and_budget_guards_refuse_before_a_cell(tmp_path, monkeypatch)
         allowance_fn=lambda: over,
     )
     assert result["ok"] is False and client_calls == []
-    assert "five_hour" in result["blocked"][0]["reason"]
+    assert "rolling" in result["blocked"][0]["reason"]
 
 
 def test_failed_cell_retains_cost_in_yield_denominator(tmp_path, monkeypatch):
@@ -288,7 +302,7 @@ def test_failed_cell_retains_cost_in_yield_denominator(tmp_path, monkeypatch):
     result = DLE.run_live(
         FailingDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
         out_dir=out, tool_runner=FakeTools(), writer_model="glm-5.3-flash",
-        writer_client_factory=lambda *a: object(), allowance_fn=lambda: None,
+        writer_client_factory=lambda *a: object(), allowance_fn=lambda: _usage_payload(),
         budget_usd=12.0,
     )
     assert result["ok"] is True
@@ -318,3 +332,239 @@ def test_replay_rebuilds_artifacts_from_existing_results(tmp_path):
     for name in ("blind_read.md", "answer_key.json", "grounding.csv", "veracity.jsonl"):
         assert (run / name).exists()
     assert "full" not in (run / "blind_read.md").read_text()
+
+
+# ------------------------------------------------------------------------------------ M-5801 regressions
+
+def test_allowance_guard_fails_closed_on_every_window_and_bad_payload():
+    import datetime as _dt
+    bad = [
+        _usage_payload(rolling=25, weekly=1, monthly=1),
+        _usage_payload(rolling=1, weekly=50, monthly=1),
+        _usage_payload(rolling=1, weekly=1, monthly=25),
+        None,
+        {"windows": {}},                       # missing windows
+        _usage_payload(rolling=None, weekly=1, monthly=1),   # null percent
+        _usage_payload(resets_at="2020-01-01T00:00:00Z"),    # stale resets_at
+        {"source": "api", "stale": True, "windows": _usage_payload()["windows"]},
+    ]
+    for payload in bad:
+        assert DLE.allowance_guard("glm-5.3-flash", payload) is not None
+    assert DLE.allowance_guard("glm-5.3-flash", _usage_payload()) is None
+
+
+def test_fail_closed_guards_make_zero_writer_planner_checker_requests(tmp_path, monkeypatch):
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    payloads = [
+        _usage_payload(rolling=25, weekly=1, monthly=1),
+        _usage_payload(rolling=1, weekly=50, monthly=1),
+        _usage_payload(rolling=1, weekly=1, monthly=25),
+        None,
+        _usage_payload(rolling=None, weekly=1, monthly=1),
+        _usage_payload(resets_at="2020-01-01T00:00:00Z"),
+    ]
+    for idx, payload in enumerate(payloads):
+        writer_calls, planner_calls = [], []
+        result = DLE.run_live(
+            FakeDispatcher(), season=2036, week=18, slots=["Hero Slot"],
+            arms=["full", "dossier_slim"], out_dir=str(tmp_path / f"blocked_{idx}"),
+            tool_runner=FakeTools(),
+            writer_client_factory=lambda *a: writer_calls.append(a) or object(),
+            planner_client_factory=lambda *a: planner_calls.append(a) or object(),
+            allowance_fn=lambda p=payload: p,
+        )
+        assert result["ok"] is False
+        assert result["results"] == []
+        assert writer_calls == [] and planner_calls == []
+
+    # a model with no price row is refused before any request
+    writer_calls = []
+    unpriced = DLE.run_live(
+        FakeDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+        out_dir=str(tmp_path / "unpriced"), tool_runner=FakeTools(),
+        writer_model="deepseek-v4.1-pro",
+        writer_client_factory=lambda *a: writer_calls.append(a) or object(),
+        allowance_fn=lambda: _usage_payload(),
+    )
+    assert unpriced["ok"] is False and writer_calls == []
+    assert "no price row" in unpriced["blocked"][0]["reason"]
+
+
+def test_budget_reserves_worst_case_per_request_and_unreported_usage_keeps_it():
+    guard = DLE.SpendGuard(budget_usd=12.0, request_reserve_usd=0.02, spent_usd=11.99)
+    calls = []
+
+    class Writer:
+        def __init__(self):
+            self.chats = self
+        def create(self, **kwargs):
+            return self
+        def send_message(self, text):
+            calls.append(text)
+            return object()
+
+    wrapped = guard.wrap_writer_client(Writer(), "glm-5.3-flash")
+    chat = wrapped.chats.create(model="glm-5.3-flash")
+    with pytest.raises(DLE.SpendGuardError):
+        chat.send_message("first request")
+    assert calls == []
+
+    # second request of a cell / a retry: the first unreported call keeps its reservation
+    guard2 = DLE.SpendGuard(budget_usd=12.0, request_reserve_usd=0.02, spent_usd=11.97)
+    guard2.begin_cell()
+    class FailingWriter:
+        def __init__(self):
+            self.chats = self
+        def create(self, **kwargs):
+            return self
+        def send_message(self, text):
+            calls.append(text)
+            raise RuntimeError("transport reset")
+
+    w2 = guard2.wrap_writer_client(FailingWriter(), "glm-5.3-flash")
+    c2 = w2.chats.create(model="glm-5.3-flash")
+    with pytest.raises(RuntimeError):
+        c2.send_message("attempt 1")
+    assert guard2.spent_usd == pytest.approx(11.99)
+    with pytest.raises(DLE.SpendGuardError):
+        c2.send_message("attempt 2 (retry)")
+    assert calls == ["attempt 1"]
+
+    # planner call: wrapped OpenAI client reserves before create()
+    guard3 = DLE.SpendGuard(budget_usd=12.0, request_reserve_usd=0.02, spent_usd=11.99)
+    planner_calls = []
+
+    class Planner:
+        class _Completions:
+            def create(self, **kwargs):
+                planner_calls.append(kwargs)
+                return object()
+        def __init__(self):
+            self.chat = type("C", (), {"completions": Planner._Completions()})()
+
+    pw = guard3.wrap_openai_client(Planner(), "deepseek-v4.1-flash")
+    with pytest.raises(DLE.SpendGuardError):
+        pw.chat.completions.create(model="deepseek-v4.1-flash")
+    assert planner_calls == []
+
+
+def test_allowance_is_reread_before_every_cell(tmp_path, monkeypatch):
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    seq = iter([_usage_payload(rolling=5), _usage_payload(rolling=99)])
+    result = DLE.run_live(
+        FakeDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+        out_dir=str(tmp_path / "reread"), tool_runner=FakeTools(), repeats=3,
+        writer_client_factory=lambda *a: object(),
+        allowance_fn=lambda: next(seq, _usage_payload(rolling=99)),
+    )
+    assert result["ok"] is False
+    assert len(result["results"]) == 1                 # exactly one cell ran
+    assert "rolling" in result["blocked"][0]["reason"]
+
+
+def test_leakage_allows_safe_upcoming_fixtures_and_flags_real_future_results():
+    from newsroom.dossier import DEFAULT_FRESHNESS
+
+    def sec(section_id, value, as_json=True):
+        card = {"value": json.dumps(value) if as_json else value}
+        return {"freshness": dict(DEFAULT_FRESHNESS),
+                "sections": [{"id": section_id, "source": {"args": {}}, "cards": [card]}]}
+
+    safe = {"week": 18, "game_id": 9, "matchup": "vs X", "outcome": "UPCOMING",
+            "margin": None, "status": "SCHEDULED"}
+    assert DLE.leakage_findings(sec("team_schedule", safe), 2036, 18)["ok"] is True
+    for bad in ({"week": 18, "matchup": "vs X", "outcome": "W 31-10"},
+                {"week": 18, "matchup": "vs X", "outcome": "W 31-10", "game_id": 9},
+                {"week": 18, "home_score": 24},
+                {"week": 18, "away_score": 21, "game_id": 9},
+                {"week": 18, "margin": 7},
+                {"week": 18, "margin": 7, "game_id": 9}):
+        assert DLE.leakage_findings(sec("team_schedule", bad), 2036, 18)["ok"] is False
+    prose = "Beat Dallas 31-10 in Week 18"
+    assert DLE.leakage_findings(sec("team_context", prose, as_json=False), 2036, 18)["ok"] is False
+    # cap raised to 100: safe upcoming rows still pass, a real result anywhere fails
+    cards = [{"value": json.dumps(safe)} for _ in range(100)]
+    ok = {"freshness": dict(DEFAULT_FRESHNESS),
+          "sections": [{"id": "team_schedule", "source": {"args": {}}, "cards": cards}]}
+    assert DLE.leakage_findings(ok, 2036, 18)["ok"] is True
+    cards[-1] = {"value": json.dumps({"week": 18, "matchup": "vs X", "outcome": "W 31-10"})}
+    assert DLE.leakage_findings(ok, 2036, 18)["ok"] is False
+    # publication-week transactions moves stay allowed
+    move = {"week": 18, "type": "SIGNED", "player": "WR Otis Jones"}
+    assert DLE.leakage_findings(sec("transactions", move), 2036, 18)["ok"] is True
+
+
+def test_runner_reports_fallback_full_per_cell_and_refuses_a_mostly_fallback_b_arm(tmp_path, monkeypatch):
+    job = _job()
+    job["article_type_id"] = "POWER_RANKINGS"
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [job])
+    result = DLE.dry_run(
+        FakeDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["dossier_slim"],
+        out_dir=str(tmp_path / "fallback"), tool_runner=FakeTools(), db_fingerprint="db-sha",
+    )
+    assert result["ok"] is False
+    assert any("fallback_full" in b["reason"] for b in result["blocked"])
+    cells = json.loads(open(os.path.join(result["out_dir"], "preflight.json")).read())["cells"]
+    assert cells[0]["fallback_full"] is True
+    manifest = json.loads(open(os.path.join(result["out_dir"], "manifest.json")).read())
+    assert manifest["jobs"][0]["fallback_full"] is True
+    assert manifest["db_fingerprint"] == "db-sha"
+
+
+def test_nondeterministic_tool_fails_determinism_preflight(tmp_path, monkeypatch):
+    import itertools
+    ctr = itertools.count()
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    result = DLE.dry_run(
+        FakeDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["dossier_slim"],
+        out_dir=str(tmp_path / "nondet"),
+        tool_runner=lambda name, args: f"value: {next(ctr)}", db_fingerprint="db-sha",
+    )
+    assert result["ok"] is False
+    assert any("deterministic" in b["reason"] for b in result["blocked"])
+
+
+def test_budget_stop_writes_manifest_spend_stop_reason_and_article_packet(tmp_path, monkeypatch):
+    class ExpensiveDispatcher(FakeDispatcher):
+        def _execute_agent(self, prompt, season, week, team_id, **kwargs):
+            kwargs["capture"]["text"] = "ARTICLE-BODY-TEXT"
+            kwargs["capture"]["usage_calls"] = [{"input_tokens": 100_000_000,
+                                                 "cached_tokens": 0, "output_tokens": 0,
+                                                 "thinking_tokens": 0}]
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    out = str(tmp_path / "budget_stop")
+    result = DLE.run_live(
+        ExpensiveDispatcher(), season=2036, week=18, slots=["Hero Slot"],
+        arms=["full", "dossier_slim"], out_dir=out, tool_runner=FakeTools(),
+        writer_model="glm-5.3-flash", writer_client_factory=lambda *a: object(),
+        allowance_fn=lambda: _usage_payload(), budget_usd=1.0,
+    )
+    assert result["ok"] is False
+    assert len(result["results"]) == 1
+    manifest = json.loads(open(os.path.join(out, "manifest.json")).read())
+    assert manifest["dry_run"] is False
+    assert manifest["spent_usd"] > 0
+    assert manifest["stop_reason"]
+    blind = open(os.path.join(out, "blind_read.md")).read()
+    assert "ARTICLE-BODY-TEXT" in blind
+    assert len(open(os.path.join(out, "usage.jsonl")).read().splitlines()) == 1
+
+
+def test_runner_record_evidence_uses_full_uncut_tool_text(tmp_path, monkeypatch):
+    big = "HEAD-" + ("Z" * 22000) + "-TAIL"
+    class CaptureDispatcher(FakeDispatcher):
+        def _execute_agent(self, prompt, season, week, team_id, **kwargs):
+            kwargs["capture"]["text"] = "article"
+            kwargs["capture"]["tool_calls"] = [
+                {"name": "get_record_book", "args": {}, "result": big[:12000], "full_result": big}]
+            kwargs["capture"]["usage_calls"] = [{"input_tokens": 10, "cached_tokens": 0,
+                                                 "output_tokens": 1, "thinking_tokens": 0}]
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    result = DLE.run_live(
+        CaptureDispatcher(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+        out_dir=str(tmp_path / "evidence"), tool_runner=FakeTools(),
+        writer_model="glm-5.3-flash", writer_client_factory=lambda *a: object(),
+        allowance_fn=lambda: _usage_payload(), budget_usd=12.0,
+    )
+    assert result["ok"] is True
+    assert big in result["results"][0]["evidence"]

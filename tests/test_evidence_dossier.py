@@ -193,18 +193,28 @@ def test_latest_only_fields_labelled_identically_and_cutoff_context_applied():
 
 def test_omissions_recorded_for_row_cap_and_max_chars_never_silent():
     rows = {"cards": [{"label": f"row {i}", "value": i} for i in range(60)]}
-    runner = FakeRunner(results={"get_player_season_stats": rows})
+    # M-5801 M2: required sections have no card cap; optional sections still cap and name what was cut.
+    required_runner = FakeRunner(results={"get_player_season_stats": rows})
     dossier = build_article_dossier(
         slot="Slot 4", brief={"season": 2036, "publication_week": 18, "player": "P. Player"},
-        season=2036, week=18, article_type="PLAYER_DEEP_PROFILE", tool_runner=runner,
+        season=2036, week=18, article_type="PLAYER_DEEP_PROFILE", tool_runner=required_runner,
     )
-    from newsroom.dossier import DEFAULT_MAX_CARDS_PER_SECTION
     section = next(s for s in dossier["sections"] if s["id"] == "player_season_stats")
-    assert section["omissions"]["omitted_rows"] == 60 - DEFAULT_MAX_CARDS_PER_SECTION
-    assert section["omissions"]["reason"] == "row cap"
-    assert section["omissions"]["expand_tool"] == "get_player_season_stats"
-    assert dossier["stats"]["omitted_rows"] >= 60 - DEFAULT_MAX_CARDS_PER_SECTION
-    assert "OMISSIONS" in render_dossier_block(dossier)
+    assert len(section["cards"]) == 60
+    assert "omissions" not in section
+
+    # transactions is optional in the recap family: 60 rows cap at 15 and name the omitted rows
+    from newsroom.dossier import DEFAULT_MAX_CARDS_PER_SECTION
+    tx_rows = {"cards": [{"label": f"move {i}", "value": f"Week 1 SIGNED player {i}"} for i in range(60)]}
+    optional_runner = FakeRunner(results={"get_league_transactions": tx_rows})
+    recap = build_article_dossier(**RECAP_JOB, tool_runner=optional_runner)
+    tx = next(s for s in recap["sections"] if s["id"] == "transactions")
+    assert tx["omissions"]["omitted_rows"] == 60 - DEFAULT_MAX_CARDS_PER_SECTION
+    assert tx["omissions"]["reason"] == "row cap"
+    assert tx["omissions"]["expand_tool"] == "get_league_transactions"
+    assert tx["omissions"]["omitted_labels"]
+    assert recap["stats"]["omitted_rows"] >= 60 - DEFAULT_MAX_CARDS_PER_SECTION
+    assert "OMISSIONS" in render_dossier_block(recap)
 
     capped = build_article_dossier(**RECAP_JOB, tool_runner=FakeRunner(), max_chars=1200)
     assert capped.get("omissions")
@@ -267,3 +277,85 @@ def test_quote_ledger_section_uses_ledger_only_and_never_invents_quotes():
     assert no_ledger["quotes"]["available"] is False
     assert "no named quotes" in no_ledger["quotes"]["note"].lower()
     assert not any(s["id"] == "quotes" for s in no_ledger["sections"])
+
+
+def _real_shape_runner():
+    teams = [f"Team{i:02d}" for i in range(32)]
+    standings = {"season": 2036, "standings": {}}
+    for conf in ("AFC", "NFC"):
+        for div in ("East", "North", "South", "West"):
+            standings["standings"][f"{conf} {div}"] = [
+                {"team": teams[(len(standings["standings"]) * 4 + i) % 32], "team_id": i,
+                 "record": "8-8", "win_pct": 0.5, "points_for": 400, "points_against": 380,
+                 "point_differential": "+20"} for i in range(4)]
+    games = [{"game_id": 1000 + i, "matchup": f"Away{i:02d} 24 @ Home{i:02d} 21",
+              "status": "COMPLETED", "away_team": f"Away{i:02d} (ID: {i})",
+              "home_team": f"Home{i:02d} (ID: {i + 16})", "away_score": 24, "home_score": 21,
+              "margin": 3, "excitement_index": 80.0} for i in range(16)]
+    eff = {"season": 2036, "scale_note": "scale " * 60,
+           "teams": [{"team": t, "team_id": i, "record": "8-8", "points_for": 400,
+                      "points_against": 380, "pythagorean_wins": 8.1, "pyth_luck": 0.2,
+                      "pace_production": 70.5, "pass_yds_per_game": 240.2,
+                      "rush_yds_per_game": 110.4, "giveaways_per_game": 0.8,
+                      "takeaways_per_game": 1.0, "turnover_margin": 3,
+                      "situational": "3rd 41.2% (rank 12); 4th 50% (rank 8); RZ 55% (rank 10)"}
+                     for i, t in enumerate(teams)]}
+    rb = {"season": 2036,
+          "nfl_all_time_records": [{"category": f"cat{i}", "label": f"Record label {i}",
+                                    "value": 5000 + i, "holder": f"Player {i}",
+                                    "season": 2020 + i % 15, "team": teams[i % 32]}
+                                   for i in range(60)],
+          "records_set_this_season": [{"type": "nfl_record", "result": "broke",
+                                       "category": f"c{i}", "label": f"Label {i}",
+                                       "holder": f"Player {i}", "team": teams[i % 32],
+                                       "value": 100 + i, "previous_record": 90 + i,
+                                       "week": i % 17 + 1} for i in range(20)],
+          "record_scope_note": "scope " * 40}
+    tx = {"season": 2036, "count": 540, "trades": [f"Week {i} trade text" for i in range(10)],
+          "moves": [f"Week 18 SIGNED move {i}" for i in range(44)]}
+    schedule = [{"week": w, "game_id": 2000 + w, "matchup": f"vs Opp{w} (ID: {w})",
+                 "outcome": (f"W {20 + w}-10" if w < 10 else "UPCOMING"),
+                 "margin": (10 + w if w < 10 else None),
+                 "status": ("COMPLETED" if w < 10 else "SCHEDULED")} for w in range(1, 19)]
+    payloads = {"get_weekly_slate": games, "get_season_standings": standings,
+                "get_team_efficiency_profile": eff, "get_record_book": rb,
+                "get_league_transactions": tx, "get_team_season_schedule": {
+                    "team": "Vikings", "season": 2036, "season_schedule": schedule}}
+
+    def runner(name, args):
+        if name in payloads:
+            return json.dumps(payloads[name])
+        return {"cards": [{"label": name, "value": "ok"}]}
+
+    return runner, teams, games
+
+
+def test_real_shape_dossier_keeps_all_teams_games_and_latest_schedule_within_target():
+    from tools.dossier_loop_experiment import leakage_findings
+    runner, teams, games = _real_shape_runner()
+    dossier = build_article_dossier(
+        slot="Hero Slot", brief={"season": 2036, "publication_week": 18, "recap_week": 17,
+                                 "team_id": 12},
+        season=2036, week=18, article_type="MACRO_SLATE_RECAP", tool_runner=runner,
+    )
+    rendered = render_dossier_block(dossier)
+    assert all(team in rendered for team in teams)
+    assert all(f"Away{i:02d}" in rendered for i in range(16))
+    assert len(rendered) <= 30000
+    for section in dossier["sections"]:
+        if section["id"] in dossier["template"]["required_sections"]:
+            assert "omissions" not in section
+
+    local = build_article_dossier(
+        slot="Slot 6", brief={"season": 2036, "publication_week": 10, "recap_week": 9,
+                              "team_id": 12},
+        season=2036, week=10, article_type="LOCAL_POSTGAME_REPORT_CARD",
+        slot_target={"team_id": 12, "opponent_team_id": 5}, tool_runner=runner,
+    )
+    sched = next(s for s in local["sections"] if s["id"] == "team_schedule")
+    sched_rows = [c for c in sched["cards"] if isinstance(c.get("row"), dict) and "week" in c["row"]]
+    assert len(sched_rows) == 18
+    assert sched_rows[0]["row"]["week"] == 18        # newest first
+    rendered_local = render_dossier_block(local)
+    assert "week=9" in rendered_local and "W 29-10" in rendered_local
+    assert leakage_findings(local, 2036, 10)["ok"] is True

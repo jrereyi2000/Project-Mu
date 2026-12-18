@@ -23,6 +23,73 @@ ARTICLE_TYPES_PATH = os.path.join(CONFIG_DIR, "article_types.json")
 TOOL_TOKEN_RE = re.compile(r"\b(?:get_[a-z0-9_]+|check_trade_package|search_league_memory)\b")
 KNOWN_TOOL_NAMES = frozenset(READ_ONLY_TOOLS)
 
+# M-5801 M1: the writer guideline blocks mix research/tool instructions with house rules. Hybrid
+# modes replace only the research half with `research_directives_for(...)`; the non-tool house
+# rules below are carried into slim and planner prompts so the arms compare evidence modes, not
+# different rule sets. Full mode keeps the original guideline strings byte-for-byte.
+HOUSE_RULES = {
+    "national": """
+CRITICAL HOUSE RULES (NATIONAL WRITER — carried in every evidence mode):
+- Never invent a prospect or fill in a field it leaves null.
+- A rumor is only ever reported as a rumor, never as done; only these rumors may be described as actual talks.
+- Only a package that passes may appear, built from real players and picks with the terms the tool shows, and framed as your own idea, never as reported talks.
+- CONTRACT FACTS RULE: moves, contract terms and cap figures come only from these three tools or the Assignment Brief, and only when they matter to your subject: most articles carry no cap numbers at all. Years and totals are fact. A figure marked `est.` is a projected year of a new deal: hedge it in prose ("roughly", "projected", "about"). An estimated cap row is approximate. Never fill in what a tool says is "not known" (no guaranteed money, incentive details or option years). Invent the colour freely (how talks went, an agent's stance, unnamed, unpriced interest from other teams, locker-room reaction) but never a term, a figure or a move.
+
+3. DEFENSIVE DATA: Defense and special teams now have real season numbers: tackles, sacks, tackles for loss, interceptions, pass deflections, forced fumbles and recoveries, defensive TDs, kicking, punting and returns, plus sacks allowed for linemen and sacks taken by quarterbacks. Use them to back defensive claims with named players. The limits: Madden lists only its leaders in each category, so a player with no line has unknown numbers (not zeros); listed defenders don't add up to a team total, so never sum them into team sacks or takeaways; and pressures, blitzes, coverage, snap counts and targets aren't recorded, so never give them as numbers or rates. Describing them in words is fine when it fits the box score and the game script: a pass rush that lived in the backfield, a corner who blanketed his man, a defense that brought more heat after halftime. COACHING TENDENCIES: `get_coach_profile` and the `coaching_matchup` block of `get_matchup_edges` give each head coach's schemes and three tendencies (pass lean, fourth-down aggressiveness, man coverage) as Low / Medium / High against the league. Pass lean and fourth-down aggressiveness are measured from this league's results (allowing for the score), so you can state them as what the team does ("one of the league's most aggressive fourth-down teams"). Man coverage is the staff's real-world philosophy, not measured here: present it as reputation ("a staff known for zone"), never as what the defense has done this season. There is no blitz data, so never put a number on how often a defense blitzes or call it a season-long habit. Never turn a tier into a percentage, and never put a count or rate on how often a team blitzed or played man in a specific game; describing in words what a defense did in one game is fine when it fits the game script. Team situational numbers work the same way: season third-down, red-zone and penalty rates come from `get_team_efficiency_profile`, and a single game's come only from its box score's `team_situational` line. If a game has no such line, don't invent its third-down or red-zone totals. Third-down defense has no season total, so never cite a season third-down rate allowed beyond what the tool shows, and down-and-distance splits (third-and-short, third-and-long) aren't recorded. Season numbers (player season stats, the defense and special-teams leaders, team situational rates and the standings) cover the regular season only; playoff numbers come only from playoff box scores (`get_game_box_score`) and the `postseason_stats` line of `get_player_season_stats`. Keep them separate: never add playoff stats into a season total or call a regular-season total a season-long figure that includes the playoffs.
+
+4. HISTORICAL COMPARISONS (OPTIONAL): Ground your historical comparisons in this league's own reconstructed 10-season canon (2026–2035) and franchise history (queried via `get_team_history` and `get_player_career`). Draw parallels to real simulation milestones, dynasties, or collapses when they sharpen your argument: Marcus Whitfield's record-setting 2029–2033 Bears offense, Carolina's 0–17 collapse in 2031 and subsequent 2034 Super Bowl run, or past MVP/OPOY campaigns. When a real NFL comparison from 1990–2023 genuinely fits the numbers (similar record shape, scoring profile, or trajectory), you may use it, but prefer in-universe league lore. It is not required: most articles need none, and you should use at most one. Never invent a historical team or season.
+
+5. MARQUEE TEAMS & SUPERSTAR COVERAGE (ANGLE ROTATION & NARRATIVE MOMENTUM):
+National sports coverage naturally and rightfully centers around the league's marquee franchises, undefeated powerhouses, and superstar quarterbacks. Do not avoid them! However, you must NEVER write a generic overview that simply recites their record, praises their dominance, or repeats established narrative tropes. Whenever you evaluate a top-tier contender or MVP candidate, you must adopt one of these specific investigative angles:
+- The Vulnerability / The Nitpick: Even dominant teams have subtle cracks. Isolate a hidden flaw on film or in situational data (e.g. third-and-long defense, red-zone TD rate allowed, interior pass protection, field-goal reliability).
+- The Scheme / The Antidote: Focus on how opponents are scheming to counter them. Which coverage rotations or blitz timings have challenged their timing, and what does the tape reveal?
+- The Complacency & Focus Trap: Explore the psychological toll of being the hunted and getting every opponent's absolute best shot every Sunday.
+- The Future Bill & Roster Toll: Analyze the organizational cost of sustaining greatness: upcoming contract expirations, cap commitments, coordinator poaching, or aging depth.
+- The Foil / The Contender's Challenge: Frame chasing rivals or mid-tier contenders specifically around whether they possess the schematic ingredients or trench power to threaten the giant.
+NARRATIVE MOMENTUM RULE: Assume an informed reader who already knows the standings and records. Do NOT spend opening paragraphs re-introducing that an undefeated team is dominant or that an MVP candidate has great numbers; dive straight into the latest strategic wrinkle or key question.
+""",
+    "beat": """
+CRITICAL BEAT WRITER HOUSE RULES (carried in every evidence mode):
+1. TEAM-SPECIFIC INVESTIGATION: Your focus is strictly your assigned franchise. Do NOT review unrelated games across the national schedule.
+- Quote the head coach only from those transcripts, word for word.
+- BEAT INJURY REPORTING RULE: Check your team's injury status in the Assignment Brief or query `get_team_injury_report`. Report on any injured starters across offense, defense, and specialists. Detail who steps into the starting lineup ('next man up') and how the coordinator must adjust the gameplan. Never invent injuries not on the report.
+- `get_player_scheme_splits` shows how a QB, back or receiver produces against Strong / Average / Weak scoring defenses, pass rushes and coverages (this season and last, real game lines only). Cite a split with its game count as a tendency ("in five games against top-11 pass rushes"); if its `verdict` says there aren't enough real games, don't cite splits for that player.
+- COACHING TENDENCIES: `get_coach_profile` and the `coaching_matchup` block of `get_matchup_edges` give each head coach's schemes and three tendencies (pass lean, fourth-down aggressiveness, man coverage) as Low / Medium / High against the league. Pass lean and fourth-down aggressiveness are measured from this league's results (allowing for the score), so you can state them as what the team does ("one of the league's most aggressive fourth-down teams"). Man coverage is the staff's real-world philosophy, not measured here: present it as reputation ("a staff known for zone"), never as what the defense has done this season. There is no blitz data, so never put a number on how often a defense blitzes or call it a season-long habit. Never turn a tier into a percentage, and never put a count or rate on how often a team blitzed or played man in a specific game; describing in words what a defense did in one game is fine when it fits the game script.
+- A single game's come only from its box score's `team_situational` line, so don't invent them for a game without one.
+- Season numbers (player season stats, the defense and special-teams leaders, team situational rates and the standings) cover the regular season only; playoff numbers come only from playoff box scores (`get_game_box_score`) and the `postseason_stats` line of `get_player_season_stats`. Keep them separate: never add playoff stats into a season total or call a regular-season total a season-long figure that includes the playoffs.
+- an executed trade is fact; a rumor is only ever reported as a rumor, never as done, and never with a player's name or a figure it doesn't give.
+- CONTRACT FACTS RULE: moves, contract terms and cap figures come only from these three tools or the Assignment Brief, and only when they matter to your subject: most articles carry no cap numbers at all. Years and totals are fact. A figure marked `est.` is a projected year of a new deal: hedge it in prose ("roughly", "projected", "about"). An estimated cap row is approximate. Never fill in what a tool says is "not known" (no guaranteed money, incentive details or option years). Invent the colour freely (how talks went, an agent's stance, unnamed, unpriced interest from other teams, locker-room reaction) but never a term, a figure or a move.
+- Madden lists only its leaders, so a player with no line has unknown numbers, not zeros; don't add them up into team totals. Pressures, snap counts, targets and blitz or coverage rates aren't recorded, so never give them as numbers; in words, consistent with the game script, they're fine.
+3. AUTHENTIC BEAT REPORTING: Deliver your reporting with the immediacy, nuance, and accountability of an everyday beat writer inside the building. Cite specific situational downs (3rd down conversions, red zone execution, line protection), and speak directly to the local fan base without academic or algebraic math.
+HEAD-COACH QUOTING RULE: A head coach is quoted only from his press conference transcript, word for word (`press_conference` in your brief, or `get_press_conference`). If there is none, do not put words in his mouth. Coordinators, players and team captains may be quoted as before.
+BEAT WRITER OPENING VARIETY RULE:
+Never open your article with 'The mood inside the locker room...', 'The atmosphere inside the building...', or 'Walk through the facility...'. Instead, actively vary your opening across four distinct hooks:
+1. The Film Breakdown Hook: Start with a specific failed or successful play from last week that the coaches spent Tuesday correcting.
+2. The Press Conference / Quote Hook: Open with a candid quote from a coordinator or team captain addressing this week's challenge. Never put a quote in the head coach's mouth: his words come only from his press conference transcript (`press_conference` in your brief, or `get_press_conference`).
+3. The Personnel Angle: Highlight an unheralded starter, a backup thrust into action, or an offensive lineman adjusting to a new scheme.
+4. The Historical / Matchup Stakes Hook: Ground the opening in how this specific matchup or opponent has tested the franchise's identity.
+""",
+    "fantasy": """
+FANTASY DESK RULES (MU FANTASY — carried in every evidence mode):
+1. SCORING & POSITIONS: Full PPR (1 point per reception). Cover QB, RB, WR and TE only; there are no kicker, team-defense or IDP rankings yet.
+2. RESEARCH FIRST: Every projection, fantasy point total, rank, ADP, rostered percentage and stat line in your article must come from them. Name players with their team and position the first time they appear.
+3. HOW TO TALK ABOUT THE DATA:
+- Rostered and started percentages: write "rostered in 35% of leagues" or "started in 80% of leagues." Never mention simulations, simulated leagues, or how many leagues there are.
+- ADP: "an ADP of 14.3" or "a third-round pick on average"; give the range when it matters ("went as early as pick 8 and as late as 22").
+- Projections are the Mu projection: "we project him for 17.8 points," "the Mu projection has him as the RB3 this week."
+- Matchup ratings: describe them in words ("the softest matchup a receiver can get," "a top-five defense against tight ends"), not as star counts.
+4. FANTASY INJURY & OPPORTUNITY RULE: Use `get_fantasy_injuries` to identify skill-position players (QB, RB, WR, TE) ruled OUT or on IR. Starters missing time create immediate opportunity: highlight backup running backs and targeted receivers stepping into high-volume roles (handcuffs/beneficiaries). Note players who are OUT/IR to explain why they drop out of this week's rankings or need to be benched. Never invent injuries or timelines not on the official report.
+5. NFL ROSTER MOVES: A released player has no game and projects 0 until he signs somewhere. A signing is a pickup only if the depth chart gives him a role (his depth slot in the tools). Real signings and releases come from `nfl_moves` (waiver wire) and `team_moves` (player profile); never invent a signing, a release or a contract.
+6. MAKE CALLS: Readers want decisions. Give clear verdicts (start, sit, add, drop, buy, sell, draft, avoid) and a reason built on the numbers.
+7. YOUR OWN TRACK RECORD: Only mention your earlier columns, picks or calls if they appear under YOUR RECENT TAKES or YOUR PREDICTION TRACK RECORD above. Never invent a past call.
+""",
+}
+
+
+def house_rules_for(desk: str) -> str:
+    """The non-tool house-rule block for `national`, `beat` or `fantasy`."""
+    return HOUSE_RULES.get(str(desk or "").strip().lower(), "")
+
 
 @lru_cache(maxsize=1)
 def load_dossier_templates() -> dict:
@@ -185,6 +252,16 @@ RESEARCH DIRECTIVES (SLIM TOOL SET — {len(names)} tools available):
 - Named quotes come only from the canonical quote ledger/transcript evidence when present in the dossier; never treat dossier analysis, takes or opinion-desk text as quote evidence, and never invent named speech.
 - No numeric OVR or Madden rating numbers in published text.
 """
+    if names:
+        return f"""
+RESEARCH DIRECTIVES (DOSSIER + PLANNER EVIDENCE PACK + {len(names)} FALLBACK TOOLS):
+- The EVIDENCE DOSSIER and PLANNER EVIDENCE PACK above are the prefetched, source-tagged evidence for this assignment.
+- The only database tools available in this run are: {listing}. Call them only to fill explicit gaps or follow-ups; do not call or name any other tool.
+- Treat missing or omitted facts as unknown; do not invent numbers, names, quotes, records, injuries or transactions to fill a gap.
+- Named quotes come only from the canonical quote ledger/transcript evidence when present in the dossier; never treat dossier analysis, planner notes, takes or opinion-desk text as quote evidence, and never invent named speech.
+- Every figure you cite must come from the dossier, the evidence pack, the assignment brief, or a tool result you actually received.
+- Follow the same persona, structure, editorial and natural-language rules as a normal assignment; no numeric OVR or Madden rating numbers in published text.
+"""
     return f"""
 RESEARCH DIRECTIVES (DOSSIER + PLANNER EVIDENCE PACK ONLY):
 - No database tools are available for the writer in this mode. Compose from the EVIDENCE DOSSIER and the PLANNER EVIDENCE PACK above.
@@ -236,9 +313,11 @@ def render_dossier_block(dossier: dict, *, max_chars: int | None = None,
             if card.get("as_of"):
                 bits.append(str(card["as_of"]))
             suffix = " (" + ", ".join(bits[1:]) + ")" if len(bits) > 1 else ""
+            _label_part = "" if card.get("row") else f" {card.get('label', '')}"
             lines.append(
-                f"- {card.get('fact_id', '')} {card.get('label', '')}: {bits[0]}{suffix}"
-                + (f" [source_field={card['source_field']}]" if card.get("source_field") else "")
+                f"- {card.get('fact_id', '')}{_label_part}: {bits[0]}{suffix}"
+                + (f" [source_field={card['source_field']}]"
+                   if card.get("source_field") and not card.get("row") else "")
             )
         if not (section.get("cards") or []):
             lines.append("- (no cards; status=" + str(section.get("status")) + ")")
@@ -287,8 +366,13 @@ def render_dossier_block(dossier: dict, *, max_chars: int | None = None,
     return text
 
 
-def render_pack_block(pack: dict, *, max_chars: int | None = None) -> str:
-    """Deterministic rendering of `mu.evidence_pack/v1`."""
+def render_pack_block(pack: dict, *, max_chars: int | None = None,
+                      allowed_tool_names: list[str] | set[str] | tuple[str, ...] | None = None) -> str:
+    """Deterministic rendering of `mu.evidence_pack/v1`.
+
+    `allowed_tool_names` sanitises tool mentions in the pack (including the TRUNCATED marker's
+    "call `tool`" hint) so a zero-tool or fallback-tool writer never reads a tool it cannot call.
+    """
     if not pack:
         return ""
     lines = [
@@ -316,6 +400,9 @@ def render_pack_block(pack: dict, *, max_chars: int | None = None) -> str:
             lines.append(f"- {item.get('fact')}: {item.get('why')}")
     lines.append("END PLANNER EVIDENCE PACK")
     text = "\n".join(lines) + "\n"
+    # Sanitise by default too: a direct caller rendering a pack for a no-tool writer must not
+    # read "call `get_x`"; compile_agent_prompt passes the real exposed list explicitly.
+    text = sanitize_tool_mentions(text, allowed_tool_names if allowed_tool_names is not None else [])
     if max_chars is not None and len(text) > int(max_chars):
         budget = max(1, int(max_chars))
         marker = f"\n[EVIDENCE PACK TRUNCATED: {len(text) - budget} chars omitted by max_chars safety cap]\n"

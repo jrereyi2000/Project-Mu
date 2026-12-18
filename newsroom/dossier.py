@@ -141,16 +141,79 @@ def _normalise_card(raw: dict, fact_id: str, tool_name: str) -> dict:
     for key in ("unit", "league_rank", "as_of"):
         if raw.get(key) not in (None, ""):
             card[key] = raw[key] if key == "league_rank" else _sanitize_text(raw[key])
+    if isinstance(raw.get("row"), (dict, list)):
+        card["row"] = raw["row"]
     return card
 
 
+_ROW_KEY_ORDER = (
+    "week", "game_id", "status", "outcome", "margin", "matchup", "team", "team_id",
+    "opponent", "opponent_id", "record", "win_pct", "points_for", "points_against",
+    "point_differential", "holder", "label", "category", "value", "season", "source",
+    "source_conflict",
+)
+# Terse render keys for the long stat names (every value stays intact; cards keep the full
+# structured row too).
+_ROW_KEY_ALIASES = {
+    "points_for": "pf", "points_against": "pa", "point_differential": "diff",
+    "win_pct": "pct", "pythagorean_wins": "pyth_w", "pace_production": "pace",
+    "pass_yds_per_game": "pass_ypg", "rush_yds_per_game": "rush_ypg",
+    "giveaways_per_game": "give_ypg", "takeaways_per_game": "take_ypg",
+    "turnover_margin": "to_margin", "category": "cat", "value": "val",
+    "excitement_index": "E", "one_score_game": "one_score",
+    "away_score": "as", "home_score": "hs", "team_id": "tid",
+}
+
+
+def _compact_scalar(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return _sanitize_text(value)
+    if isinstance(value, (int, float, bool)):
+        return str(value)
+    return _canonical_json(value)
+
+
+def _compact_row(item: Any) -> str:
+    """One terse line per row (team/game/record), keeping every field value intact."""
+    if isinstance(item, dict):
+        keys = [k for k in _ROW_KEY_ORDER if k in item]
+        keys.extend(k for k in item if k not in keys)
+        parts = []
+        for key in keys:
+            val = item.get(key)
+            if val is None or val == "" or val == [] or val == {}:
+                continue
+            shown_key = _ROW_KEY_ALIASES.get(key, key)
+            parts.append(f"{shown_key}={_compact_scalar(val)}")
+        return "; ".join(parts)
+    if isinstance(item, list):
+        return ", ".join(_compact_scalar(x) for x in item)
+    return _sanitize_text(item)
+
+
+def _row_card(label: str, item: Any, tool_name: str, source_field: str) -> dict:
+    return {
+        "label": label,
+        "value": _compact_row(item),
+        "source_field": source_field,
+        "row": item if isinstance(item, (dict, list)) else None,
+    }
+
+
 def _cards_from_data(data: Any, text: str, tool_name: str, start_index: int,
-                     max_cards: int = DEFAULT_MAX_CARDS_PER_SECTION) -> tuple[list[dict], int]:
-    """Turn structured or plain-text tool output into compact fact cards."""
+                     max_cards: int | None = DEFAULT_MAX_CARDS_PER_SECTION,
+                     *, section_id: str | None = None) -> tuple[list[dict], int, list[str]]:
+    """Turn structured or plain-text tool output into compact fact cards.
+
+    `max_cards=None` means no cap (required sections). Tabular rows render as one compact line
+    each; schedules are ordered newest first. Returns `(cards, omitted_rows, omitted_labels)`.
+    """
     raw_cards: list[dict] = []
 
     def add_from_obj(obj: Any, prefix: str = ""):
-        if len(raw_cards) > max_cards + 200:
+        if max_cards is not None and len(raw_cards) > max_cards + 500:
             return
         if isinstance(obj, dict):
             if "cards" in obj and isinstance(obj["cards"], list):
@@ -165,15 +228,13 @@ def _cards_from_data(data: Any, text: str, tool_name: str, start_index: int,
                 if isinstance(obj.get(key), list) and obj[key]:
                     for item in obj[key]:
                         if isinstance(item, dict):
-                            raw_cards.append({
-                                "label": f"{prefix + '.' if prefix else ''}{key}",
-                                "value": _canonical_json(item),
-                                "source_field": f"{tool_name}.{key}",
-                            })
+                            raw_cards.append(_row_card(
+                                f"{prefix + '.' if prefix else ''}{key}", item, tool_name,
+                                f"{tool_name}.{key}"))
                         else:
                             raw_cards.append({
                                 "label": f"{prefix + '.' if prefix else ''}{key}",
-                                "value": _sanitize_text(item),
+                                "value": _compact_scalar(item),
                                 "source_field": f"{tool_name}.{key}",
                             })
             for key, val in obj.items():
@@ -193,37 +254,46 @@ def _cards_from_data(data: Any, text: str, tool_name: str, start_index: int,
                     if len(val) <= 12 and all(not isinstance(v, (dict, list)) for v in val.values()):
                         raw_cards.append({
                             "label": full_key,
-                            "value": _canonical_json(val),
+                            "value": _compact_row(val),
                             "source_field": f"{tool_name}.{full_key}",
+                            "row": val,
                         })
                     else:
                         add_from_obj(val, full_key)
                 elif isinstance(val, list):
-                    for idx, item in enumerate(val):
+                    items = val
+                    if key == "season_schedule" or section_id == "team_schedule":
+                        def _week_key(entry):
+                            if isinstance(entry, dict):
+                                try:
+                                    return -int(entry.get("week") or 0)
+                                except Exception:
+                                    return 0
+                            return 0
+                        items = sorted(items, key=_week_key)
+                    for idx, item in enumerate(items):
                         if isinstance(item, dict):
-                            raw_cards.append({
-                                "label": f"{full_key}[{idx}]",
-                                "value": _canonical_json(item),
-                                "source_field": f"{tool_name}.{full_key}",
-                            })
+                            raw_cards.append(_row_card(
+                                f"{full_key}[{idx}]", item, tool_name, f"{tool_name}.{full_key}"))
                         else:
                             raw_cards.append({
                                 "label": f"{full_key}[{idx}]",
-                                "value": _sanitize_text(item),
+                                "value": _compact_scalar(item),
                                 "source_field": f"{tool_name}.{full_key}",
                             })
         elif isinstance(obj, list):
-            for idx, item in enumerate(obj):
+            items = obj
+            if section_id == "team_schedule":
+                items = sorted(items, key=lambda entry: -int(entry.get("week") or 0)
+                               if isinstance(entry, dict) else 0)
+            for idx, item in enumerate(items):
                 if isinstance(item, dict):
-                    raw_cards.append({
-                        "label": f"{prefix or tool_name}[{idx}]",
-                        "value": _canonical_json(item),
-                        "source_field": tool_name,
-                    })
+                    raw_cards.append(_row_card(
+                        f"{prefix or tool_name}[{idx}]", item, tool_name, tool_name))
                 else:
                     raw_cards.append({
                         "label": f"{prefix or tool_name}[{idx}]",
-                        "value": _sanitize_text(item),
+                        "value": _compact_scalar(item),
                         "source_field": tool_name,
                     })
 
@@ -244,12 +314,30 @@ def _cards_from_data(data: Any, text: str, tool_name: str, start_index: int,
                     continue
             raw_cards.append({"label": tool_name, "value": stripped, "source_field": tool_name})
 
-    kept = raw_cards[:max_cards]
+    # Newest first for team schedules wherever the payload placed the week list.
+    if section_id == "team_schedule" or tool_name == "get_team_season_schedule":
+        def _row_week(card):
+            row = card.get("row")
+            if isinstance(row, dict):
+                try:
+                    return int(row.get("week") or 0)
+                except Exception:
+                    return 0
+            return 0
+        if any(_row_week(c) for c in raw_cards):
+            raw_cards = sorted(raw_cards, key=_row_week, reverse=True)
+
+    kept = raw_cards if max_cards is None else raw_cards[:max_cards]
+    omitted = raw_cards[len(kept):]
+    omitted_labels = [
+        str(item.get("label") or item.get("name") or item.get("fact_id") or "")
+        for item in omitted[:25]
+    ]
     cards = [
         _normalise_card(item, f"F-{start_index + idx:04d}", tool_name)
         for idx, item in enumerate(kept, 1)
     ]
-    return cards, max(0, len(raw_cards) - len(kept))
+    return cards, len(omitted), omitted_labels
 
 
 def _first_present(mapping: dict, keys: tuple[str, ...]):
@@ -481,7 +569,11 @@ def _build_section(section_id: str, title: str, tool_name: str, template: dict,
 
     combined_text = "\n".join(raw_texts)
     combined_data = merged_data if isinstance(merged_data, (dict, list)) else None
-    cards, omitted_rows = _cards_from_data(combined_data, combined_text, tool_name, start_index)
+    required_section = section_id in (template.get("required_sections") or [])
+    cards, omitted_rows, omitted_labels = _cards_from_data(
+        combined_data, combined_text, tool_name, start_index,
+        max_cards=(None if required_section else DEFAULT_MAX_CARDS_PER_SECTION),
+        section_id=section_id)
     # Preserve P8-04 / freshness labels verbatim.
     if tool_name in LATEST_ONLY_TOOLS:
         labels.setdefault("latest_only_fields", list(DEFAULT_FRESHNESS["latest_only_fields"]))
@@ -508,6 +600,8 @@ def _build_section(section_id: str, title: str, tool_name: str, template: dict,
         sec["detail"] = detail
     if omitted_rows:
         sec["omissions"] = {"omitted_rows": omitted_rows, "reason": "row cap", "expand_tool": tool_name}
+        if omitted_labels:
+            sec["omissions"]["omitted_labels"] = omitted_labels
     return sec, start_index + len(cards), calls, max(0, hits_after - hits_before)
 
 
@@ -604,12 +698,13 @@ def _build_quotes(tool_runner, cache, tokens: dict, start_index: int) -> tuple[d
         else:
             entries = [{"text": line.strip(), "source": "get_quotes"} for line in text.splitlines() if line.strip()]
         entries = [_redact_ovr(e) for e in entries]
-        cards, omitted = _cards_from_data({"cards": [
+        cards, omitted, omitted_labels = _cards_from_data({"cards": [
             {"label": str(e.get("speaker") or "quote") if isinstance(e, dict) else "quote",
              "value": _canonical_json(e) if isinstance(e, dict) else str(e),
              "source_field": "quote_ledger"}
             for e in entries
-        ]}, "", "get_quotes", start_index)
+        ]}, "", "get_quotes", start_index, max_cards=DEFAULT_MAX_CARDS_PER_SECTION,
+            section_id="quotes")
         section = {
             "id": "quotes",
             "title": _section_title("quotes", "any", tokens.get("week") or 0),
@@ -623,6 +718,8 @@ def _build_quotes(tool_runner, cache, tokens: dict, start_index: int) -> tuple[d
         }
         if omitted:
             section["omissions"] = {"omitted_rows": omitted, "reason": "row cap", "expand_tool": "get_quotes"}
+            if omitted_labels:
+                section["omissions"]["omitted_labels"] = omitted_labels
         summary = {
             "available": True,
             "source": {"tool": "get_quotes", "args": args},
@@ -650,12 +747,15 @@ def _apply_max_chars(dossier: dict, max_chars: int | None) -> None:
                 break
         if target is None:
             break
-        target["cards"].pop()
+        popped = target["cards"].pop()
         trimmed += 1
         omissions = target.setdefault("omissions", {})
         omissions["omitted_rows"] = int(omissions.get("omitted_rows") or 0) + 1
         omissions["reason"] = "max_chars safety cap"
         omissions["expand_tool"] = (target.get("source") or {}).get("tool")
+        labels = omissions.setdefault("omitted_labels", [])
+        if isinstance(labels, list) and len(labels) < 25:
+            labels.append(str(popped.get("label") or popped.get("fact_id") or ""))
     if trimmed:
         dossier["omissions"] = {"omitted_rows": trimmed, "reason": "max_chars safety cap"}
 

@@ -48,3 +48,45 @@ def test_tiny_budget_returns_explicit_marker_not_silent_empty():
     assert text
     assert meta["shortened"] is True
     assert meta["omitted_chars"] > 0
+
+
+def test_json_compaction_keeps_valid_json_and_whole_values_at_every_budget():
+    import json
+    rows = [{"player": f"P{i:03d}", "pass_yds": 4000 + i * 7, "team": f"Team{i % 32}"}
+            for i in range(400)]
+    original = json.dumps({"season": 2036, "rows": rows}, indent=2)
+    source_values = {(r["player"], r["pass_yds"]) for r in rows}
+    for budget in list(range(500, 8001, 500)) + [8000]:
+        text, meta = compact_tool_result("get_record_book", original, budget_chars=budget)
+        parsed = json.loads(text)
+        assert len(text) <= budget
+        assert meta["shortened"] is True and meta["omitted_chars"] > 0
+        assert str(meta["omitted_chars"]) in text
+        assert "TRUNCATED" in text
+        assert meta["marker"] in text
+        seen = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if "player" in node and "pass_yds" in node:
+                    seen.append((node["player"], node["pass_yds"]))
+                for val in node.values():
+                    walk(val)
+            elif isinstance(node, list):
+                for val in node:
+                    walk(val)
+
+        walk(parsed)
+        assert seen, "kept rows must still be visible"
+        assert all(pair in source_values for pair in seen)
+
+
+def test_text_compaction_cuts_whole_lines_only():
+    original = "\n".join(f"line {i} value={i * 3}" for i in range(400))
+    text, meta = compact_tool_result("get_weekly_slate", original, budget_chars=500)
+    assert len(text) <= 500
+    assert "TRUNCATED" in text
+    for line in text.splitlines():
+        if "TRUNCATED" in line:
+            continue
+        assert line in original.splitlines()

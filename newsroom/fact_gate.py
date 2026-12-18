@@ -356,7 +356,7 @@ def clip_brief_detail(brief: str, limit: int = BRIEF_LIMIT) -> tuple[str, bool, 
 
 
 def render_prompt_detail(text: str, evidence: str = "",
-                         brief: str = "") -> tuple[str, dict]:
+                         brief: str = "", partial: bool = False) -> tuple[str, dict]:
     """(the prompt, the cut detail). The detail is what the stored payload records: a triage can then
     tell a cut window from a whole one from the row alone (triage §4.3).
 
@@ -374,18 +374,21 @@ def render_prompt_detail(text: str, evidence: str = "",
                     f"{shown.strip()}")
     sections.append(f"ARTICLE:\n{text or ''}")
     detail = {
-        "truncated": bool(evidence_cut or brief_cut),
-        "evidence_truncated": bool(evidence_cut),
+        "truncated": bool(evidence_cut or brief_cut or partial),
+        "evidence_truncated": bool(evidence_cut or partial),
         "evidence_missing": int(evidence_missing),
         "brief_truncated": bool(brief_cut),
         "brief_missing": int(brief_missing),
     }
+    if partial:
+        detail["evidence_compacted"] = True
     return "\n\n".join(sections), detail
 
 
-def render_prompt(text: str, evidence: str = "", brief: str = "") -> tuple[str, bool]:
+def render_prompt(text: str, evidence: str = "", brief: str = "",
+                  partial: bool = False) -> tuple[str, bool]:
     """(the prompt, whether the evidence or the assignment was cut)."""
-    prompt, detail = render_prompt_detail(text, evidence, brief)
+    prompt, detail = render_prompt_detail(text, evidence, brief, partial=partial)
     return prompt, detail["truncated"]
 
 
@@ -863,7 +866,7 @@ def merge_grounding_findings(claims: list, issues: list) -> tuple:
 
 def check(text: str, evidence: str, model: str | None = None, client=None,
           grounding: bool = True, strict_named=None, session=None, ledger_quotes=None,
-          ledger_only: bool = False) -> dict:
+          ledger_only: bool = False, partial: bool = False) -> dict:
     """Judge `text` against `evidence`. Never raises: a checker outage is a skip, not a failure.
 
     `evidence` is the assignment text plus the tool results the writer received. `client=None`
@@ -884,7 +887,7 @@ def check(text: str, evidence: str, model: str | None = None, client=None,
                 client, _error = client_for_model(resolved)
             if client is None:
                 return _skipped(resolved)
-        prompt, detail = render_prompt_detail(text, evidence)
+        prompt, detail = render_prompt_detail(text, evidence, partial=partial)
         answer = judge(client, resolved, prompt, MAX_CLAIMS, truncated=detail["truncated"],
                        per_game_keys=per_game_keys(evidence))
         if not answer:

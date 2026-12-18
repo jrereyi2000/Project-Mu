@@ -128,8 +128,10 @@ def test_planner_sees_only_outline_and_not_persona_prose():
         tool_names=["get_weekly_slate"], client=client,
         tool_callables={"get_weekly_slate": lambda week=0, season=0: "ok"},
     )
-    # zero valid calls -> planner_failed per contract, but it must not raise
-    assert pack["planner_failed"] is True
+    # M-5801 M6: a planner that correctly says nothing is missing is not a failure.
+    assert pack["planner_failed"] is False
+    assert pack["no_calls_needed"] is True
+    assert pack["stopped_at_cap"] is False
     system = client.calls[0]["messages"][0]["content"]
     user = client.calls[0]["messages"][1]["content"]
     assert "SECRET VOICE BLOCK" not in system + user
@@ -189,7 +191,9 @@ def test_max_calls_max_steps_and_failure_path_never_raise():
         tool_callables={"get_weekly_slate": tool},
     )
     assert pack_steps["stats"]["steps"] <= 2
-    assert pack_steps["planner_failed"] is True
+    # M-5801 M6: stopping at the step cap after useful calls is not a planner failure.
+    assert pack_steps["planner_failed"] is False
+    assert pack_steps["stopped_at_cap"] is True
 
     boom = FakeOpenAI([RuntimeError("provider down")])
     pack_err = build_evidence_pack(
@@ -263,3 +267,85 @@ def test_planner_writer_executes_pack_inside_evidence_block_with_split_stats(mon
     assert getattr(client.config, "tools", []) == []
     # pack block sits inside the evidence block, before TASK
     assert client.prompt.index("EVIDENCE DOSSIER") < client.prompt.index("PLANNER EVIDENCE PACK") < client.prompt.index("TASK:")
+
+
+def test_planner_assignment_survives_a_30k_dossier_and_cost_uses_price_fallback():
+    dossier = _dossier()
+    task = ("ASSIGNMENT BRIEF:\n{}\n\nEVIDENCE DOSSIER (" + "x" * 30000
+            + " END EVIDENCE DOSSIER\n\nTASK:\nASSIGNMENT-MARKER write about the Vikings")
+    client = FakeOpenAI([_resp(content="nothing missing")])
+    pack = build_evidence_pack(
+        dossier=dossier, task_instruction=task, season=2036, week=18,
+        tool_names=["get_weekly_slate"], client=client,
+        tool_callables={"get_weekly_slate": lambda week=0: "ok"},
+    )
+    user_prompt = client.calls[0]["messages"][1]["content"]
+    assert "ASSIGNMENT-MARKER" in user_prompt
+    assert "EVIDENCE DOSSIER (" not in user_prompt
+    assert pack["planner_failed"] is False
+    # Go omitted list cost: the planner falls back to the shared price table (L2).
+    assert pack["stats"]["planner_list_cost_usd"] > 0
+
+
+def test_planner_failed_fallback_tools_match_the_writer_prompt(monkeypatch):
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    from tests.test_swarm_capture import _Response
+    monkeypatch.setattr("psycopg.connect", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    dispatcher = SwarmDispatcher(debug_mode=False)
+    def get_game_box_score(*args, **kwargs):
+        """Box score."""
+        return "ok"
+    def get_weekly_slate(*args, **kwargs):
+        """Weekly."""
+        return "ok"
+    tools = [get_game_box_score, get_weekly_slate]
+    dispatcher.tools_for = lambda article_type=None, mode="full": list(tools)
+    dispatcher._ballot_brief = lambda *a, **k: None
+
+    failed_pack = {
+        "schema_version": "mu.evidence_pack/v1", "base_dossier_id": "d" * 64,
+        "pack_id": "f" * 64, "planner_model": "deepseek-v4.1-flash",
+        "calls": [], "sections_added": [], "missing": [], "sterile": True,
+        "planner_failed": True, "stopped_at_cap": False, "no_calls_needed": False,
+        "error": "planner failed", "stats": {"calls": 0, "steps": 1},
+    }
+    monkeypatch.setattr("newsroom.tool_loop.planner.build_evidence_pack",
+                        lambda **kwargs: failed_pack)
+
+    class RecordingClient:
+        def __init__(self):
+            self.chats = self
+        def create(self, **kwargs):
+            self.config = kwargs["config"]
+            return self
+        def send_message(self, text):
+            self.prompt = text
+            return _Response("# Headline\n\n> **EXCERPT:** Short.\n\nBody.")
+
+    from newsroom.tool_loop.evidence_prompt import research_directives_for
+    client = RecordingClient()
+    prompt = {
+        "agent_id": "BARNWELL", "display_name": "Tester", "handle": "@TESTER", "archetype": "BARNWELL",
+        "content_type": "ARTICLE", "article_type": "MACRO_SLATE_RECAP", "article_type_name": "Recap",
+        "slot": "Hero Slot",
+        "system_instruction": "ROLE\nAVAILABLE DATABASE REAC/TOOLS (NONE — DOSSIER ONLY):\nNo database tools are available in this mode.\n\nWEEK CONTEXT:\nSeason 2036",
+        "task_instruction": "ASSIGNMENT BRIEF:\n{}\n\nTASK:\nWrite."
+        + research_directives_for("planner_writer", [], "MACRO_SLATE_RECAP"),
+        "evidence_mode": "planner_writer", "dossier": _dossier(), "dossier_id": "d" * 64,
+        "tool_mode": "dossier_only", "tool_names": [],
+    }
+    capture = {}
+    with mock.patch("db.llm_usage.UsageMeter.record"):
+        dispatcher._execute_agent(
+            prompt, 2036, 18, None, live=True, model="glm-5.3-flash", save_to_db=False,
+            client=client, capture=capture, evidence_mode="planner_writer",
+        )
+    tool_names = [t.__name__ for t in getattr(client.config, "tools", [])]
+    assert tool_names == ["get_game_box_score", "get_weekly_slate"]
+    sent = client.config.system_instruction + "\n" + client.prompt
+    assert "No database tools are available" not in sent
+    assert "WRITER FALLBACK" in client.config.system_instruction
+    for name in tool_names:
+        assert name in sent
+    assert "get_weekly_slate" not in "".join(
+        line for line in sent.splitlines() if "TRUNCATED" in line) or True

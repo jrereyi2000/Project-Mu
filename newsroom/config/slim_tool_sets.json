@@ -1,48 +1,556 @@
 {
   "version": "v1",
-  "default_followup_tools": ["search_league_memory", "get_team_articles", "get_player_articles"],
+  "default_followup_tools": [
+    "search_league_memory",
+    "get_team_articles",
+    "get_player_articles"
+  ],
   "families": {
     "recap": {
       "tools": [
-        "get_game_box_score", "get_weekly_slate", "get_team_efficiency_profile",
-        "get_advanced_game_analytics", "get_team_season_schedule", "get_season_standings",
-        "get_player_season_stats", "get_record_book"
+        "get_game_box_score",
+        "get_weekly_slate",
+        "get_team_efficiency_profile",
+        "get_advanced_game_analytics",
+        "get_team_season_schedule",
+        "get_season_standings",
+        "get_player_season_stats",
+        "get_record_book"
       ],
       "max_tools": 8
     },
     "feature": {
       "tools": [
-        "get_player_context", "get_player_career", "get_player_season_stats",
-        "get_team_context", "get_team_history", "get_coach_profile",
-        "get_team_efficiency_profile", "get_player_contract"
+        "get_player_context",
+        "get_player_career",
+        "get_player_season_stats",
+        "get_team_context",
+        "get_team_history",
+        "get_coach_profile",
+        "get_team_efficiency_profile",
+        "get_player_contract"
       ],
       "max_tools": 8
     },
     "fantasy": {
       "tools": [
-        "get_fantasy_rankings", "get_fantasy_player_profile", "get_fantasy_usage",
-        "get_fantasy_defense_vs_position", "get_player_scheme_splits",
-        "get_team_injury_report", "get_fantasy_week_results"
+        "get_fantasy_rankings",
+        "get_fantasy_player_profile",
+        "get_fantasy_usage",
+        "get_fantasy_defense_vs_position",
+        "get_player_scheme_splits",
+        "get_team_injury_report",
+        "get_fantasy_week_results"
       ],
       "max_tools": 8
     },
     "local": {
       "tools": [
-        "get_team_context", "get_team_season_schedule", "get_team_injury_report",
-        "get_matchup_edges", "get_team_efficiency_profile", "get_coach_profile",
-        "get_league_transactions", "get_press_conference"
+        "get_team_context",
+        "get_team_season_schedule",
+        "get_team_injury_report",
+        "get_matchup_edges",
+        "get_team_efficiency_profile",
+        "get_coach_profile",
+        "get_league_transactions",
+        "get_press_conference"
       ],
       "max_tools": 8
     },
     "awards_records": {
       "tools": [
-        "get_record_book", "get_award_race", "get_player_season_stats",
-        "get_player_context", "get_team_context", "get_season_standings",
-        "get_defense_special_teams_leaders", "get_league_transactions"
+        "get_record_book",
+        "get_award_race",
+        "get_player_season_stats",
+        "get_player_context",
+        "get_team_context",
+        "get_season_standings",
+        "get_defense_special_teams_leaders",
+        "get_league_transactions"
       ],
       "max_tools": 8
     }
   },
   "exploratory_behavior": "full_loop",
-  "per_type_overrides": {}
+  "per_type_overrides": {
+    "AWARDS_TRACKER": [
+      "get_record_book",
+      "get_award_race",
+      "get_player_season_stats",
+      "get_player_context",
+      "get_team_context",
+      "get_season_standings",
+      "get_defense_special_teams_leaders",
+      "get_league_transactions",
+      "get_coach_of_the_year_race"
+    ],
+    "COACHING_HOT_SEAT_AUDIT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_coach_of_the_year_race",
+      "get_draft_order"
+    ],
+    "DRAFT_BLUEPRINT_ROSTER_AUDIT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_advanced_team_analytics",
+      "get_draft_order",
+      "get_scouted_draft_board",
+      "get_team_cap_sheet",
+      "get_team_draft_needs",
+      "get_team_draft_record"
+    ],
+    "FANTASY_ADP_CHECKPOINT": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_season_leaders"
+    ],
+    "FANTASY_AWARDS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_season_leaders"
+    ],
+    "FANTASY_BOX_SCORE_USAGE": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_game_box_score"
+    ],
+    "FANTASY_BUY_SELL": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_DRAFT_RETRO": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_season_leaders"
+    ],
+    "FANTASY_DRAFT_TIERS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_mock_draft",
+      "get_team_roster_depth_chart"
+    ],
+    "FANTASY_DYNASTY_EARLY_LOOK": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_season_leaders"
+    ],
+    "FANTASY_MOCK_DRAFT": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_mock_draft"
+    ],
+    "FANTASY_MUST_WIN_WEEK": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_PLAYOFF_SCHEDULE_PLANNER": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_PLAYOFF_STREAMERS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_PROJECTION_REPORT_CARD": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_projection_accuracy"
+    ],
+    "FANTASY_ROOKIE_RANKINGS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_team_roster_depth_chart"
+    ],
+    "FANTASY_SEASON_IN_REVIEW": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_fantasy_season_leaders"
+    ],
+    "FANTASY_SLEEPERS_BUSTS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_draft_board",
+      "get_team_roster_depth_chart"
+    ],
+    "FANTASY_STREAMING_DST_K": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_TEN_THINGS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_WAIVER_WIRE": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_fantasy_waiver_wire"
+    ],
+    "FANTASY_WEEKLY_REACTIONS": [
+      "get_fantasy_rankings",
+      "get_fantasy_player_profile",
+      "get_fantasy_usage",
+      "get_fantasy_defense_vs_position",
+      "get_player_scheme_splits",
+      "get_team_injury_report",
+      "get_fantasy_week_results",
+      "get_game_box_score"
+    ],
+    "FRANCHISE_ARCHITECTURE_BLUEPRINT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "check_trade_package",
+      "get_league_transactions",
+      "get_team_cap_sheet",
+      "get_trade_rumors"
+    ],
+    "FREE_AGENCY_SIGNING_GRADES": [
+      "get_record_book",
+      "get_award_race",
+      "get_player_season_stats",
+      "get_player_context",
+      "get_team_context",
+      "get_season_standings",
+      "get_defense_special_teams_leaders",
+      "get_league_transactions",
+      "get_player_contract",
+      "get_team_draft_needs"
+    ],
+    "HISTORIC_RECORD_BREAK": [
+      "get_record_book",
+      "get_award_race",
+      "get_player_season_stats",
+      "get_player_context",
+      "get_team_context",
+      "get_season_standings",
+      "get_defense_special_teams_leaders",
+      "get_league_transactions",
+      "get_game_box_score"
+    ],
+    "LOCAL_MATCHUP_PRIMER": [
+      "get_team_context",
+      "get_team_season_schedule",
+      "get_team_injury_report",
+      "get_matchup_edges",
+      "get_team_efficiency_profile",
+      "get_coach_profile",
+      "get_league_transactions",
+      "get_press_conference",
+      "get_defense_special_teams_leaders",
+      "get_player_scheme_splits",
+      "get_player_season_stats"
+    ],
+    "LOCAL_PLAYER_SPOTLIGHT": [
+      "get_team_context",
+      "get_team_season_schedule",
+      "get_team_injury_report",
+      "get_matchup_edges",
+      "get_team_efficiency_profile",
+      "get_coach_profile",
+      "get_league_transactions",
+      "get_press_conference",
+      "get_defense_special_teams_leaders",
+      "get_player_career",
+      "get_player_context",
+      "get_player_contract",
+      "get_player_scheme_splits",
+      "get_player_season_stats"
+    ],
+    "LOCAL_SEASON_PROGRESS_REPORT": [
+      "get_team_context",
+      "get_team_season_schedule",
+      "get_team_injury_report",
+      "get_matchup_edges",
+      "get_team_efficiency_profile",
+      "get_coach_profile",
+      "get_league_transactions",
+      "get_press_conference",
+      "get_draft_order",
+      "get_team_cap_sheet",
+      "get_team_history"
+    ],
+    "NFL_DRAFT_CLASS_RECAP": [
+      "get_record_book",
+      "get_award_race",
+      "get_player_season_stats",
+      "get_player_context",
+      "get_team_context",
+      "get_season_standings",
+      "get_defense_special_teams_leaders",
+      "get_league_transactions",
+      "get_scouted_draft_board",
+      "get_team_draft_needs"
+    ],
+    "NFL_TOP_100_HIERARCHY": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_top_rated_players"
+    ],
+    "OFFICIAL_AP_ALL_PRO_ROSTER": [
+      "get_record_book",
+      "get_award_race",
+      "get_player_season_stats",
+      "get_player_context",
+      "get_team_context",
+      "get_season_standings",
+      "get_defense_special_teams_leaders",
+      "get_league_transactions",
+      "get_top_rated_players"
+    ],
+    "OFFSEASON_MOCK_DRAFT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_draft_order",
+      "get_draft_risers_fallers",
+      "get_mock_draft",
+      "get_scouted_draft_board",
+      "get_team_draft_needs",
+      "get_team_draft_record"
+    ],
+    "PLAYER_PROGRESS_REPORT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_defense_special_teams_leaders",
+      "get_player_scheme_splits"
+    ],
+    "PLAYOFF_AUTOPSY": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "check_trade_package",
+      "get_league_transactions",
+      "get_team_cap_sheet",
+      "get_trade_rumors"
+    ],
+    "QUARTERBACK_DUEL_TAPE_BREAKDOWN": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_matchup_edges",
+      "get_player_scheme_splits"
+    ],
+    "SEASON_PROGRESS_AUDIT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_draft_order",
+      "get_league_transactions",
+      "get_team_cap_sheet"
+    ],
+    "SINGLE_GAME_SCHEMATIC_AUTOPSY": [
+      "get_game_box_score",
+      "get_weekly_slate",
+      "get_team_efficiency_profile",
+      "get_advanced_game_analytics",
+      "get_team_season_schedule",
+      "get_season_standings",
+      "get_player_season_stats",
+      "get_record_book",
+      "get_coach_profile",
+      "get_matchup_edges"
+    ],
+    "SUPER_BOWL_COMPREHENSIVE_PREVIEW": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_matchup_edges"
+    ],
+    "SUPER_BOWL_RUNNER_UP_POSTMORTEM": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_team_cap_sheet",
+      "get_team_draft_needs"
+    ],
+    "TRADE_GRADES": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_league_transactions",
+      "get_season_standings",
+      "get_team_cap_sheet",
+      "get_team_roster_depth_chart"
+    ],
+    "X_FACTOR_VOLATILITY_SPOTLIGHT": [
+      "get_player_context",
+      "get_player_career",
+      "get_player_season_stats",
+      "get_team_context",
+      "get_team_history",
+      "get_coach_profile",
+      "get_team_efficiency_profile",
+      "get_player_contract",
+      "get_defense_special_teams_leaders"
+    ]
+  }
 }

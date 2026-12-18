@@ -1278,8 +1278,21 @@ Never open your article with 'The mood inside the locker room...', 'The atmosphe
             directives_mode = "planner_writer" if effective_mode == "planner_writer" else prompt_tool_mode
             if directives_mode == "planner_writer" and evidence_pack is None:
                 directives_mode = "dossier_only"
-            national_writer_guidelines = _evidence_prompt.research_directives_for(
-                directives_mode, allowed_names, at_for_tools, None)
+            # M-5801 M1: replace only the research/tool half of the guideline block; keep the
+            # house rules so the full, slim and planner arms compare evidence modes, not rule sets.
+            if is_fantasy:
+                _desk_rules = _evidence_prompt.house_rules_for("fantasy")
+            elif content_type == "ARTICLE" and archetype == "LOCAL_BEAT_REPORTER":
+                _desk_rules = _evidence_prompt.house_rules_for("beat")
+            elif content_type == "ARTICLE" and archetype in national_writers_list:
+                _desk_rules = _evidence_prompt.house_rules_for("national")
+            else:
+                _desk_rules = ""
+            national_writer_guidelines = (
+                _evidence_prompt.research_directives_for(
+                    directives_mode, allowed_names, at_for_tools, None)
+                + _desk_rules
+            )
 
         if active_playoff_override and active_playoff_override.get("curatorial_autonomy_override"):
             article_curatorial = active_playoff_override["curatorial_autonomy_override"].strip()
@@ -1560,16 +1573,26 @@ EDITORIAL DESK ASSIGNMENT (MANDATORY):
             evidence_block += _evidence_prompt.render_dossier_block(
                 dossier, allowed_tool_names=(allowed_names if prompt_tool_mode != "full" else None))
         if evidence_pack is not None:
-            evidence_block += _evidence_prompt.render_pack_block(evidence_pack)
+            evidence_block += _evidence_prompt.render_pack_block(
+                evidence_pack,
+                allowed_tool_names=(allowed_names if prompt_tool_mode != "full" else None))
         if evidence_block:
             evidence_block = evidence_block.rstrip("\n") + "\n\n"
 
+        if prompt_tool_mode == "full":
+            stats_tool_line = "If you need specific stats, use your database tools before producing your final text."
+        elif allowed_names:
+            stats_tool_line = ("If you need specific stats, use the database tools listed above before producing "
+                               "your final text.")
+        else:
+            stats_tool_line = ("If a fact is missing from the evidence above, do not invent it; use only the "
+                               "evidence provided.")
         task_instruction = f"""ASSIGNMENT BRIEF:
 {json.dumps(brief_for_agent, indent=2)}
 
 {evidence_block}TASK:
 You must analyze the action through your specific analytical lens.
-If you need specific stats, use your database tools before producing your final text.
+{stats_tool_line}
 {"Write a long-form, analytical article with markdown headings and deep analysis." if content_type == 'ARTICLE' else "Write a short, punchy, viral tweet (under 280 characters) with appropriate tone, slang, hashtags, or emojis."}
 {article_header_directive}
 {temporal_instruction}
@@ -1676,6 +1699,7 @@ If you need specific stats, use your database tools before producing your final 
         brief: dict = None,
         slot_target: dict = None,
         tool_runner=None,
+        capture_full_tool_text: bool = False,
     ):
         """Prints prompt in debug mode or executes LLM, saving news_feed only if save_to_db=True.
 
@@ -1821,6 +1845,7 @@ If you need specific stats, use your database tools before producing your final 
                     # Planner arm (U2): build a frozen evidence pack before the writer chat when not
                     # supplied on the compiled prompt. Failure is recorded, never raised into the writer.
                     planner_failed = False
+                    pending_pack = None
                     if hybrid_mode and mode == "planner_writer":
                         pack = compiled_prompt.get("evidence_pack")
                         if pack is None and isinstance(dossier, dict):
@@ -1837,14 +1862,15 @@ If you need specific stats, use your database tools before producing your final 
                             )
                             compiled_prompt = dict(compiled_prompt, evidence_pack=pack,
                                                    evidence_pack_id=pack.get("pack_id"))
-                            compiled_prompt["task_instruction"] = _evidence_prompt.insert_before_task(
-                                compiled_prompt["task_instruction"], _evidence_prompt.render_pack_block(pack))
+                            pending_pack = pack
                         if pack is not None:
                             planner_failed = bool(pack.get("planner_failed"))
                             planner_meta = {
                                 "pack_id": pack.get("pack_id"), "planner_model": pack.get("planner_model"),
                                 "planner_failed": planner_failed, "stats": pack.get("stats") or {},
                                 "calls": len(pack.get("calls") or []), "error": pack.get("error"),
+                                "stopped_at_cap": bool(pack.get("stopped_at_cap")),
+                                "no_calls_needed": bool(pack.get("no_calls_needed")),
                             }
                             if capture is not None:
                                 capture["planner"] = planner_meta
@@ -1864,6 +1890,44 @@ If you need specific stats, use your database tools before producing your final 
                                 _fallback_n = 0
                             if _fallback_n > 0:
                                 chat_tools = list(self.tools_for(at_id, mode="slim")[:_fallback_n])
+
+                    # M-5801 M5: the writer prompt must describe the tools it will really get.
+                    # When the planner failed and fallback tools were added, rewrite the tool
+                    # inventory and research directives from the actual fallback list.
+                    if mode == "planner_writer" and planner_failed and chat_tools:
+                        _fb_names = [getattr(t, "name", getattr(t, "__name__", str(t))) for t in chat_tools]
+                        _fb_desc = "\n".join(
+                            f"- `{getattr(t, 'name', getattr(t, '__name__', str(t)))}`: "
+                            f"{getattr(t, 'description', '')}" for t in chat_tools)
+                        _sys = compiled_prompt.get("system_instruction") or ""
+                        _start = _sys.find("AVAILABLE DATABASE REAC/TOOLS")
+                        _week = _sys.find("WEEK CONTEXT:", _start if _start >= 0 else 0)
+                        if _start >= 0 and _week > _start:
+                            _inv = _evidence_prompt.tool_inventory_block("dossier_only", _fb_names, _fb_desc)
+                            _sys = _sys[:_start] + _inv + _sys[_week:]
+                        _task = compiled_prompt.get("task_instruction") or ""
+                        _old_dir = _evidence_prompt.research_directives_for(
+                            "planner_writer", [], at_id or "")
+                        _new_dir = _evidence_prompt.research_directives_for(
+                            "planner_writer", _fb_names, at_id or "")
+                        if _old_dir and _old_dir in _task:
+                            _task = _task.replace(_old_dir, _new_dir, 1)
+                        _task = _task.replace(
+                            "If a fact is missing from the evidence above, do not invent it; use only the "
+                            "evidence provided.",
+                            "If you need specific stats, use the available database tools listed above "
+                            "before producing your final text.")
+                        compiled_prompt = dict(compiled_prompt, system_instruction=_sys,
+                                               task_instruction=_task, tool_names=_fb_names)
+                    if pending_pack is not None:
+                        _pack_allowed = [
+                            getattr(t, "name", getattr(t, "__name__", str(t))) for t in chat_tools
+                        ] if mode != "full" else None
+                        compiled_prompt = dict(compiled_prompt)
+                        compiled_prompt["task_instruction"] = _evidence_prompt.insert_before_task(
+                            compiled_prompt["task_instruction"],
+                            _evidence_prompt.render_pack_block(
+                                pending_pack, allowed_tool_names=_pack_allowed))
 
                     # Prepare raw functions with logging wrappers for the Go AFC loop (preserving signatures)
                     tool_call_counts = collections.defaultdict(int)
@@ -1889,6 +1953,8 @@ If you need specific stats, use your database tools before producing your final 
                                         print(f"   -> Result preview: {preview}")
                                         if tool_trace is not None:
                                             entry["result"] = res_text[:12000]   # same compacted text the writer saw
+                                            if capture_full_tool_text:
+                                                entry["full_result"] = res_text  # exact sent text for the runner evidence
                                             entry["chars_before"] = cmeta.get("original_chars")
                                             entry["chars_after"] = cmeta.get("sent_chars")
                                             entry["chars_omitted"] = cmeta.get("omitted_chars")
@@ -1905,6 +1971,8 @@ If you need specific stats, use your database tools before producing your final 
                                     print(f"   -> Result preview: {preview}")
                                     if tool_trace is not None:
                                         entry["result"] = res_text[:12000]   # grounding needs the tool text; 4k truncated real numbers
+                                        if capture_full_tool_text:
+                                            entry["full_result"] = res_text  # exact sent text for the runner evidence
                                         tool_trace.append(entry)
                                     if evidence_blocks is not None:
                                         # The fact gate's evidence: what this writer actually retrieved.
@@ -2060,6 +2128,19 @@ If you need specific stats, use your database tools before producing your final 
                             evidence = compiled_prompt.get("task_instruction") or ""
                             if evidence_blocks:
                                 evidence += "\n\n" + "\n\n".join(evidence_blocks)
+                            _task_text = compiled_prompt.get("task_instruction") or ""
+                            _dossier_omitted = 0
+                            if isinstance(dossier, dict):
+                                _dossier_omitted = int((dossier.get("stats") or {}).get("omitted_rows") or 0)
+                            evidence_partial = bool(
+                                hybrid_mode and (
+                                    compaction_events
+                                    or _dossier_omitted > 0
+                                    or "[EVIDENCE DOSSIER TRUNCATED" in _task_text
+                                    or "[EVIDENCE PACK TRUNCATED" in _task_text
+                                    or any("[TRUNCATED:" in (b or "") for b in (evidence_blocks or []))
+                                )
+                            )
                             ledger_quotes = None
                             try:
                                 from newsroom import quote_desk, quote_ledger
@@ -2075,7 +2156,8 @@ If you need specific stats, use your database tools before producing your final 
                                     rewrite_allowed=rewrite_allowed,
                                     validate=lambda candidate: self._structured_article_errors(
                                         candidate, at_id, season, week, ballot),
-                                    ledger_quotes=ledger_quotes)
+                                    ledger_quotes=ledger_quotes,
+                                    evidence_partial=evidence_partial)
                             except Exception as exc:  # noqa: BLE001 - the gate must never fail a write
                                 print(f"⚠️  [FACT GATE] gate failed: {exc}")
                                 fact_gate_status, fact_gate_payload = "skipped", None
@@ -2433,7 +2515,8 @@ If you need specific stats, use your database tools before producing your final 
         return list(errors or [])
 
     def _apply_fact_gate(self, chat, text: str, evidence: str, rewrites,
-                         rewrite_allowed: bool = True, validate=None, ledger_quotes=None):
+                         rewrite_allowed: bool = True, validate=None, ledger_quotes=None,
+                         evidence_partial: bool = False):
         """Judge `text` against the evidence its writer had and correct it at most once (plan §2.3).
 
         Returns `(status, payload, text)`: status is "clean", "rewritten", "flagged" or "skipped"; payload is
@@ -2469,10 +2552,13 @@ If you need specific stats, use your database tools before producing your final 
         checker_session = fact_gate.CheckerSession()
 
         def _gate_check(candidate: str):
+            kwargs = {}
+            if evidence_partial:
+                kwargs["partial"] = True
             if ledger_quotes is not None:
                 return fact_gate.check(candidate, evidence, session=checker_session,
-                                       ledger_quotes=ledger_quotes, ledger_only=True)
-            return fact_gate.check(candidate, evidence, session=checker_session)
+                                       ledger_quotes=ledger_quotes, ledger_only=True, **kwargs)
+            return fact_gate.check(candidate, evidence, session=checker_session, **kwargs)
 
         try:
             gate = _gate_check(text)

@@ -88,36 +88,57 @@ class ToolResultCache:
             }
 
     # ---------------------------------------------------------------- lookup
-    def get_or_call(self, tool_name: str, fn: Callable, *args, **kwargs) -> str:
+    @staticmethod
+    def _is_error_result(value) -> bool:
+        """A returned `Error: ...` / `Tool Error: ...` string is a failed call, never cached."""
+        if not isinstance(value, str):
+            return False
+        stripped = value.lstrip()
+        return stripped.startswith("Error:") or stripped.startswith("Tool Error:")
+
+    @staticmethod
+    def _storable(value):
+        """Keep the tool's own result type (dict/list/str) so a cached and an uncached dossier match."""
+        if value is None or isinstance(value, (str, dict, list, int, float, bool)):
+            return value
+        return str(value)
+
+    def get_or_call(self, tool_name: str, fn: Callable, *args, **kwargs):
         cache_key = self.key(tool_name, kwargs, args=args)
         with self._lock:
             entry = self._entries.get(cache_key)
-            if entry is not None:
+            if entry is not None and not entry.get("error"):
                 self._hits += 1
                 self._calls += 1
-                if entry.get("error"):
-                    raise RuntimeError(entry["error"])
                 result = entry.get("result", "")
-                self._chars_saved += len(result)
+                self._chars_saved += len(result) if isinstance(result, str) else len(str(result))
                 return result
             self._misses += 1
             self._calls += 1
         try:
             result = fn(*args, **kwargs)
-        except Exception as exc:
-            with self._lock:
-                self._entries[cache_key] = {"error": str(exc), "result": None}
+        except Exception:
+            # Errors are never cached: one connection reset must not replay for the whole run.
             raise
-        text = "" if result is None else str(result)
+        if self._is_error_result(result):
+            # Returned error strings are not successes either; call again next time.
+            return result
+        stored = self._storable(result)
         with self._lock:
-            self._entries[cache_key] = {"result": text, "error": None}
-        return text
+            self._entries[cache_key] = {"result": stored, "error": None}
+        return stored
 
-    def put(self, tool_name: str, kwargs: dict | None, result: str, *,
+    def put(self, tool_name: str, kwargs: dict | None, result, *,
             args: tuple | list | None = None, error: str | None = None) -> str:
         cache_key = self.key(tool_name, kwargs, args=args)
+        if error or self._is_error_result(result):
+            # Cache only successes; a failed call is never replayed.
+            with self._lock:
+                self._entries.pop(cache_key, None)
+            return cache_key
+        stored = self._storable(result)
         with self._lock:
-            self._entries[cache_key] = {"result": None if error else str(result), "error": error}
+            self._entries[cache_key] = {"result": stored, "error": None}
         return cache_key
 
     # ---------------------------------------------------------------- persistence
@@ -139,9 +160,16 @@ class ToolResultCache:
              allowed_tools: set[str] | None = None) -> "ToolResultCache":
         with open(path, encoding="utf-8") as handle:
             payload = json.load(handle)
-        fingerprint = db_fingerprint if db_fingerprint is not None else payload.get("db_fingerprint")
+        stored_fingerprint = payload.get("db_fingerprint")
+        if (db_fingerprint is not None and stored_fingerprint is not None
+                and str(db_fingerprint) != str(stored_fingerprint)):
+            raise ValueError(
+                f"tool cache {path!r} was built for db_fingerprint {stored_fingerprint!r}, "
+                f"not {db_fingerprint!r}; refusing to reuse another database's results")
+        fingerprint = db_fingerprint if db_fingerprint is not None else stored_fingerprint
         cache = cls(db_fingerprint=fingerprint, allowed_tools=allowed_tools)
         entries = payload.get("entries") or {}
         if isinstance(entries, dict):
-            cache._entries = dict(entries)
+            cache._entries = {k: v for k, v in entries.items()
+                              if not (isinstance(v, dict) and v.get("error"))}
         return cache

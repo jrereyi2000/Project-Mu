@@ -13,6 +13,7 @@ import hashlib
 import inspect
 import json
 import os
+import re
 import time
 
 from newsroom.run_context import article_run_context
@@ -94,6 +95,18 @@ def dossier_outline(dossier: dict) -> dict:
     }
 
 
+_EVIDENCE_DOSSIER_BLOCK_RE = re.compile(r"EVIDENCE DOSSIER \(.*?END EVIDENCE DOSSIER\s*", re.S)
+_EVIDENCE_PACK_BLOCK_RE = re.compile(r"PLANNER EVIDENCE PACK \(.*?END PLANNER EVIDENCE PACK\s*", re.S)
+
+
+def assignment_without_evidence(task_instruction: str) -> str:
+    """The assignment text with dossier/pack blocks removed, so the planner sees the whole TASK."""
+    text = task_instruction or ""
+    text = _EVIDENCE_DOSSIER_BLOCK_RE.sub("", text)
+    text = _EVIDENCE_PACK_BLOCK_RE.sub("", text)
+    return text.strip()
+
+
 def _planner_prompt(dossier: dict, task_instruction: str, tool_names: list[str], cfg: dict) -> str:
     outline = dossier_outline(dossier)
     gaps = []
@@ -102,10 +115,11 @@ def _planner_prompt(dossier: dict, task_instruction: str, tool_names: list[str],
     for section in outline.get("sections") or []:
         if section.get("omissions"):
             gaps.append(f"- omitted rows in {section.get('id')}: {json.dumps(section['omissions'], sort_keys=True)}")
+    assignment = assignment_without_evidence(task_instruction)
     return (
         "DOSSIER OUTLINE (JSON, planner-safe):\n"
         + json.dumps(outline, indent=1, ensure_ascii=False)
-        + "\n\nARTICLE ASSIGNMENT (no persona voice):\n" + (task_instruction or "")[:12000]
+        + "\n\nARTICLE ASSIGNMENT (no persona voice):\n" + assignment[:60000]
         + "\n\nALLOWED FOLLOW-UP TOOLS (only these; hard cap "
         + f"{int(cfg.get('max_calls', 8))} calls / {int(cfg.get('max_steps', 4))} steps):\n- "
         + "\n- ".join(tool_names)
@@ -180,6 +194,8 @@ def build_evidence_pack(
     }
     error_text = None
     planner_failed = False
+    stopped_at_cap = False
+    no_calls_needed = False
     chars_used = 0
 
     def finish() -> dict:
@@ -208,6 +224,8 @@ def build_evidence_pack(
             "stats": stats,
             "sterile": True,
             "planner_failed": bool(planner_failed),
+            "stopped_at_cap": bool(stopped_at_cap),
+            "no_calls_needed": bool(no_calls_needed),
         }
         if error_text:
             pack["error"] = error_text
@@ -227,6 +245,7 @@ def build_evidence_pack(
 
     hits_before = cache.stats().get("hits", 0) if cache is not None else 0
     recorded_attempts = 0
+    attempts_capped = False
 
     def make_wrapper(name: str, inner):
         sig = None
@@ -239,7 +258,9 @@ def build_evidence_pack(
         def wrapper(**kwargs):
             nonlocal recorded_attempts, chars_used
             recorded_attempts += 1
-            if len([c for c in calls if c.get("status") == "ok"]) >= calls_cap:
+            if recorded_attempts > calls_cap:
+                nonlocal attempts_capped
+                attempts_capped = True
                 text = f"Tool Error: planner call cap ({calls_cap}) reached; finish with what you have."
                 calls.append({"tool": name, "args": kwargs, "status": "error", "chars": len(text),
                               "text": text, "error": text})
@@ -309,19 +330,44 @@ def build_evidence_pack(
         stats["planner_output_tokens"] = int(usage.get("output_tokens") or 0) + int(usage.get("thinking_tokens") or 0)
         usage_calls = getattr(result, "usage_calls", None) or []
         list_cost = sum(float(c.get("list_cost_usd") or 0.0) for c in usage_calls)
+        if list_cost <= 0.0 and usage_calls:
+            # L2: Go sometimes omits usage.opencode.list_cost; use the shared price table like the writer.
+            try:
+                from tools.article_model_compare import cost_usd as _cost_usd
+                fallback_cost = _cost_usd(model, usage_calls)
+                if fallback_cost is not None:
+                    list_cost = float(fallback_cost)
+            except Exception:
+                pass
         allowance = sum(float(c.get("allowance_usd") or 0.0) for c in usage_calls)
         stats["planner_list_cost_usd"] = round(list_cost, 6)
         stats["planner_allowance_usd"] = round(allowance, 6)
-        if getattr(result, "error", None):
-            error_text = str(result.error)
-            planner_failed = True
+        result_error = str(getattr(result, "error", None) or "")
+        result_text = (getattr(result, "text", "") or "").strip()
         valid_calls = [c for c in calls if c.get("status") == "ok"]
-        if not valid_calls:
+        if result_error:
+            if result_error.startswith("Maximum steps"):
+                stopped_at_cap = True
+                if not valid_calls and not result_text:
+                    planner_failed = True
+                    error_text = result_error
+            else:
+                # A real API error (even after paid steps) is a planner failure, never raised.
+                error_text = result_error
+                planner_failed = True
+        elif not calls:
+            if result_text:
+                no_calls_needed = True
+            else:
+                planner_failed = True
+                error_text = error_text or "planner returned no usable result"
+        elif not valid_calls:
             planner_failed = True
             error_text = error_text or "planner made no valid tool calls"
-        if not (getattr(result, "text", "") or "").strip() and not valid_calls:
-            planner_failed = True
-            error_text = error_text or "planner returned no usable result"
+        elif len(valid_calls) >= calls_cap:
+            stopped_at_cap = True
+        if attempts_capped:
+            stopped_at_cap = True
     except Exception as exc:  # noqa: BLE001 - failure path is data, never an exception into the writer
         planner_failed = True
         error_text = f"{type(exc).__name__}: {exc}"

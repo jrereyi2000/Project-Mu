@@ -76,3 +76,54 @@ def test_dump_load_round_trip_returns_cached_result_without_calling(tmp_path):
     assert loaded.stats()["hits"] == 1
     payload = json.loads(path.read_text())
     assert payload["schema_version"] == "mu.tool_cache/v1"
+
+
+def test_cache_only_stores_successes_and_recovers_on_call_two():
+    calls = {"n": 0}
+
+    def flaky(**kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("connection reset")
+        return "good"
+
+    cache = ToolResultCache()
+    with article_run_context(2036, 18):
+        with pytest.raises(RuntimeError):
+            cache.get_or_call("get_weekly_slate", flaky, week=1)
+        assert cache.get_or_call("get_weekly_slate", flaky, week=1) == "good"
+        assert calls["n"] == 2
+
+    calls2 = {"n": 0}
+
+    def error_string(**kwargs):
+        calls2["n"] += 1
+        return "Error: connection reset" if calls2["n"] == 1 else "good"
+
+    with article_run_context(2036, 18):
+        assert cache.get_or_call("get_weekly_slate", error_string, week=2).startswith("Error:")
+        assert cache.get_or_call("get_weekly_slate", error_string, week=2) == "good"
+        assert calls2["n"] == 2
+
+
+def test_cache_preserves_dict_results_and_refuses_db_fingerprint_mismatch(tmp_path):
+    from newsroom.dossier import build_article_dossier
+    payload = {"rows": [{"team": "Jets", "record": "8-8"}]}
+
+    def runner(name, args):
+        return payload
+
+    kwargs = dict(slot="S", brief={}, season=2036, week=18, article_type="MACRO_SLATE_RECAP",
+                  tool_runner=runner)
+    uncached = build_article_dossier(**kwargs)
+    cached = build_article_dossier(**kwargs, cache=ToolResultCache(db_fingerprint="db-a"))
+    assert cached["dossier_id"] == uncached["dossier_id"]
+
+    cache = ToolResultCache(db_fingerprint="db-a")
+    with article_run_context(2036, 18):
+        cache.put("get_weekly_slate", {"week": 1}, "x")
+    path = tmp_path / "cache.json"
+    cache.dump(str(path))
+    with pytest.raises(ValueError):
+        ToolResultCache.load(str(path), db_fingerprint="db-b")
+    assert ToolResultCache.load(str(path), db_fingerprint="db-a").db_fingerprint == "db-a"

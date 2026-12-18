@@ -40,6 +40,7 @@ from newsroom.tool_loop.evidence_prompt import (  # noqa: E402
     config_sha256,
     load_dossier_templates,
     slim_tool_names_for,
+    slim_tool_plan,
 )
 from newsroom.tool_loop.planner import (  # noqa: E402
     EVIDENCE_PACK_SCHEMA_VERSION,
@@ -101,6 +102,11 @@ def brief_sha256(job: dict) -> str:
     return sha256_json(brief)
 
 
+def _slim_plan(job: dict) -> dict:
+    at = job.get("article_type_id") or job.get("article_type")
+    return slim_tool_plan(at, known_tool_names=set(KNOWN_TOOL_NAMES) | {"get_quotes"})
+
+
 def build_manifest(*, season: int, week: int, slots: list[str], arms: list[str],
                    jobs: list[dict], dossiers: dict | None = None,
                    writer_model: str | None = None, planner_model: str | None = None,
@@ -121,6 +127,8 @@ def build_manifest(*, season: int, week: int, slots: list[str], arms: list[str],
             "brief_sha256": brief_sha256(job),
             "dossier_sha256": (sha256_json(dossiers[job.get("slot")]) if dossiers and job.get("slot") in dossiers else None),
             "dossier_id": (dossiers[job.get("slot")] or {}).get("dossier_id") if dossiers and job.get("slot") in dossiers else None,
+            "fallback_full": bool(_slim_plan(job).get("fallback_full")),
+            "fallback_reason": _slim_plan(job).get("reason"),
         })
     manifest = {
         "schema_version": "mu.dossier_experiment_manifest/v1",
@@ -249,6 +257,7 @@ def compile_arm_prompt(dispatcher, job: dict, arm: str, season: int, week: int, 
         job["handle"], job["display_name"], job["team_id"], job["brief"], season, week, "ARTICLE",
         **kwargs,
     )
+    _plan = slim_tool_plan(job["article_type_id"], known_tool_names=set(KNOWN_TOOL_NAMES) | {"get_quotes"})
     return {
         **prompt,
         "slot": job["slot"], "article_type_id": job["article_type_id"],
@@ -256,6 +265,8 @@ def compile_arm_prompt(dispatcher, job: dict, arm: str, season: int, week: int, 
         "handle": job["handle"], "archetype": job["archetype"], "team_id": job["team_id"],
         "desk": job["desk"], "desk_note": job.get("desk_note"),
         "evidence_mode": arm,
+        "fallback_full": bool(_plan.get("fallback_full")),
+        "fallback_reason": _plan.get("reason"),
     }
 
 
@@ -277,7 +288,34 @@ def leakage_context_check(season: int, week: int) -> dict:
     return {"ok": not errors, "errors": errors}
 
 
-def _scan_structured_leak(value, season: int, week: int, path: str = "") -> list[str]:
+_RESULT_KEYS = (
+    "home_score", "away_score", "team_score", "opponent_score", "score", "final_score",
+    "margin", "outcome", "result", "winner", "loser",
+)
+_EMPTY_OUTCOME = {"", "UPCOMING", "SCHEDULED", "TBD", "TBA", "NONE", "NULL"}
+_SCORE_RE = re.compile(r"\b\d{1,3}\s*[-\u2013]\s*\d{1,3}\b")
+
+
+def _has_result_value(row: dict) -> bool:
+    """True when a future row carries a played result (score, margin, outcome, winner)."""
+    for key in _RESULT_KEYS:
+        if key not in row:
+            continue
+        val = row.get(key)
+        if val is None:
+            continue
+        if key in ("outcome", "result", "winner", "loser"):
+            if str(val).strip().upper() in _EMPTY_OUTCOME:
+                continue
+            return True
+        if isinstance(val, str) and val.strip().upper() in _EMPTY_OUTCOME:
+            continue
+        return True
+    return False
+
+
+def _scan_structured_leak(value, season: int, week: int, path: str = "",
+                          *, allow_future_rows: bool = False) -> list[str]:
     errors = []
     if isinstance(value, dict):
         row_week = value.get("week")
@@ -287,29 +325,52 @@ def _scan_structured_leak(value, season: int, week: int, path: str = "") -> list
                 errors.append(f"{path}: later season {row_season} > {season}")
         except Exception:
             pass
-        game_markers = {"home_score", "away_score", "home_team_id", "away_team_id", "game_id", "article_id"}
         try:
-            if row_week is not None and int(row_week) >= int(week) and (set(value) & game_markers):
-                errors.append(f"{path}: week {row_week} >= publication week {week}")
+            if row_week is not None and int(row_week) >= int(week) and not allow_future_rows:
+                # A future/today row is allowed only as an unplayed fixture: status not COMPLETED
+                # and no result value (score, margin, outcome). Any result leaks the week.
+                status = str(value.get("status") or "").strip().upper()
+                if status == "COMPLETED":
+                    errors.append(f"{path}: week {row_week} >= publication week {week} has COMPLETED status")
+                elif _has_result_value(value):
+                    errors.append(f"{path}: week {row_week} >= publication week {week} carries a result")
         except Exception:
             pass
         for key, item in value.items():
-            errors.extend(_scan_structured_leak(item, season, week, f"{path}.{key}" if path else str(key)))
+            errors.extend(_scan_structured_leak(
+                item, season, week, f"{path}.{key}" if path else str(key),
+                allow_future_rows=allow_future_rows))
     elif isinstance(value, list):
         for idx, item in enumerate(value):
-            errors.extend(_scan_structured_leak(item, season, week, f"{path}[{idx}]"))
+            errors.extend(_scan_structured_leak(
+                item, season, week, f"{path}[{idx}]", allow_future_rows=allow_future_rows))
     elif isinstance(value, str):
         stripped = value.strip()
         if stripped[:1] in ("{", "["):
             try:
-                errors.extend(_scan_structured_leak(json.loads(stripped), season, week, path))
+                errors.extend(_scan_structured_leak(
+                    json.loads(stripped), season, week, path,
+                    allow_future_rows=allow_future_rows))
             except Exception:
                 pass
     return errors
 
 
+def _scan_prose_future_results(text: str, season: int, week: int, path: str) -> list[str]:
+    errors = []
+    for match in re.finditer(r"\bWeek\s+(\d+)\b", text or "", re.I):
+        if int(match.group(1)) < int(week):
+            continue
+        window = text[max(0, match.start() - 60): match.end() + 60]
+        if (_SCORE_RE.search(window)
+                or re.search(r"\b(?:W|L|T)\s+\d{1,3}\s*[-\u2013]\s*\d{1,3}\b", window, re.I)
+                or re.search(r"\b(?:final|outcome|defeated|beat)\b", window, re.I)):
+            errors.append(f"{path}: prose mentions a Week {match.group(1)} result >= publication week {week}")
+    return errors
+
+
 def leakage_findings(dossier: dict, season: int, week: int) -> dict:
-    """Scan a dossier for future/today rows and mislabeled latest-only fields."""
+    """Scan a dossier for future/today results and mislabeled latest-only fields."""
     errors = []
     context = leakage_context_check(season, week)
     errors.extend(context["errors"])
@@ -319,6 +380,7 @@ def leakage_findings(dossier: dict, season: int, week: int) -> dict:
     if list(freshness.get("latest_only_fields") or []) != list(DEFAULT_FRESHNESS["latest_only_fields"]):
         errors.append("freshness.latest_only_fields differs from the shared contract")
     future_week_sections = {"weekly_slate", "game_box_score", "week_results", "recent_articles"}
+    transactions_sections = {"transactions", "league_transactions"}
     for section in dossier.get("sections") or []:
         sid = section.get("id")
         source = section.get("source") or {}
@@ -338,13 +400,19 @@ def leakage_findings(dossier: dict, season: int, week: int) -> dict:
                     errors.append(f"section {sid}: source args week {one['week']} >= publication week {week}")
             except Exception:
                 pass
-        errors.extend(_scan_structured_leak(section.get("cards") or [], season, week, f"section:{sid}"))
-        if sid in future_week_sections:
-            for card in section.get("cards") or []:
-                val = str(card.get("value") or "")
-                for match in re.finditer(r"\bWeek\s+(\d+)\b", val, re.I):
-                    if int(match.group(1)) >= int(week):
-                        errors.append(f"section {sid}: card mentions Week {match.group(1)} >= publication week {week}")
+        allow_future_rows = sid in transactions_sections
+        errors.extend(_scan_structured_leak(
+            section.get("cards") or [], season, week, f"section:{sid}",
+            allow_future_rows=allow_future_rows))
+        for card in section.get("cards") or []:
+            val = str(card.get("value") or "")
+            if not val.strip()[:1] in ("{", "["):
+                errors.extend(_scan_prose_future_results(val, season, week, f"section:{sid}"))
+            row = card.get("row")
+            if isinstance(row, dict):
+                errors.extend(_scan_structured_leak(
+                    row, season, week, f"section:{sid}.row",
+                    allow_future_rows=allow_future_rows))
     # de-dup preserving order
     seen, unique = set(), []
     for item in errors:
@@ -376,11 +444,19 @@ def preflight_cell(dispatcher, job: dict, arm: str, season: int, week: int, *,
             article_type=job["article_type_id"], agent_id=job.get("agent_id"),
             slot_target=job.get("slot_target"), tool_runner=tool_runner, cache=dossier_cache,
         )
-    # determinism: a second build must produce the same dossier_id (cache may serve results)
+    # determinism: a second build with a FRESH cache must produce the same dossier_id, so a
+    # tool returning a new value each call cannot pass by replaying one cached result (L3).
+    fresh_cache = None
+    if dossier_cache is not None:
+        from newsroom.tool_loop.tool_cache import ToolResultCache
+        fresh_cache = ToolResultCache(
+            db_fingerprint=getattr(dossier_cache, "db_fingerprint", None),
+            allowed_tools=getattr(dossier_cache, "allowed_tools", None),
+        )
     again = build_article_dossier(
         slot=job["slot"], brief=job["brief"], season=season, week=week,
         article_type=job["article_type_id"], agent_id=job.get("agent_id"),
-        slot_target=job.get("slot_target"), tool_runner=tool_runner, cache=dossier_cache,
+        slot_target=job.get("slot_target"), tool_runner=tool_runner, cache=fresh_cache,
     )
     if again.get("dossier_id") != dossier.get("dossier_id"):
         blocks.append("dossier_id is not deterministic across two builds")
@@ -399,46 +475,115 @@ def preflight_cell(dispatcher, job: dict, arm: str, season: int, week: int, *,
     unavailable = assert_no_unavailable_tool_mentions(prompt_text, allowed)
     if unavailable:
         blocks.append("prompt names unavailable tools: " + ", ".join(unavailable))
+    _plan = _slim_plan(job)
+    fallback_full = bool(_plan.get("fallback_full")) if arm in ("dossier_slim", "planner_writer") else False
     return {
         "slot": job["slot"], "arm": arm, "ok": not blocks, "blocks": blocks,
         "warnings": warnings, "dossier": dossier, "dossier_id": dossier.get("dossier_id"),
         "dossier_stats": dossier.get("stats"), "leakage": leak, "prompt": prompt,
+        "fallback_full": fallback_full, "fallback_reason": _plan.get("reason"),
     }
 
 
 # --------------------------------------------------------------------------- budget / allowance guards
 
+DEFAULT_REQUEST_RESERVE_USD = 0.02
+_ALLOWANCE_WINDOWS = ("rolling", "weekly", "monthly")
+
+
+class SpendGuardError(RuntimeError):
+    """A spend guard refused a request/cell before any model call was made."""
+
+
+def _window_info(payload: dict | None, window: str):
+    if not isinstance(payload, dict):
+        return None
+    windows = payload.get("windows")
+    if isinstance(windows, dict):
+        info = windows.get(window)
+        return info if isinstance(info, dict) else None
+    info = payload.get(window)
+    return info if isinstance(info, dict) else None
+
+
 def _window_percent(payload: dict | None, window: str):
+    info = _window_info(payload, window)
+    if not isinstance(info, dict):
+        return None
     try:
-        return float(payload["windows"][window]["percent"])
+        value = info.get("percent")
+        if value is None or isinstance(value, bool):
+            return None
+        return float(value)
     except Exception:
         return None
 
 
-def allowance_guard(model: str, before: dict | None, budget_pct=(25.0, 50.0, 25.0)) -> str | None:
-    """Refuse a Go pass that would cross the experiment headroom (five_hour, weekly, monthly)."""
+def _window_stale(info: dict, now=None) -> str | None:
+    """Refuse a window whose resets_at is already in the past (or unparseable when present)."""
+    resets_at = info.get("resets_at") if isinstance(info, dict) else None
+    if resets_at is None and isinstance(info, dict):
+        resets_at = info.get("resetsAt")
+    if resets_at is None:
+        return None
+    try:
+        from tools.go_usage import _parse_at
+        parsed = _parse_at(resets_at)
+    except Exception:
+        parsed = None
+    if parsed is None:
+        return "resets_at is unreadable"
+    ref = now or datetime.datetime.now(datetime.timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=datetime.timezone.utc)
+    if parsed <= ref:
+        return f"resets_at {resets_at!r} is in the past"
+    return None
+
+
+def allowance_guard(model: str, before: dict | None, budget_pct=(25.0, 50.0, 25.0),
+                    now=None) -> str | None:
+    """Refuse a Go pass unless every Go window is present, known, fresh and under its cap.
+
+    Fails closed: missing usage payload, missing window, null/non-numeric percent, a stale
+    payload or a past resets_at all refuse. The windows are Go's own names: rolling (5-hour),
+    weekly and monthly.
+    """
     try:
         from newsroom.tool_loop.go_transport import is_go_model
         if not is_go_model(model):
             return f"model {model!r} is not an OpenCode Go id"
     except Exception:
         pass
-    limits = {"five_hour": budget_pct[0], "weekly": budget_pct[1], "monthly": budget_pct[2]}
-    for window, limit in limits.items():
+    if not isinstance(before, dict):
+        return "Go allowance unknown (no usage payload); refusing to spend"
+    if before.get("stale"):
+        return "Go allowance payload is stale; refusing to spend"
+    limits = {"rolling": budget_pct[0], "weekly": budget_pct[1], "monthly": budget_pct[2]}
+    for window in _ALLOWANCE_WINDOWS:
+        limit = limits[window]
+        info = _window_info(before, window)
+        if not isinstance(info, dict):
+            return f"Go {window} window missing from usage payload; refusing to spend"
         value = _window_percent(before, window)
-        if value is not None and value >= limit:
+        if value is None:
+            return f"Go {window} window percent unknown; refusing to spend"
+        if value >= limit:
             return f"Go {window} window at {value:.0f}% (limit {limit:.0f}%)"
+        stale = _window_stale(info, now=now)
+        if stale:
+            return f"Go {window} window stale ({stale}); refusing to spend"
     return None
 
 
 def budget_guard(spent_usd: float, budget_usd: float | None, next_estimate_usd: float = 0.0) -> str | None:
-    """Refuse the next cell when the experiment budget cap would be crossed."""
+    """Refuse the next cell/request when the experiment budget cap would be crossed."""
     if budget_usd is None:
         return None
     if float(spent_usd) >= float(budget_usd):
         return f"budget cap reached: spent ${float(spent_usd):.4f} >= ${float(budget_usd):.4f}"
     if next_estimate_usd and float(spent_usd) + float(next_estimate_usd) > float(budget_usd):
-        return (f"next cell estimate would cross budget: ${float(spent_usd):.4f} + "
+        return (f"next estimate would cross budget: ${float(spent_usd):.4f} + "
                 f"${float(next_estimate_usd):.4f} > ${float(budget_usd):.4f}")
     return None
 
@@ -452,6 +597,259 @@ def go_allowance() -> dict | None:
         return json.loads(out.stdout)
     except Exception:
         return None
+
+
+def _price_for_model(model: str):
+    try:
+        from tools.article_model_compare import price_for
+        return price_for(model)
+    except Exception:
+        return None
+
+
+def _cost_for_usage(model: str, usage_calls: list) -> float | None:
+    if not usage_calls:
+        return None
+    try:
+        from tools.article_model_compare import cost_usd
+        return cost_usd(model, usage_calls)
+    except Exception:
+        return None
+
+
+def _usage_row_from_response(kind: str, response) -> list[dict] | None:
+    """One usage-call row from a Go/OpenAI response, or None when the provider reported none."""
+    if response is None:
+        return None
+    if kind == "openai":
+        usage = getattr(response, "usage", None)
+        if not usage:
+            return None
+        try:
+            from newsroom.tool_loop.openai_loop import extract_openai_usage
+            return [extract_openai_usage(usage)]
+        except Exception:
+            pass
+        def g(key):
+            return usage.get(key) if isinstance(usage, dict) else getattr(usage, key, None)
+        return [{"input_tokens": int(g("prompt_tokens") or g("input_tokens") or 0),
+                 "cached_tokens": int(g("cached_tokens") or 0),
+                 "output_tokens": int(g("completion_tokens") or g("output_tokens") or 0),
+                 "thinking_tokens": int(g("thinking_tokens") or 0)}]
+    # google-genai style (writer / checker)
+    meta = getattr(response, "usage_metadata", None)
+    if meta is None:
+        meta = getattr(response, "usage", None)
+    if not meta:
+        return None
+    def gm(key):
+        if isinstance(meta, dict):
+            return meta.get(key)
+        return getattr(meta, key, None)
+    inp = int(gm("prompt_token_count") or gm("input_tokens") or 0)
+    out = int(gm("candidates_token_count") or gm("output_tokens") or 0)
+    think = int(gm("thoughts_token_count") or gm("thinking_tokens") or 0)
+    cached = int(gm("cached_content_token_count") or gm("cached_tokens") or 0)
+    if inp == 0 and out == 0 and think == 0:
+        return None
+    return [{"input_tokens": inp, "cached_tokens": cached, "output_tokens": out,
+             "thinking_tokens": think}]
+
+
+class SpendGuard:
+    """Reserve worst-case USD before every model request and settle with actual usage.
+
+    Unreported usage keeps the reservation (a failed call is never free). Used by the
+    experiment runner around the writer, planner and checker clients.
+    """
+
+    def __init__(self, *, budget_usd: float | None, request_reserve_usd: float = DEFAULT_REQUEST_RESERVE_USD,
+                 spent_usd: float = 0.0):
+        self.budget_usd = budget_usd
+        self.request_reserve_usd = float(request_reserve_usd)
+        self.spent_usd = float(spent_usd)
+        self.outstanding = 0.0
+        self.requests = 0
+        self.cell_charged = 0.0
+        self.cell_requests = 0
+        self.refusal: str | None = None
+
+    def begin_cell(self) -> None:
+        self.cell_charged = 0.0
+        self.cell_requests = 0
+
+    def _refuse(self, reason: str):
+        self.refusal = reason
+        raise SpendGuardError(reason)
+
+    def reserve(self, model: str) -> float:
+        if self.budget_usd is not None:
+            committed = self.spent_usd + self.outstanding
+            reason = budget_guard(committed, self.budget_usd,
+                                  next_estimate_usd=self.request_reserve_usd)
+            if reason:
+                self._refuse(reason)
+        reserve = self.request_reserve_usd
+        self.outstanding += reserve
+        self.requests += 1
+        self.cell_requests += 1
+        return reserve
+
+    def settle(self, reserve: float, model: str, usage_calls: list | None) -> float:
+        self.outstanding = max(0.0, self.outstanding - reserve)
+        actual = _cost_for_usage(model, usage_calls) if usage_calls else None
+        charged = reserve if actual is None else max(0.0, float(actual))
+        self.spent_usd += charged
+        self.cell_charged += charged
+        return charged
+
+    def wrap_writer_client(self, client, model: str):
+        if client is None:
+            return None
+        guard = self
+
+        class _ChatProxy:
+            def __init__(self, chat):
+                self._chat = chat
+
+            def send_message(self, *args, **kwargs):
+                reserve = guard.reserve(model)
+                try:
+                    response = self._chat.send_message(*args, **kwargs)
+                except Exception:
+                    guard.settle(reserve, model, None)
+                    raise
+                guard.settle(reserve, model, _usage_row_from_response("google", response))
+                return response
+
+            def __getattr__(self, name):
+                return getattr(self._chat, name)
+
+        class _ChatsProxy:
+            def __init__(self, chats):
+                self._chats = chats
+
+            def create(self, *args, **kwargs):
+                return _ChatProxy(self._chats.create(*args, **kwargs))
+
+            def __getattr__(self, name):
+                return getattr(self._chats, name)
+
+        class _ClientProxy:
+            def __init__(self, inner):
+                self._inner = inner
+
+            @property
+            def chats(self):
+                return _ChatsProxy(self._inner.chats)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        return _ClientProxy(client)
+
+    def wrap_openai_client(self, client, model: str):
+        if client is None:
+            return None
+        guard = self
+
+        class _CompletionsProxy:
+            def __init__(self, completions):
+                self._completions = completions
+
+            def create(self, *args, **kwargs):
+                reserve = guard.reserve(model)
+                try:
+                    response = self._completions.create(*args, **kwargs)
+                except Exception:
+                    guard.settle(reserve, model, None)
+                    raise
+                guard.settle(reserve, model, _usage_row_from_response("openai", response))
+                return response
+
+            def __getattr__(self, name):
+                return getattr(self._completions, name)
+
+        class _ChatProxy:
+            def __init__(self, chat):
+                self._chat = chat
+
+            @property
+            def completions(self):
+                return _CompletionsProxy(self._chat.completions)
+
+            def __getattr__(self, name):
+                return getattr(self._chat, name)
+
+        class _ClientProxy:
+            def __init__(self, inner):
+                self._inner = inner
+
+            @property
+            def chat(self):
+                return _ChatProxy(self._inner.chat)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        return _ClientProxy(client)
+
+    def wrap_checker_client(self, client, model: str):
+        if client is None:
+            return None
+        guard = self
+
+        class _ModelsProxy:
+            def __init__(self, models):
+                self._models = models
+
+            def generate_content(self, *args, **kwargs):
+                reserve = guard.reserve(model)
+                try:
+                    response = self._models.generate_content(*args, **kwargs)
+                except Exception:
+                    guard.settle(reserve, model, None)
+                    raise
+                guard.settle(reserve, model, _usage_row_from_response("google", response))
+                return response
+
+            def __getattr__(self, name):
+                return getattr(self._models, name)
+
+        class _ClientProxy:
+            def __init__(self, inner):
+                self._inner = inner
+
+            @property
+            def models(self):
+                return _ModelsProxy(self._inner.models)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        return _ClientProxy(client)
+
+
+def check_model_prices(models: dict[str, str | None]) -> str | None:
+    """Refuse a run when any model it can call has no price row (unknown cost is not $0)."""
+    for role, model in models.items():
+        if not model:
+            continue
+        if _price_for_model(model) is None:
+            return f"{role} model {model!r} has no price row; refusing to run"
+    return None
+
+
+def database_fingerprint(dsn: str | None = None) -> str:
+    """A stable identity for the read-only database, so a cache from another DB is refused.
+
+    Derived from the normalized connection DSN without opening a connection, so it is set by
+    the CLI and production and safe in offline unit tests.
+    """
+    source = str(dsn or os.environ.get("DATABASE_URL") or DEFAULT_DB).strip()
+    parts = sorted(part.strip() for part in source.split() if part.strip())
+    normalized = " ".join(parts).lower()
+    return hashlib.sha256(f"dsn:{normalized}".encode("utf-8")).hexdigest()[:24]
 
 
 # --------------------------------------------------------------------------- artifacts / blind packet
@@ -597,6 +995,8 @@ def dry_run(dispatcher, *, season: int, week: int, slots: list[str], arms: list[
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(os.path.join(out_dir, "dossiers"), exist_ok=True)
     os.makedirs(os.path.join(out_dir, "tool_traces"), exist_ok=True)
+    if db_fingerprint is None:
+        db_fingerprint = database_fingerprint()
     jobs = plan_jobs(dispatcher, season, week, slots)
     if not jobs:
         return {"ok": False, "blocked": [{"slot": None, "arm": None, "reason": "no jobs matched slots"}],
@@ -652,6 +1052,19 @@ def dry_run(dispatcher, *, season: int, week: int, slots: list[str], arms: list[
     )
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=1, sort_keys=True)
+    # M4: a hybrid arm that mostly falls back to the full loop is not a slim test; refuse it.
+    for arm in arms:
+        if arm not in ("dossier_slim", "planner_writer"):
+            continue
+        arm_cells = [c for c in cells if c.get("arm") == arm]
+        if not arm_cells:
+            continue
+        fb = sum(1 for c in arm_cells if c.get("fallback_full"))
+        if fb > len(arm_cells) / 2:
+            reason = (f"{arm} arm is mostly fallback_full ({fb}/{len(arm_cells)} cells fall back to "
+                      "the full loop); refusing a mostly-full B arm")
+            blocked.append({"slot": None, "arm": arm, "reason": reason})
+            print(f"BLOCKED: {reason}")
     preflight_payload = {"ok": not blocked, "blocked": blocked, "cells": cells,
                          "season": int(season), "week": int(week)}
     with open(os.path.join(out_dir, "preflight.json"), "w", encoding="utf-8") as handle:
@@ -677,11 +1090,21 @@ def run_live(dispatcher, *, season: int, week: int, slots: list[str], arms: list
              budget_usd: float = 12.0, tool_runner=None, dossier_cache=None,
              writer_client_factory=None, planner_client_factory=None,
              allowance_fn=go_allowance, tool_cache_shared: ToolResultCache | None = None,
-             db_fingerprint: str | None = None, repeats: int = 1) -> dict:
-    """Run the paired cells live under the budget/allowance guard. Preflight runs first and a
-    blocked cell never constructs a client or spends allowance."""
+             db_fingerprint: str | None = None, repeats: int = 1,
+             request_reserve_usd: float = DEFAULT_REQUEST_RESERVE_USD,
+             checker_model: str | None = None) -> dict:
+    """Run the paired cells live under the fail-closed allowance/budget guards.
+
+    Preflight runs first and a blocked cell never constructs a client or spends allowance.
+    Allowance is re-read before every cell; worst-case USD is reserved before every model
+    request (writer, planner and checker, retries included) and settled with actual usage.
+    A stopped or failed run still writes its manifest and artifacts (M-5801 M9).
+    """
     writer_model = writer_model or os.environ.get(WRITER_MODEL_ENV) or DEFAULT_WRITER_MODEL
     planner_model = planner_model or planner_model_default()
+    checker_model = checker_model or os.environ.get("FACT_GATE_MODEL") or "deepseek-v4.1-flash"
+    if db_fingerprint is None:
+        db_fingerprint = database_fingerprint()
     dry = dry_run(dispatcher, season=season, week=week, slots=slots, arms=arms, out_dir=out_dir,
                   writer_model=writer_model, planner_model=planner_model, tool_runner=tool_runner,
                   dossier_cache=dossier_cache, db_fingerprint=db_fingerprint)
@@ -691,109 +1114,181 @@ def run_live(dispatcher, *, season: int, week: int, slots: list[str], arms: list
     cache = dossier_cache if dossier_cache is not None else ToolResultCache(db_fingerprint=db_fingerprint)
     client = None
     planner_client = None
-    allowance_before = allowance_fn() if allowance_fn else None
-    guard_reason = allowance_guard(writer_model, allowance_before)
-    if guard_reason:
-        return {"ok": False, "blocked": [{"slot": None, "arm": None, "reason": guard_reason}],
-                "out_dir": out_dir, "results": []}
-    results_path = os.path.join(out_dir, "results.jsonl")
+    allowance_before = None
+    allowance_after = None
     records = []
-    spent = 0.0
-    for job in jobs:
-        for arm in arms:
-            for repeat in range(max(1, repeats)):
-                reason = budget_guard(spent, budget_usd)
-                if reason:
-                    return {"ok": False, "blocked": [{"slot": job["slot"], "arm": arm, "reason": reason}],
-                            "out_dir": out_dir, "results": records, "spent_usd": round(spent, 6)}
-                prompt = compile_arm_prompt(dispatcher, job, arm, season, week,
-                                            dossier=dry["dossiers"][job["slot"]],
-                                            tool_runner=tool_runner, dossier_cache=cache)
-                if client is None:
-                    if writer_client_factory is None:
-                        from tools.article_model_compare import client_for
-                        client, err = client_for(writer_model)
-                        if client is None:
-                            return {"ok": False, "blocked": [{"slot": job["slot"], "arm": arm, "reason": err}],
-                                    "out_dir": out_dir, "results": records}
-                    else:
-                        client = writer_client_factory(arm, writer_model)
-                if arm == "planner_writer" and planner_client is None:
-                    try:
-                        from newsroom.tool_loop.openai_loop import build_default_client
-                        planner_client = (planner_client_factory(arm, planner_model)
-                                          if planner_client_factory else build_default_client("opencode-go"))
-                    except Exception as exc:
-                        planner_client = None
-                        print(f"[dossier_experiment] planner client unavailable: {exc}")
-                capture = {}
-                started = time.time()
-                try:
-                    dispatcher._execute_agent(
-                        prompt, season, week, job["team_id"], live=True,
-                        model=writer_model, save_to_db=False, slot=job["slot"],
-                        article_type=job["article_type_id"], client=client, capture=capture,
-                        evidence_mode=arm if arm != "full" else "full",
-                        tool_cache=cache, planner_client=planner_client,
-                        brief=job["brief"], slot_target=job.get("slot_target"),
-                        tool_runner=tool_runner,
-                    )
-                except Exception as exc:  # one failure never loses the paired record
-                    capture.setdefault("text", "")
-                    capture["failure_reason"] = capture.get("failure_reason") or f"{type(exc).__name__}: {exc}"
-                usage_calls = capture.get("usage_calls") or []
-                from tools.article_model_compare import cost_usd, token_totals
-                cost = cost_usd(writer_model, usage_calls) or 0.0
-                planner_stats = (capture.get("planner") or {}).get("stats") or {}
-                cost += float(planner_stats.get("planner_list_cost_usd") or 0.0)
-                spent += cost
-                tool_calls = capture.get("tool_calls") or []
-                record = {
-                    "arm": arm, "model": arm, "writer_model": writer_model,
-                    "repeat": repeat, "slot": job["slot"],
-                    "article_type_id": job["article_type_id"],
-                    "handle": job["handle"], "display_name": job["display_name"],
-                    "desk": job["desk"],
-                    "seconds": round(time.time() - started, 1),
-                    "text": capture.get("text") or "",
-                    "words": len((capture.get("text") or "").split()),
-                    "failure_reason": capture.get("failure_reason"),
-                    "rewrites": capture.get("rewrites") or [],
-                    "tool_calls": tool_calls,
-                    "tool_call_count": len(tool_calls),
-                    "usage_calls": usage_calls,
-                    "tokens": token_totals(usage_calls),
-                    "cost_usd": round(cost, 6),
-                    "evidence": (prompt.get("task_instruction") or "") + "\n" + "\n".join(
-                        (c.get("result") or "") for c in tool_calls),
-                    "evidence_mode": capture.get("evidence_mode", arm),
-                    "dossier_id": capture.get("dossier_id") or prompt.get("dossier_id"),
-                    "dossier_stats": capture.get("dossier_stats"),
-                    "tool_cache": capture.get("tool_cache"),
-                    "compaction": capture.get("compaction"),
-                    "planner": capture.get("planner"),
-                }
-                records.append(record)
-                with open(results_path, "a", encoding="utf-8") as handle:
-                    handle.write(json.dumps(record) + "\n")
-    allowance_after = allowance_fn() if allowance_fn else None
-    manifest = build_manifest(
-        season=season, week=week, slots=[j["slot"] for j in jobs], arms=arms, jobs=jobs,
-        dossiers=dry["dossiers"], writer_model=writer_model, planner_model=planner_model,
-        allowance_before=allowance_before, allowance_after=allowance_after,
-        extra={"dry_run": False, "db_fingerprint": db_fingerprint,
-               "budget_usd": budget_usd, "spent_usd": round(spent, 6)},
-    )
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as handle:
-        json.dump(manifest, handle, indent=1, sort_keys=True)
-    write_artifacts(out_dir, season=season, week=week, arms=arms, jobs=[
+    blocked = []
+    stop_reason = None
+    guard = SpendGuard(budget_usd=budget_usd, request_reserve_usd=request_reserve_usd)
+    results_path = os.path.join(out_dir, "results.jsonl")
+    manifest = None
+    artifact_jobs = [
         {"slot": j["slot"], "article_type_id": j["article_type_id"],
          "article_type_name": j["article_type_name"], "display_name": j["display_name"],
          "handle": j["handle"], "archetype": j["archetype"], "team_id": j["team_id"],
-         "desk": j["desk"], "desk_note": j.get("desk_note")} for j in jobs],
-        records=records, writer_model=writer_model)
-    return {"ok": True, "blocked": [], "out_dir": out_dir, "results": records,
-            "spent_usd": round(spent, 6), "manifest": manifest}
+         "desk": j["desk"], "desk_note": j.get("desk_note")} for j in jobs
+    ]
+    try:
+        price_reason = check_model_prices({
+            "writer": writer_model, "planner": planner_model, "checker": checker_model,
+        })
+        if price_reason:
+            stop_reason = price_reason
+            blocked.append({"slot": None, "arm": None, "reason": price_reason})
+        else:
+            stop = False
+            for job in jobs:
+                if stop:
+                    break
+                for arm in arms:
+                    if stop:
+                        break
+                    for repeat in range(max(1, repeats)):
+                        if stop:
+                            break
+                        # Re-read the Go allowance before every cell (plan 3.6).
+                        if allowance_fn is None:
+                            reason = "Go allowance source unavailable; refusing to spend"
+                            payload = None
+                        else:
+                            payload = allowance_fn()
+                            reason = allowance_guard(writer_model, payload)
+                            if not reason:
+                                reason = allowance_guard(planner_model, payload)
+                            if not reason:
+                                reason = allowance_guard(checker_model, payload)
+                        if allowance_before is None:
+                            allowance_before = payload
+                        allowance_after = payload
+                        if reason:
+                            blocked.append({"slot": job["slot"], "arm": arm, "reason": reason})
+                            stop_reason = reason
+                            stop = True
+                            break
+                        reason = budget_guard(
+                            guard.spent_usd + guard.outstanding, budget_usd,
+                            next_estimate_usd=request_reserve_usd)
+                        if reason:
+                            blocked.append({"slot": job["slot"], "arm": arm, "reason": reason})
+                            stop_reason = reason
+                            stop = True
+                            break
+                        prompt = compile_arm_prompt(dispatcher, job, arm, season, week,
+                                                    dossier=dry["dossiers"][job["slot"]],
+                                                    tool_runner=tool_runner, dossier_cache=cache)
+                        if client is None:
+                            if writer_client_factory is None:
+                                from tools.article_model_compare import client_for
+                                client, err = client_for(writer_model)
+                                if client is None:
+                                    blocked.append({"slot": job["slot"], "arm": arm, "reason": err})
+                                    stop_reason = err
+                                    stop = True
+                                    break
+                            else:
+                                client = writer_client_factory(arm, writer_model)
+                        if arm == "planner_writer" and planner_client is None:
+                            try:
+                                from newsroom.tool_loop.openai_loop import build_default_client
+                                planner_client = (planner_client_factory(arm, planner_model)
+                                                  if planner_client_factory else build_default_client("opencode-go"))
+                            except Exception as exc:
+                                planner_client = None
+                                print(f"[dossier_experiment] planner client unavailable: {exc}")
+                        wrapped_writer = guard.wrap_writer_client(client, writer_model)
+                        wrapped_planner = guard.wrap_openai_client(planner_client, planner_model)
+                        capture = {}
+                        started = time.time()
+                        guard.begin_cell()
+                        try:
+                            dispatcher._execute_agent(
+                                prompt, season, week, job["team_id"], live=True,
+                                model=writer_model, save_to_db=False, slot=job["slot"],
+                                article_type=job["article_type_id"], client=wrapped_writer,
+                                capture=capture,
+                                evidence_mode=arm if arm != "full" else "full",
+                                tool_cache=cache, planner_client=wrapped_planner,
+                                brief=job["brief"], slot_target=job.get("slot_target"),
+                                tool_runner=tool_runner, capture_full_tool_text=True,
+                            )
+                        except SpendGuardError as exc:
+                            capture.setdefault("text", "")
+                            capture["failure_reason"] = capture.get("failure_reason") or str(exc)
+                            guard.refusal = guard.refusal or str(exc)
+                        except Exception as exc:  # one failure never loses the paired record
+                            capture.setdefault("text", "")
+                            capture["failure_reason"] = capture.get("failure_reason") or f"{type(exc).__name__}: {exc}"
+                        if guard.refusal:
+                            blocked.append({"slot": job["slot"], "arm": arm, "reason": guard.refusal})
+                            stop_reason = stop_reason or guard.refusal
+                        usage_calls = capture.get("usage_calls") or []
+                        planner_stats = (capture.get("planner") or {}).get("stats") or {}
+                        if guard.cell_requests > 0:
+                            cost = guard.cell_charged
+                        else:
+                            cost = _cost_for_usage(writer_model, usage_calls)
+                            if cost is None:
+                                # Unreported usage (failed call / no meter rows) keeps its reservation.
+                                cost = request_reserve_usd
+                            cost += float(planner_stats.get("planner_list_cost_usd") or 0.0)
+                            guard.spent_usd += max(0.0, float(cost))
+                            guard.cell_charged += max(0.0, float(cost))
+                        spent_now = guard.spent_usd
+                        from tools.article_model_compare import token_totals
+                        tool_calls = capture.get("tool_calls") or []
+                        record = {
+                            "arm": arm, "model": arm, "writer_model": writer_model,
+                            "repeat": repeat, "slot": job["slot"],
+                            "article_type_id": job["article_type_id"],
+                            "handle": job["handle"], "display_name": job["display_name"],
+                            "desk": job["desk"],
+                            "seconds": round(time.time() - started, 1),
+                            "text": capture.get("text") or "",
+                            "words": len((capture.get("text") or "").split()),
+                            "failure_reason": capture.get("failure_reason"),
+                            "rewrites": capture.get("rewrites") or [],
+                            "tool_calls": tool_calls,
+                            "tool_call_count": len(tool_calls),
+                            "usage_calls": usage_calls,
+                            "tokens": token_totals(usage_calls),
+                            "cost_usd": round(max(0.0, float(cost)), 6),
+                            "evidence": (prompt.get("task_instruction") or "") + "\n" + "\n".join(
+                                (c.get("full_result") if c.get("full_result") is not None
+                                 else (c.get("result") or "")) for c in tool_calls),
+                            "evidence_mode": capture.get("evidence_mode", arm),
+                            "dossier_id": capture.get("dossier_id") or prompt.get("dossier_id"),
+                            "dossier_stats": capture.get("dossier_stats"),
+                            "tool_cache": capture.get("tool_cache"),
+                            "compaction": capture.get("compaction"),
+                            "planner": capture.get("planner"),
+                            "fallback_full": bool(prompt.get("fallback_full")),
+                        }
+                        records.append(record)
+                        with open(results_path, "a", encoding="utf-8") as handle:
+                            handle.write(json.dumps(record) + "\n")
+                        if guard.refusal:
+                            stop = True
+                            break
+    finally:
+        try:
+            allowance_after = allowance_fn() if allowance_fn else None
+        except Exception:
+            allowance_after = None
+        manifest = build_manifest(
+            season=season, week=week, slots=[j["slot"] for j in jobs], arms=arms, jobs=jobs,
+            dossiers=dry["dossiers"], writer_model=writer_model, planner_model=planner_model,
+            allowance_before=allowance_before, allowance_after=allowance_after,
+            extra={"dry_run": False, "db_fingerprint": db_fingerprint,
+                   "budget_usd": budget_usd, "spent_usd": round(guard.spent_usd, 6),
+                   "stop_reason": stop_reason, "blocked": blocked},
+        )
+        with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=1, sort_keys=True)
+        write_artifacts(out_dir, season=season, week=week, arms=arms, jobs=artifact_jobs,
+                        records=records, writer_model=writer_model)
+    return {"ok": not blocked, "blocked": blocked, "out_dir": out_dir, "results": records,
+            "spent_usd": round(guard.spent_usd, 6), "manifest": manifest,
+            "stop_reason": stop_reason}
 
 
 def replay_directory(run_dir: str) -> dict:
@@ -844,6 +1339,7 @@ def main(argv=None) -> int:
     if not assert_read_only_db():
         print("BLOCKED: database connection is not read-only")
         return 2
+    db_fp = database_fingerprint(dsn)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     out_dir = args.out or os.path.join(ROOT, "verify_output", "dossier_experiment", stamp)
     os.makedirs(out_dir, exist_ok=True)
@@ -852,13 +1348,13 @@ def main(argv=None) -> int:
     if args.dry_run or not args.live:
         result = dry_run(dispatcher, season=args.season, week=args.week, slots=args.slots,
                          arms=arms, out_dir=out_dir, writer_model=args.writer_model,
-                         planner_model=args.planner_model)
+                         planner_model=args.planner_model, db_fingerprint=db_fp)
         print(f"[dossier_experiment] dry-run {'ok' if result['ok'] else 'BLOCKED'}: {out_dir}")
         return 0 if result["ok"] else 1
     result = run_live(dispatcher, season=args.season, week=args.week, slots=args.slots,
                       arms=arms, out_dir=out_dir, writer_model=args.writer_model,
                       planner_model=args.planner_model, budget_usd=args.budget_usd,
-                      repeats=args.repeats)
+                      repeats=args.repeats, db_fingerprint=db_fp)
     print(f"[dossier_experiment] live {'ok' if result['ok'] else 'BLOCKED'}: {out_dir}")
     return 0 if result["ok"] else 1
 
