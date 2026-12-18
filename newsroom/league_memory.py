@@ -320,11 +320,12 @@ def build_indexing_candidates(
             if limit and len(candidates) >= limit:
                 return candidates
 
-    # 2. agent_memory_entries
-    ame_sql = "SELECT id, agent_id, season, week, article_id, kind, text, team_id, player_id FROM agent_memory_entries"
+    # 2. agent_memory_entries (private off-record reporter memories are never indexed or searchable)
+    ame_sql = ("SELECT id, agent_id, season, week, article_id, kind, text, team_id, player_id "
+               "FROM agent_memory_entries WHERE kind <> 'PRESS_OFF_RECORD'")
     ame_params = []
     if season is not None:
-        ame_sql += " WHERE season = %s"
+        ame_sql += " AND season = %s"
         ame_params.append(season)
     ame_sql += " ORDER BY id ASC;"
     cur.execute(ame_sql, ame_params)

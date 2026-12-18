@@ -654,6 +654,59 @@ def test_search_uses_local_ollama_embedding_for_query_offline(monkeypatch):
     assert calls and calls[0] == "http://localhost:11434/api/embed"
 
 
+class _IndexRowsCursor:
+    def __init__(self, ame_rows):
+        self.ame_rows = list(ame_rows)
+        self.calls, self._rows = [], []
+
+    def execute(self, sql, params=None):
+        self.calls.append((sql, params))
+        s = " ".join((sql or "").split())
+        if "SELECT id, abbreviation FROM teams" in s:
+            self._rows = [(1, "CAR")]
+        elif "FROM league_memory" in s or "FROM news_feed" in s:
+            self._rows = []
+        elif "FROM agent_memory_entries" in s:
+            rows = self.ame_rows
+            if "kind <> 'PRESS_OFF_RECORD'" in s:
+                rows = [r for r in rows if r[5] != "PRESS_OFF_RECORD"]
+            self._rows = rows
+        else:
+            self._rows = []
+        return self
+
+    def fetchall(self):
+        rows, self._rows = self._rows, []
+        return rows
+
+    def fetchone(self):
+        row = self._rows[0] if self._rows else None
+        self._rows = []
+        return row
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_build_indexing_candidates_excludes_private_off_record_reporter_memory():
+    cur = _IndexRowsCursor([
+        (1, "writer_1", 2035, 8, None, "PRESS", "Week 8: Injury update? He is day to day.", 1, None),
+        (2, "writer_1", 2035, 8, None, "PRESS_OFF_RECORD",
+         "Week 8: OFF THE RECORD (off-record private reporter memory) secret answer.", 1, None),
+    ])
+    candidates = build_indexing_candidates(cur, model="qwen3-embedding:0.6b", season=2035)
+    assert [c["source_table"] for c in candidates] == ["agent_memory_entries"]
+    assert candidates[0]["source_id"] == 1
+    assert "He is day to day." in candidates[0]["text_chunk"]
+    blob = json.dumps(candidates)
+    assert "secret answer" not in blob and "PRESS_OFF_RECORD" not in blob
+    ame_sql = next(s for s, _p in cur.calls if "FROM agent_memory_entries" in s)
+    assert "kind <> 'PRESS_OFF_RECORD'" in ame_sql
+
+
 def test_index_corpus_dry_run_reports_local_model_and_zero_cost(capsys):
     conn = _EmptyConn()
     report = index_corpus(

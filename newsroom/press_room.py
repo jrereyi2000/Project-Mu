@@ -1612,6 +1612,7 @@ def _conference_for_agents(cur, row, attendees=None):
 
 
 def _memory_text(row, attendee, appraisal, conference):
+    """On-record PRESS memory text (kind = 'PRESS') surfaced in the prompt memory block."""
     subject = _subject(row)
     coach = subject.get("name") or "the head coach"
     label = _game_label(row)
@@ -1645,17 +1646,51 @@ def _memory_text(row, attendee, appraisal, conference):
     return " ".join(part.strip() for part in parts if part).strip()[:600]
 
 
-def _has_press_memory(cur, agent_id, season, week, team_id):
+def _off_record_memory_text(row, attendee, conference):
+    """Private off-record PRESS_OFF_RECORD memory text for a reporter's withheld exchanges (JR Q1, 2026-12-18).
+
+    The answer is stored/labelled off-record in the reporter's own memory, and the prompt memory block never reads
+    this kind, so it is never repeated or published. Only exchanges whose ANSWER/NO_COMMENT turn is off-record are
+    collected (an on-record answer to a withheld question stays out, matching ``_memory_text``); returns "" when the
+    reporter had no off-record answer.
+    """
+    subject = _subject(row)
+    coach = subject.get("name") or "the head coach"
+    label = _game_label(row)
+    turns = conference.get("turns") or []
+    exchanged = []
+    for turn in turns:
+        if turn.get("speaker") != "SUBJECT" or str(turn.get("kind")).upper() not in ("ANSWER", "NO_COMMENT"):
+            continue
+        if turn.get("on_record") is not False:
+            continue
+        question = next((t for t in turns if t.get("id") == turn.get("reply_to")), None)
+        if question is None or question.get("agent_id") != attendee.get("agent_id"):
+            continue
+        answer = "No comment." if str(turn.get("kind")).upper() == "NO_COMMENT" else (turn.get("text") or "")
+        exchanged.append(f"You asked (off the record) \"{(question.get('text') or '')[:120]}\"; "
+                         f"he said (off the record) \"{answer[:160]}\".")
+    if not exchanged:
+        return ""
+    parts = [f"Week {row.get('week')}, Coach {coach}'s presser after {label} — OFF THE RECORD "
+             f"(off-record private reporter memory only; never repeat or publish)."]
+    parts.extend(exchanged[:2])
+    return " ".join(part.strip() for part in parts if part).strip()[:600]
+
+
+def _has_press_memory(cur, agent_id, season, week, team_id, kind=None):
+    kind = kind or agent_memory.PRESS_KIND
     cur.execute("/* q:press_memory */ SELECT 1 FROM agent_memory_entries WHERE agent_id = %s AND season = %s "
-                "AND week = %s AND kind = 'PRESS' AND team_id IS NOT DISTINCT FROM %s LIMIT 1",
-                (agent_id, int(season), int(week), team_id))
+                "AND week = %s AND kind = %s AND team_id IS NOT DISTINCT FROM %s LIMIT 1",
+                (agent_id, int(season), int(week), kind, team_id))
     return cur.fetchone() is not None
 
 
-def _insert_press_memory(cur, agent_id, season, week, text, team_id, player_id=None):
+def _insert_press_memory(cur, agent_id, season, week, text, team_id, player_id=None, kind=None):
+    kind = kind or agent_memory.PRESS_KIND
     cur.execute("/* q:insert_memory */ INSERT INTO agent_memory_entries "
-                "(agent_id, season, week, kind, text, team_id, player_id) VALUES (%s, %s, %s, 'PRESS', %s, %s, %s)",
-                (agent_id, int(season), int(week), text, team_id, player_id))
+                "(agent_id, season, week, kind, text, team_id, player_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (agent_id, int(season), int(week), kind, text, team_id, player_id))
 
 
 def _first_player_about(conference, agent_id):
@@ -1699,11 +1734,17 @@ def _close_effects_cur(cur, conference_id, llm):
         judged += 1
         events += len(envelopes)
         season, week = int(row.get("season") or 0), int(row.get("week") or 1)
+        player_id = _first_player_about(conference, attendee.get("agent_id"))
         if not _has_press_memory(cur, attendee.get("agent_id"), season, week, row.get("team_id")):
             text = _memory_text(row, attendee, appraisal, conference)
             _insert_press_memory(cur, attendee.get("agent_id"), season, week, text, row.get("team_id"),
-                                 _first_player_about(conference, attendee.get("agent_id")))
+                                 player_id)
             memories += 1
+        off_text = _off_record_memory_text(row, attendee, conference)
+        if off_text and not _has_press_memory(cur, attendee.get("agent_id"), season, week, row.get("team_id"),
+                                              kind=agent_memory.PRESS_OFF_RECORD_KIND):
+            _insert_press_memory(cur, attendee.get("agent_id"), season, week, off_text, row.get("team_id"),
+                                 player_id, kind=agent_memory.PRESS_OFF_RECORD_KIND)
     cur.execute("/* q:save_effects */ UPDATE press_conferences SET effects_applied = TRUE WHERE id = %s",
                 (conference_id,))
     _save_counters_since(cur, conference_id, llm, before)

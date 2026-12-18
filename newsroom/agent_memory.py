@@ -30,6 +30,10 @@ PRESS_SHOWN = 3
 OPEN_CALLS_SHOWN = 5
 SUMMARY_MIN_NEW_TAKES = 3
 TAKE_MAX_CHARS = 280
+PRESS_KIND = "PRESS"
+# JR Q1 (2026-12-18, M-5913 H1): reporters may privately remember an off-record answer, stored/labelled as
+# off-record but never rendered into any prompt (the PRESS off-record row remains private to the reporter memory).
+PRESS_OFF_RECORD_KIND = "PRESS_OFF_RECORD"
 
 SCORE_PAIR_RE = re.compile(r"(?P<a>[^,\n]{2,90}?)\s+(?P<sa>\d{1,2})\s*,\s*(?P<b>[^,\n]{2,60}?)\s+(?P<sb>\d{1,2})\b")
 LABEL_LINE_RE = re.compile(r"^\s*(?:[-*•]\s*)?(?P<label>[A-Z][\w.' -]{1,40}?):\s*(?P<rest>.+)$")
@@ -139,9 +143,12 @@ def format_memory_block(summary: str, takes: list, subject_takes: list, predicti
                         opinions_not_evidence: bool = False) -> str:
     """Prompt section appended under the identity line. Empty string when there is nothing to remember.
     open_calls / graded_calls: this season's season calls ({made_week, call_type, subject_name, detail, result}).
-    press: this person's recent head-coach press conferences ({week, text}), never mixed with takes.
+    press: this person's recent head-coach press conferences ({week, text}), never mixed with takes. Off-record
+    private memories (PRESS_OFF_RECORD rows) are never rendered here, even if a caller passes one.
     opinions_not_evidence: when the separate opinion desk is enabled, label the block as prior opinions, not
     evidence; the caps and layout are unchanged and the flag-off output is byte-identical."""
+    press = [p for p in (press or []) if isinstance(p, dict) and not p.get("off_record")
+             and p.get("kind") != PRESS_OFF_RECORD_KIND]
     parts = []
     if summary:
         parts.append(f"YOUR SEASON SO FAR (your own running memory):\n{summary.strip()}")
@@ -311,8 +318,10 @@ def build_memory_block(cur, agent_id: str, season: int, week: int, subject_team_
                     (ids, season, week, subject_team_id, SUBJECT_TAKES + RECENT_TAKES))
         recent = {(t["week"], t["text"]) for t in takes}
         subject_takes = [{"week": w, "text": t} for w, t in cur.fetchall() if (w, t) not in recent][:SUBJECT_TAKES]
-    # Press memories (press_room.close_effects) are kind = 'PRESS' rows, so they never mix with takes. Only read
-    # them when the press tables are installed: without them old behaviour stands (no section, no error).
+    # Press memories (press_room.close_effects) are kind = 'PRESS' rows, so they never mix with takes. The private
+    # off-record memories are kind = 'PRESS_OFF_RECORD' rows (JR Q1, 2026-12-18): they stay in the reporter's
+    # memory but are never read into any prompt. Only read PRESS when the press tables are installed: without them
+    # old behaviour stands (no section, no error).
     press = []
     cur.execute("SELECT to_regclass('public.press_conferences') IS NOT NULL AS press_installed;")
     press_row = cur.fetchone()

@@ -629,6 +629,21 @@ def test_memory_block_carries_only_take_text_not_desk_facts_or_provenance():
     assert "opinion_desk" not in swarm
 
 
+def test_desk_prompt_excludes_labelled_off_record_press_memory():
+    block = agent_memory.format_memory_block("", [], [], [], (0, 0), press=[
+        {"week": 8, "text": "Week 8: Injury update? He is day to day.", "kind": agent_memory.PRESS_KIND},
+        {"week": 8, "text": "Week 8: OFF THE RECORD secret answer.", "kind": agent_memory.PRESS_OFF_RECORD_KIND},
+        {"week": 8, "text": "Week 8: OFF THE RECORD secret answer 2.", "off_record": True},
+    ])
+    assert "He is day to day." in block and "secret answer" not in block
+    acct = account("acct_offrec", team_id=1)
+    _system, prompt = od.build_opinion_prompt(
+        acct, "You are a writer.", block, "",
+        od.account_facts_packet(od.packet_from_context(augmented_ctx()), acct), config=cfg())
+    assert "He is day to day." in prompt and "secret answer" not in prompt
+    assert "off the record" not in prompt.lower()
+
+
 def test_weekly_run_hook_does_not_call_desk_when_flag_off(monkeypatch):
     from tests.test_weekly_run_social import _Run
     import newsroom.opinion_desk as desk

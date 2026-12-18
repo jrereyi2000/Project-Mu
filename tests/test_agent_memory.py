@@ -6,6 +6,7 @@ import os
 import unittest
 from unittest import mock
 
+from newsroom import agent_memory
 from newsroom.agent_memory import (
     build_memory_block, fetch_predictions, format_memory_block, grade_call, grade_prediction, llm_text, memory_text,
     model_provider, parse_score_predictions, parse_takes_json, refresh_season_summaries, summaries_enabled,
@@ -261,6 +262,25 @@ class PressMemoryTests(unittest.TestCase):
         take_lines = [s for s, _ in cur.calls if "kind = 'TAKE'" in s]
         self.assertTrue(take_lines)
         self.assertTrue(all("PRESS" not in s for s in take_lines))
+
+    def test_off_record_press_memory_kind_is_never_selected_or_rendered(self):
+        cur = PersonMemoryCursor(take_rows=[], press_rows=[(5, "Week 5: Injury update? He is day to day.")])
+        block = build_memory_block(cur, "Skip_Bayless_National", 2036, 6)
+        self.assertIn("He is day to day.", block)
+        self.assertNotIn("off the record", block.lower())
+        all_sql = " ".join(s for s, _ in cur.calls)
+        self.assertNotIn("PRESS_OFF_RECORD", all_sql)
+        press_sql = [s for s, _ in cur.calls if "kind = 'PRESS'" in s]
+        self.assertTrue(press_sql and "'PRESS_OFF_RECORD'" not in press_sql[0])
+        # format_memory_block is defensive too: labelled off-record entries never render into a prompt
+        filtered = format_memory_block("", [], [], [], (0, 0), press=[
+            {"week": 5, "text": "Week 5: on-record exchange.", "kind": agent_memory.PRESS_KIND},
+            {"week": 5, "text": "OFF THE RECORD secret answer.", "kind": agent_memory.PRESS_OFF_RECORD_KIND},
+            {"week": 5, "text": "OFF THE RECORD secret answer 2.", "off_record": True},
+        ])
+        self.assertIn("Week 5: on-record exchange.", filtered)
+        self.assertNotIn("secret answer", filtered)
+        self.assertNotIn("off the record", filtered.lower())
 
 
 class ProviderRoutingTests(unittest.TestCase):

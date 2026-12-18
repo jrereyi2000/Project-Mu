@@ -199,7 +199,7 @@ def _cleanup_agents(cur, agent_ids, extra_press_conf=None):
                 (list(agent_ids),))
 
 
-def test_h1_close_effects_keeps_off_record_answer_out_of_memory_judgment_and_opinion_prompt():
+def test_h1_close_effects_stores_off_record_memory_labelled_and_keeps_it_out_of_desk_prompts():
     import psycopg
     from newsroom import agent_memory, opinion_desk as od2, press_room as pr, relationships
     from tests.test_opinion_desk import account, augmented_ctx, card_json, cfg, take
@@ -279,11 +279,19 @@ def test_h1_close_effects_keeps_off_record_answer_out_of_memory_judgment_and_opi
         assert res["status"] == "ok" and res["memories"] == 1
         assert prompts and secret_answer not in prompts[0] and secret_question not in prompts[0]
         with psycopg.connect(DSN) as conn, conn.cursor() as cur:
-            cur.execute("SELECT kind, text FROM agent_memory_entries WHERE agent_id = %s", (agent_id,))
+            cur.execute("SELECT kind, text FROM agent_memory_entries WHERE agent_id = %s ORDER BY id",
+                        (agent_id,))
             rows = cur.fetchall()
-            assert rows and all(secret_answer not in (r[1] or "") and secret_question not in (r[1] or "")
-                                for r in rows)
-            assert any("Injury update?" in r[1] and "He is day to day and we will see." in r[1] for r in rows)
+            on_record = [text or "" for kind, text in rows if kind == "PRESS"]
+            off_record = [text or "" for kind, text in rows if kind == "PRESS_OFF_RECORD"]
+            assert on_record and off_record and len(on_record) == 1 and len(off_record) == 1
+            # JR Q1 yes: the off-record answer/question is stored and labelled in the reporter's own memory
+            assert secret_answer in off_record[0] and secret_question in off_record[0]
+            assert "off the record" in off_record[0].lower() and "off-record" in off_record[0].lower()
+            assert "never repeat or publish" in off_record[0].lower()
+            assert all(secret_answer not in text and secret_question not in text for text in on_record)
+            assert any("Injury update?" in text and "He is day to day and we will see." in text
+                       for text in on_record)
             cur.execute("SELECT judgment::text FROM press_attendees WHERE conference_id = %s AND agent_id = %s",
                         (pid, agent_id))
             judgment_text = cur.fetchone()[0] or ""
@@ -291,6 +299,7 @@ def test_h1_close_effects_keeps_off_record_answer_out_of_memory_judgment_and_opi
             assert "He answered the injury question." in judgment_text
             block = agent_memory.build_memory_block(cur, agent_id, 2087, 9, tid) or ""
             assert secret_answer not in block and secret_question not in block
+            assert "off the record" not in block.lower()
             assert "He is day to day and we will see." in block
         captured = []
         acct = account(agent_id, team_id=tid)
@@ -302,6 +311,7 @@ def test_h1_close_effects_keeps_off_record_answer_out_of_memory_judgment_and_opi
             existing_cards=set(), prior_takes={}, corpus=[], log=None)
         assert res2["status"] == "published" and captured
         assert secret_answer not in captured[0] and secret_question not in captured[0]
+        assert "off the record" not in captured[0].lower()
         assert "He is day to day and we will see." in captured[0]
     finally:
         with psycopg.connect(DSN) as conn, conn.cursor() as cur:

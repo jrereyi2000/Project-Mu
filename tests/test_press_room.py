@@ -356,15 +356,16 @@ class FakeCursor:
             return None, [[r["id"]] for r in sorted(db.conferences.values(), key=lambda r: (r["game_id"], r["team_id"]))
                           if r["status"] == "CLOSED" and r["season"] == season and r["week"] == week]
         if tag == "press_memory":
-            agent_id, season, week, team_id = params
+            agent_id, season, week, kind, team_id = params
             for row in db.memories:
-                if (row["agent_id"], row["season"], row["week"], row["team_id"]) == (agent_id, season, week, team_id):
+                if (row["agent_id"], row["season"], row["week"], row["kind"], row["team_id"]) == (
+                        agent_id, season, week, kind, team_id):
                     return (1,), []
             return None, []
         if tag == "insert_memory":
-            agent_id, season, week, text, team_id, player_id = params
+            agent_id, season, week, kind, text, team_id, player_id = params
             db.memories.append({"agent_id": agent_id, "season": season, "week": week, "text": text,
-                                "team_id": team_id, "player_id": player_id, "kind": "PRESS"})
+                                "team_id": team_id, "player_id": player_id, "kind": kind})
             return None, []
         if tag == "tool_team":
             return (CAR, "CAR", "Panthers", "Carolina"), []
@@ -720,6 +721,30 @@ class EffectsTest(RoomTest):
         self.assertEqual(judgment["appraisal"]["treatment"]["treatment_kind"], "dismissal")
         self.assertTrue(any(e["source_event_id"] == f"press:{cid}:declined" for e in judgment["events"]))
         self.assertIn("didn't take questions", self.db.memories[0]["text"])
+
+    def test_close_effects_stores_labelled_off_record_memory_separately_and_once(self):
+        cid = self.conference(attendees=("beat_car",), status="CLOSED")
+        q1 = self.db.add_turn(cid, "REPORTER", "QUESTION", "Are you retiring tomorrow?", agent_id="beat_car")
+        self.db.add_turn(cid, "SUBJECT", "ANSWER", "I am going to retire tomorrow for sure.", reply_to=q1,
+                         on_record=False)
+        q2 = self.db.add_turn(cid, "REPORTER", "QUESTION", "Injury update?", agent_id="beat_car")
+        self.db.add_turn(cid, "SUBJECT", "ANSWER", "He is day to day.", reply_to=q2, on_record=True)
+        result = press_room._close_effects_cur(self.cursor(), cid, ScriptedModel())
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["memories"], 1)
+        kinds = sorted(m["kind"] for m in self.db.memories)
+        self.assertEqual(kinds, ["PRESS", "PRESS_OFF_RECORD"])
+        on_record = next(m for m in self.db.memories if m["kind"] == "PRESS")
+        off_record = next(m for m in self.db.memories if m["kind"] == "PRESS_OFF_RECORD")
+        self.assertNotIn("retire tomorrow", on_record["text"].lower())
+        self.assertIn("He is day to day.", on_record["text"])
+        self.assertIn("retire tomorrow", off_record["text"].lower())
+        self.assertIn("off the record", off_record["text"].lower())
+        self.assertIn("off-record", off_record["text"].lower())
+        self.assertNotIn("He is day to day.", off_record["text"])
+        again = press_room._close_effects_cur(self.cursor(), cid, ScriptedModel())
+        self.assertEqual(again["status"], "already")
+        self.assertEqual(len(self.db.memories), 2)
 
     def test_no_persona_relationships_write(self):
         cid = self.closed_conference()
@@ -1299,3 +1324,34 @@ def test_memory_text_skips_withheld_questions_and_answers():
     assert "Hidden-answer question" not in text
     assert "On-record answer to a withheld question" not in text
     assert "Injury update?" in text and "He is day to day." in text
+    # JR Q1 yes: the off-record answer is remembered privately by its reporter in a separate labelled row
+    off = press_room._off_record_memory_text(row, {"agent_id": "w1"}, conference)
+    assert "retire tomorrow" in off.lower() and "Are you retiring tomorrow?" in off
+    assert "off the record" in off.lower() and "off-record" in off.lower()
+    assert "Injury update?" not in off and "He is day to day." not in off
+    assert "Hidden-answer question" not in off and "On-record answer to a withheld question" not in off
+    assert press_room._off_record_memory_text(row, {"agent_id": "w2"}, conference) == ""
+
+
+def test_off_record_memory_text_only_for_off_record_answers_and_other_reporter_excluded():
+    row = {"week": 8, "status": "CLOSED", "subject_name": "Dave Canales", "facts": {}}
+    conference = {"turns": [
+        {"id": 1, "speaker": "REPORTER", "kind": "QUESTION", "agent_id": "w1",
+         "text": "Are you retiring tomorrow?", "on_record": True},
+        {"id": 2, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 1,
+         "text": "I am going to retire tomorrow for sure.", "on_record": False},
+        {"id": 3, "speaker": "REPORTER", "kind": "QUESTION", "agent_id": "w2",
+         "text": "Other reporter's question?", "on_record": True},
+        {"id": 4, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 3,
+         "text": "Other reporter's off-record answer.", "on_record": False},
+        {"id": 5, "speaker": "REPORTER", "kind": "QUESTION", "agent_id": "w1",
+         "text": "Injury update?", "on_record": True},
+        {"id": 6, "speaker": "SUBJECT", "kind": "ANSWER", "reply_to": 5,
+         "text": "He is day to day.", "on_record": True},
+    ]}
+    off = press_room._off_record_memory_text(row, {"agent_id": "w1"}, conference)
+    assert "retire tomorrow" in off.lower() and "Are you retiring tomorrow?" in off
+    assert "Other reporter" not in off and "day to day" not in off
+    # an all-on-record conference has no off-record memory row text
+    on_record_only = {"turns": [t for t in conference["turns"] if t["id"] in (1, 5, 6)]}
+    assert press_room._off_record_memory_text(row, {"agent_id": "w1"}, on_record_only) == ""
