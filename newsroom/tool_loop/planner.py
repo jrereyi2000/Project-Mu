@@ -33,6 +33,7 @@ DEFAULT_CONFIG = {
     "default_planner_model": "deepseek-v4.1-flash",
     "label": "dossier_planner",
     "tool_budget_chars": 8000,
+    "max_output_tokens": 8192,
 }
 
 PLANNER_SYSTEM_INSTRUCTION = (
@@ -172,6 +173,7 @@ def build_evidence_pack(
     max_calls: int | None = None,
     max_steps: int | None = None,
     max_chars: int | None = None,
+    max_output_tokens: int | None = None,
     client=None,
     tool_callables: dict | None = None,
     provider: str = "opencode-go",
@@ -184,6 +186,10 @@ def build_evidence_pack(
     steps_cap = int(max_steps if max_steps is not None else cfg.get("max_steps", 4))
     chars_cap = int(max_chars if max_chars is not None else cfg.get("max_chars", 60000))
     budget_chars = int(cfg.get("tool_budget_chars", 8000))
+    output_cap = int(max_output_tokens if max_output_tokens is not None
+                     else cfg.get("max_output_tokens", 8192))
+    if output_cap <= 0:
+        output_cap = None
     allowed_names = list(tool_names or [])
     calls: list[dict] = []
     sections_added: list[str] = []
@@ -322,6 +328,7 @@ def build_evidence_pack(
                 max_steps=steps_cap,
                 temperature=0.0,
                 provider=provider,
+                max_tokens=output_cap,
                 label=cfg.get("label") or "dossier_planner",
             )
         stats["steps"] = int(getattr(result, "iterations", 0) or 0)

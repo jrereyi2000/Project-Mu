@@ -379,3 +379,43 @@ def test_planner_output_tokens_do_not_double_count_reasoning():
     )
     assert pack["stats"]["planner_output_tokens"] == 20
     assert pack["stats"]["planner_thinking_tokens"] == 5
+
+
+def test_planner_pack_omissions_mark_fact_gate_partial(monkeypatch):
+    """M-5929 F5: a compacted planner pack call sets evidence_partial -> truncated judge rubric."""
+    import contextlib
+    import io
+    import newsroom.fact_gate as F
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    from newsroom.tool_loop import planner as P
+    from newsroom.tool_loop.compaction import compact_tool_result
+    from tests.test_slim_tool_loop import _dossier
+    from tests.test_swarm_capture import _Client
+    monkeypatch.setattr("psycopg.connect", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setenv("FACT_GATE_ARTICLES", "1")
+    monkeypatch.delenv("MU_NO_LLM", raising=False)
+    d = SwarmDispatcher(debug_mode=False)
+    src = json.dumps({"rows": [{"p": i, "v": 4000 + i} for i in range(1500)]})
+    cut, meta = compact_tool_result("get_record_book", src)
+    pack = P.build_evidence_pack(dossier=_dossier(), task_instruction="", season=2036, week=18,
+                                 tool_names=[])
+    pack.update(planner_failed=False, calls=[{
+        "tool": "get_record_book", "args": {}, "status": "ok", "chars": len(cut),
+        "text": cut, "omitted_chars": meta["omitted_chars"]}])
+    pack.pop("error", None)
+    seen = []
+    def fake_judge(client, model, prompt, maxc=60, **k):
+        seen.append(k.get("truncated"))
+        return {"claims": []}
+    with contextlib.redirect_stdout(io.StringIO()), \
+            mock.patch.object(P, "build_evidence_pack", lambda **k: pack), \
+            mock.patch.object(F, "judge", fake_judge), \
+            mock.patch.object(F, "client_for_model", lambda m: (object(), None)), \
+            mock.patch("db.llm_usage.UsageMeter.record"):
+        p = d.compile_agent_prompt("A", "BARNWELL", "m", "@H", "N", None,
+                                   {"season": 2036, "publication_week": 18, "recap_week": 17},
+                                   2036, 18, "ARTICLE", article_type="MACRO_SLATE_RECAP",
+                                   evidence_mode="planner_writer", dossier=_dossier("MACRO_SLATE_RECAP"))
+        d._execute_agent(p, 2036, 18, None, live=True, model="glm-5.3-flash", save_to_db=False,
+                         client=_Client(["# H\n\nBody."]), evidence_mode="planner_writer")
+    assert seen == [True]

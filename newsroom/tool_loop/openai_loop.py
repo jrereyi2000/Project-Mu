@@ -111,8 +111,8 @@ def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
     behaving exactly as before.
     """
     if not usage_obj:
-        return {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0,
-                "uncached_tokens": 0, "thinking_tokens": 0,
+        return {"input_tokens": 0, "output_tokens": 0, "billing_output_tokens": 0,
+                "cached_tokens": 0, "uncached_tokens": 0, "thinking_tokens": 0,
                 "cache_write_tokens": None,
                 "cost_usd": None, "list_cost_usd": None, "allowance_usd": None,
                 "billing_source": None}
@@ -168,6 +168,10 @@ def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
     result = {
         "input_tokens": p_tokens,
         "output_tokens": c_tokens,
+        # F9/M-5929: completion_tokens already includes reasoning for OpenAI-shaped usage, so
+        # billable output is c_tokens (reasoning is billed at output rate, not twice); Google-
+        # shaped rows keep candidates and thoughts separate and price their sum.
+        "billing_output_tokens": c_tokens,
         "cached_tokens": cached,
         "uncached_tokens": uncached,
         "thinking_tokens": int(thinking),

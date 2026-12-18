@@ -1814,6 +1814,7 @@ Analyze the subject through your assigned lens.
                                 season=season, week=week, planner_model=_pmodel,
                                 tool_names=_planner_tools, cache=active_cache, client=planner_client,
                                 tool_callables={k: getattr(v, "func", v) for k, v in _all_tools.items()},
+                                max_output_tokens=compiled_prompt.get("max_output_tokens"),
                             )
                             compiled_prompt = dict(compiled_prompt, evidence_pack=pack,
                                                    evidence_pack_id=pack.get("pack_id"))
@@ -1969,16 +1970,25 @@ Analyze the subject through your assigned lens.
                             return tool_wrapper
                         tools_for_chat.append(make_wrapper(fn))
 
+                    # M-5929 F4: capture the exact task text sent to the writer (after the ballot,
+                    # planner pack and fallback-tool rewrites) so the runner's evidence is what the
+                    # writer actually saw, including every planner-pack fact.
+                    if capture is not None:
+                        capture["system_instruction"] = compiled_prompt.get("system_instruction") or ""
+                        capture["task_instruction"] = compiled_prompt.get("task_instruction") or ""
+                    _gen_config = {
+                        "system_instruction": compiled_prompt["system_instruction"],
+                        "tools": tools_for_chat,
+                        "temperature": 0.7,
+                        "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+                            maximum_remote_calls=50
+                        ),
+                    }
+                    if compiled_prompt.get("max_output_tokens"):
+                        _gen_config["max_output_tokens"] = int(compiled_prompt["max_output_tokens"])
                     chat = client.chats.create(
                         model=model,
-                        config=types.GenerateContentConfig(
-                            system_instruction=compiled_prompt["system_instruction"],
-                            tools=tools_for_chat,
-                            temperature=0.7,
-                            automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                                maximum_remote_calls=50
-                            ),
-                        )
+                        config=types.GenerateContentConfig(**_gen_config)
                     )
 
                     response = chat.send_message(compiled_prompt["task_instruction"])
@@ -2111,10 +2121,21 @@ Analyze the subject through your assigned lens.
                             _dossier_omitted = 0
                             if isinstance(dossier, dict):
                                 _dossier_omitted = int((dossier.get("stats") or {}).get("omitted_rows") or 0)
+                            # M-5929 F5: a planner pack whose calls were compacted is partial evidence
+                            # too, even though the pack block itself carries no dispatcher TRUNCATED line.
+                            _pack_for_partial = (pending_pack if pending_pack is not None
+                                                 else compiled_prompt.get("evidence_pack"))
+                            _planner_pack_omitted = bool(
+                                isinstance(_pack_for_partial, dict) and any(
+                                    int(call.get("omitted_chars") or 0) > 0
+                                    for call in (_pack_for_partial.get("calls") or [])
+                                    if isinstance(call, dict))
+                            )
                             evidence_partial = bool(
                                 hybrid_mode and (
                                     compaction_events
                                     or _dossier_omitted > 0
+                                    or _planner_pack_omitted
                                     or "[EVIDENCE DOSSIER TRUNCATED" in _task_text
                                     or "[EVIDENCE PACK TRUNCATED" in _task_text
                                     or any("[TRUNCATED:" in (b or "") for b in (evidence_blocks or []))

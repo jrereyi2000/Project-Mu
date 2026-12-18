@@ -364,3 +364,28 @@ def test_pinned_slim_fallback_list_and_every_other_type_is_slim():
             fallback[article_type] = plan["reason"]
     assert fallback == allowed
     assert len(article_types) - len(fallback) == 62
+
+
+def test_house_rules_lost_in_hybrid_prompts_are_present():
+    """M-5929 F8: the five house rules the audit named survive slim and planner prompts."""
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    from tests.test_slim_tool_loop import _dossier
+    from unittest import mock
+    d = SwarmDispatcher(debug_mode=False)
+    brief = {"season": 2036, "publication_week": 18, "recap_week": 17}
+    with mock.patch("psycopg.connect", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline"))):
+        p_full = d.compile_agent_prompt("A", "BARNWELL", "m", "@H", "N", None, dict(brief), 2036, 18,
+                                        "ARTICLE", article_type="MACRO_SLATE_RECAP", evidence_mode="full")
+        for mode in ("dossier_slim", "planner_writer"):
+            p = d.compile_agent_prompt("A", "BARNWELL", "m", "@H", "N", None, dict(brief), 2036, 18,
+                                       "ARTICLE", article_type="MACRO_SLATE_RECAP", evidence_mode=mode,
+                                       dossier=_dossier("MACRO_SLATE_RECAP"))
+            text = p["system_instruction"] + p["task_instruction"]
+            for rule in ("never invent single-game details",
+                         "keep real-nfl and league totals apart",
+                         "don't cite splits when",
+                         "trade package that passes the check",
+                         "don't invent situational numbers for a game without them"):
+                assert rule.lower() in text.lower(), (mode, rule)
+    full_text = p_full["system_instruction"] + p_full["task_instruction"]
+    assert "never invent single-game details" in full_text.lower()

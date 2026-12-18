@@ -217,3 +217,14 @@ def test_parse_verdict_tolerates_fences_prose_and_thinking_noise():
 def test_clip_words_bounds_a_runaway_article():
     assert compare._clip_words("one two three", 5) == "one two three"
     assert compare._clip_words("one two three four", 2).startswith("one two [")
+
+
+def test_openai_shaped_row_does_not_double_charge_reasoning():
+    from newsroom.tool_loop.openai_loop import extract_openai_usage
+    row = extract_openai_usage({"prompt_tokens": 1000, "completion_tokens": 1000,
+                                "completion_tokens_details": {"reasoning_tokens": 800}})
+    # deepseek-v4.1-flash: 1000 in * 0.15 + 1000 out * 0.60 = $0.00075
+    assert compare.cost_usd("deepseek-v4.1-flash", [row]) == pytest.approx(0.00075)
+    google_row = {"input_tokens": 1000, "cached_tokens": 0, "output_tokens": 200,
+                  "thinking_tokens": 800}
+    assert compare.cost_usd("deepseek-v4.1-flash", [google_row]) == pytest.approx(0.00075)

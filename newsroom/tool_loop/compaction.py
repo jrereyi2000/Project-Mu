@@ -45,7 +45,12 @@ def _base_meta(tool_name: str, budget: int, original: str) -> dict:
 
 
 def _compact_json(tool_name: str, original: str, budget: int) -> tuple[str, dict] | None:
-    """Compact a JSON object/array by dropping whole rows/elements; the result stays valid JSON."""
+    """Compact a JSON object/array without cutting inside a value.
+
+    Whole rows/elements (from the middle of lists) or whole key/value entries (from the middle
+    of large scalar dicts) are dropped; the output stays valid JSON and carries an explicit
+    omitted-count marker. Uses O(log n) rebuilds, not an O(N^2) per-row rebuild loop.
+    """
     stripped = original.strip()
     if stripped[:1] not in ("{", "["):
         return None
@@ -59,115 +64,217 @@ def _compact_json(tool_name: str, original: str, budget: int) -> tuple[str, dict
     def dump(value) -> str:
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
-    # Each mutable list keeps its surviving items; removed items are replaced by one marker object.
-    lists: list[list] = []
+    # Compact serialization with no dropped data: whitespace-only savings are not a partial
+    # truncation (M-5929 M8 audit-h3 d: shortened=False, omitted_chars=0).
+    compact_text = dump(parsed)
+    if len(compact_text) <= budget:
+        meta = _base_meta(tool_name, budget, original)
+        meta.update(sent_chars=len(compact_text), omitted_chars=0, shortened=False, marker="")
+        return compact_text, meta
 
-    def collect(node):
+    def marker_obj(omitted_rows=None, omitted_keys=None, omitted_chars=None, text_len=None):
+        obj = {"_truncated": "TRUNCATED", "tool": tool_name,
+               "omitted_chars": int(omitted_chars if omitted_chars is not None else max(1, len(original) - (text_len or 0))),
+               "original_chars": len(original),
+               "note": f"call `{tool_name}` with narrower arguments to retrieve more"}
+        if omitted_rows is not None:
+            obj["omitted_rows"] = int(omitted_rows)
+        if omitted_keys is not None:
+            obj["omitted_keys"] = int(omitted_keys)
+        return obj
+
+    def short_marker(omitted) -> str:
+        return dump(marker_obj(omitted_rows=omitted, omitted_chars=omitted))
+
+    # Collect lists and dict nodes (by identity) in document order.
+    lists: list[list] = []
+    dicts: list[dict] = []
+    parents: dict[int, tuple] = {}
+
+    def collect(node, parent=None):
         if isinstance(node, list):
             lists.append(node)
             for item in node:
-                collect(item)
+                collect(item, node)
         elif isinstance(node, dict):
-            for item in node.values():
-                collect(item)
+            dicts.append(node)
+            for key, item in node.items():
+                collect(item, node)
 
     collect(parsed)
-    # Skip empty/singleton lists: there is nothing to drop inside them.
-    lists = [lst for lst in lists if len(lst) > 0]
-    state = {id(lst): list(lst) for lst in lists}
+    list_ids = {id(lst) for lst in lists}
+    dict_ids = {id(d) for d in dicts}
 
-    def build(omitted_chars: int, marker_rows: dict) -> str:
+    def build(state, active_lists, active_dicts, omitted_hint=0, omitted_keys_hint=0,
+              text_hint=0) -> str:
+        # state maps list id -> kept items (original order) and dict id -> kept keys.
         def transform(node):
             if isinstance(node, list):
                 sid = id(node)
-                kept = state.get(sid)
-                if kept is None:
-                    return [transform(x) for x in node]
-                rows = [transform(x) for x in kept]
-                if marker_rows.get(sid):
-                    marker = {
-                        "_truncated": "TRUNCATED",
-                        "tool": tool_name,
-                        "omitted_rows": int(marker_rows[sid]),
-                        "omitted_chars": int(omitted_chars),
-                        "original_chars": len(original),
-                        "note": f"call `{tool_name}` with narrower arguments to retrieve more",
-                    }
-                    mid = len(rows) // 2
-                    rows = rows[:mid] + [marker] + rows[mid:]
-                return rows
+                if sid in active_lists and sid in state:
+                    kept = state[sid]
+                    marker = marker_obj(omitted_rows=active_lists[sid],
+                                        omitted_chars=omitted_hint or None,
+                                        text_len=text_hint or None)
+                    mid = len(kept) // 2
+                    return [transform(x) for x in kept[:mid]] + [marker] + [transform(x) for x in kept[mid:]]
+                return [transform(x) for x in node]
             if isinstance(node, dict):
+                did = id(node)
+                if did in active_dicts and did in state:
+                    keys = [k for k in node.keys() if k in state[did]]
+                    marker = marker_obj(omitted_keys=active_dicts[did], omitted_chars=omitted_hint or None,
+                                        text_len=text_hint or None)
+                    mid = len(keys) // 2
+                    out = {}
+                    for k in keys[:mid]:
+                        out[k] = transform(node[k])
+                    out["_truncated_result"] = marker
+                    for k in keys[mid:]:
+                        out[k] = transform(node[k])
+                    return out
                 return {k: transform(v) for k, v in node.items()}
             return node
         return dump(transform(parsed))
 
-    removed_counts = {id(lst): 0 for lst in lists}
-    text = dump(parsed)
-    omitted = 0
-    passes = 0
-    # Prune whole rows from the largest surviving list until the JSON fits the budget.
-    while len(text) > budget and passes < 20000:
-        passes += 1
-        candidates = [lst for lst in lists if len(state[id(lst)]) > 0]
-        if not candidates:
+    # Only non-empty lists are candidates; prefer the list holding the most serialized chars.
+    list_state = {}
+    list_active = {}
+    list_candidates = []
+    for lst in lists:
+        if len(lst) < 1:
+            continue
+        list_candidates.append(lst)
+        list_state[id(lst)] = list(lst)
+    dict_state = {}
+    dict_active = {}
+    dict_candidates = [d for d in dicts if len(d) > 1]
+
+    def remove_middle(lst, count):
+        n = len(lst)
+        count = max(0, min(int(count), n))
+        keep = n - count
+        head = (keep + 1) // 2
+        tail = keep - head
+        if tail:
+            return lst[:head] + lst[n - tail:]
+        return lst[:head]
+
+    def list_weight(lst):
+        kept = list_state[id(lst)]
+        try:
+            return len(dump(kept[:40])) * max(1, len(kept) // 40) if len(kept) > 40 else len(dump(kept))
+        except Exception:
+            return len(str(kept))
+
+    text = compact_text
+    total_omitted = 0
+    total_omitted_keys = 0
+    # Repeatedly shrink the largest list (binary search removals) until it fits or lists are gone.
+    for _round in range(64):
+        if len(text) <= budget:
             break
-        # Prefer the list contributing the most serialized characters.
-        def weight(lst):
-            kept = state[id(lst)]
-            return len(dump(kept)) + 64 * (1 if removed_counts[id(lst)] else 0)
-        target = max(candidates, key=weight)
-        kept = state[id(target)]
-        # Drop from the middle so head and tail rows both survive.
-        idx = len(kept) // 2
-        kept.pop(idx)
-        removed_counts[id(target)] += 1
-        marker_rows = {k: v for k, v in removed_counts.items() if v}
-        text = build(omitted, marker_rows)
-        omitted = max(1, len(original) - len(text))
-        text = build(omitted, marker_rows)
+        candidates = [lst for lst in list_candidates if len(list_state[id(lst)]) > 0]
+        if candidates:
+            target = max(candidates, key=list_weight)
+            sid = id(target)
+            kept = list_state[sid]
+            lo, hi = 1, len(kept)
+            best = None
+            # binary search smallest removal count for this list that fits (with prior lists active)
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                list_state[sid] = remove_middle(kept, mid)
+                trial_counts = {id(l): (len(l) - len(list_state[id(l)])) for l in list_candidates
+                                if id(l) in list_state and len(list_state[id(l)]) < len(l)}
+                # mark this list at least once so marker is emitted even if mid==len(kept)
+                trial_counts[sid] = max(1, trial_counts.get(sid, 0))
+                total_rows = sum(trial_counts.values())
+                trial = build(list_state, trial_counts, {}, max(1, len(original) - len(compact_text)))
+                if len(trial) <= budget:
+                    best = (mid, trial, trial_counts)
+                    hi = mid - 1
+                else:
+                    lo = mid + 1
+            if best is None:
+                # Remove the whole list (keep marker only).
+                list_state[sid] = []
+                list_active[sid] = len(kept)
+                text = build(list_state, list_active, {}, max(1, len(original) - len(compact_text)))
+            else:
+                mid, trial, trial_counts = best
+                list_state[sid] = remove_middle(kept, mid)
+                list_active.update({k: max(1, v) for k, v in trial_counts.items()})
+                text = trial
+            continue
+        # No list rows left (or no lists): drop whole key/value entries from the largest dict.
+        if dict_candidates:
+            target = max((d for d in dict_candidates if len(dict_state.get(id(d), d)) > 0),
+                         key=lambda d: len(d), default=None)
+            if target is not None:
+                did = id(target)
+                keys = dict_state.get(did, list(target.keys()))
+                if len(keys) <= 1:
+                    dict_state[did] = []
+                else:
+                    # Drop the middle key(s) until it fits (binary search).
+                    lo, hi, best = 1, len(keys) - 1, None
+                    while lo <= hi:
+                        mid = (lo + hi) // 2
+                        keep_n = max(1, len(keys) - mid)
+                        head = (keep_n + 1) // 2
+                        kept_keys = keys[:head] + keys[len(keys) - (keep_n - head):] if keep_n - head else keys[:head]
+                        dict_state[did] = kept_keys
+                        trial = build(list_state, {}, {did: mid}, max(1, len(original) - len(compact_text)))
+                        if len(trial) <= budget:
+                            best = (kept_keys, mid, trial)
+                            hi = mid - 1
+                        else:
+                            lo = mid + 1
+                    if best is None:
+                        dict_state[did] = keys[:1]
+                        dict_active[did] = len(keys) - 1
+                        text = build(list_state, {}, dict_active, max(1, len(original) - len(compact_text)))
+                    else:
+                        kept_keys, mid, trial = best
+                        dict_state[did] = kept_keys
+                        dict_active[did] = mid
+                        text = trial
+                continue
+        break
 
-    marker_rows = {k: v for k, v in removed_counts.items() if v}
-    if not marker_rows and len(text) <= budget:
-        # The compact serialization already fits: no rows were dropped, only indentation.
+    # If only whitespace compaction was possible and no rows/keys were dropped, it is not partial.
+    if not list_active and not dict_active:
         meta = _base_meta(tool_name, budget, original)
-        meta.update(sent_chars=len(text), omitted_chars=max(0, len(original) - len(text)),
-                    shortened=True, marker="")
-        return text, meta
-    if not marker_rows:
-        # JSON with no removable list rows (a huge scalar object): emit a valid JSON marker only.
-        omitted = max(1, len(original) - 2)
-        marker = {
-            "_truncated": "TRUNCATED",
-            "tool": tool_name,
-            "omitted_chars": omitted,
-            "original_chars": len(original),
-            "note": f"call `{tool_name}` with narrower arguments to retrieve more",
-        }
-        text = dump({"_truncated_result": marker})
-        if len(text) > budget:
-            # Tiny budget: fall back to a short marker string (still names the omission).
-            short = f'{{"_truncated":"TRUNCATED","tool":"{tool_name}","omitted_chars":{omitted}}}'
-            text = short[:budget] if len(short) > budget else short
-    else:
-        # Rebuild with the final omitted count; keep inside the budget when the marker allows it.
-        while len(text) > budget and passes < 30000:
-            passes += 1
-            candidates = [lst for lst in lists if len(state[id(lst)]) > 0]
-            if not candidates:
-                break
-            target = max(candidates, key=lambda l: len(dump(state[id(l)])) + 64 * (1 if removed_counts[id(l)] else 0))
-            state[id(target)].pop(len(state[id(target)]) // 2)
-            removed_counts[id(target)] += 1
-            marker_rows = {k: v for k, v in removed_counts.items() if v}
-            omitted = max(1, len(original) - len(text))
-            text = build(omitted, marker_rows)
-            omitted = max(1, len(original) - len(text))
-            text = build(omitted, marker_rows)
+        meta.update(sent_chars=len(compact_text), omitted_chars=0, shortened=False, marker="")
+        return compact_text, meta
 
+    # Rebuild with the accurate omitted character count (two passes), and stay within budget.
+    def active_build(omitted_val):
+        return build(list_state, list_active, dict_active, omitted_val, 0, 0)
+
+    omitted_rows_total = sum(v for v in list_active.values()) if list_active else None
+    omitted_keys_total = sum(v for v in dict_active.values()) if dict_active else None
+    text = active_build(max(1, len(original) - len(text)))
+    for _ in range(2):
+        omitted = max(1, len(original) - len(text))
+        text = active_build(omitted)
+    if len(text) > budget:
+        # Tiny-budget fallback: one short valid marker naming the omission, clipped to budget.
+        omitted = max(1, len(original) - min(len(original), budget))
+        short = dump(marker_obj(omitted_rows=omitted_rows_total, omitted_keys=omitted_keys_total,
+                                omitted_chars=omitted))
+        if len(short) > budget:
+            tiny = f'{{"_truncated":"T","omitted_chars":{omitted}}}'
+            short = tiny if len(tiny) <= budget else (tiny[:budget] if budget >= 1 else "")
+        text = short
+    omitted_final = max(0, len(original) - len(text))
+    if omitted_final == 0 and (omitted_rows_total or omitted_keys_total):
+        omitted_final = max(1, len(original) - len(compact_text))
     marker_match = re.search(r'\{"_truncated":"TRUNCATED"[^}]*\}', text)
-    marker_text = marker_match.group(0) if marker_match else ""
+    marker_text = marker_match.group(0) if marker_match else ("TRUNCATED" if "TRUNCATED" in text else "")
     meta = _base_meta(tool_name, budget, original)
-    meta.update(sent_chars=len(text), omitted_chars=int(omitted), shortened=True,
+    meta.update(sent_chars=len(text), omitted_chars=int(omitted_final), shortened=True,
                 marker=marker_text)
     return text, meta
 

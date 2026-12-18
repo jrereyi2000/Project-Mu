@@ -359,3 +359,39 @@ def test_real_shape_dossier_keeps_all_teams_games_and_latest_schedule_within_tar
     rendered_local = render_dossier_block(local)
     assert "week=9" in rendered_local and "W 29-10" in rendered_local
     assert leakage_findings(local, 2036, 10)["ok"] is True
+
+
+def test_frozen_large_record_book_recap_stays_under_target_without_dropping_teams_or_games():
+    from newsroom.dossier import build_article_dossier
+    from newsroom.tool_loop.evidence_prompt import render_dossier_block
+    base_runner, teams, games = _real_shape_runner()
+
+    def runner(name, args):
+        if name == "get_record_book":
+            return json.dumps({
+                "season": 2036,
+                "nfl_all_time_records": [
+                    {"category": f"cat{i}", "label": f"Long Record Category Label Number {i}",
+                     "value": 5000 + i, "holder": f"Historical Player Name {i}",
+                     "season": 2020 + i % 15, "team": teams[i % 32]} for i in range(220)],
+                "records_set_this_season": [
+                    {"type": "nfl_record", "result": "broke", "category": f"c{i}",
+                     "label": f"Season Record Label {i}", "holder": f"Current Player Name {i}",
+                     "team": teams[i % 32], "value": 100 + i, "previous_record": 90 + i,
+                     "week": i % 17 + 1} for i in range(60)],
+                "record_scope_note": "scope " * 40,
+            })
+        return base_runner(name, args)
+
+    dossier = build_article_dossier(
+        slot="Hero Slot", brief={"season": 2036, "publication_week": 18, "recap_week": 17,
+                                 "team_id": 12},
+        season=2036, week=18, article_type="MACRO_SLATE_RECAP", tool_runner=runner,
+    )
+    rendered = render_dossier_block(dossier)
+    assert len(rendered) <= 30000
+    assert all(team in rendered for team in teams)
+    assert all(f"Away{i:02d}" in rendered for i in range(16))
+    record = next(s for s in dossier["sections"] if s["id"] == "record_book")
+    assert record["omissions"]["omitted_rows"] > 0
+    assert record["omissions"]["omitted_labels"]

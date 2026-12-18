@@ -35,6 +35,8 @@ from newsroom.tool_loop.evidence_prompt import (
 
 DOSSIER_SCHEMA_VERSION = "mu.evidence_dossier/v1"
 DEFAULT_MAX_CARDS_PER_SECTION = 15
+RECORD_BOOK_MAX_CARDS = 96
+DEFAULT_MAX_CHARS = 30000
 
 LATEST_ONLY_TOOLS = frozenset({
     "get_season_standings", "get_team_efficiency_profile", "get_player_season_stats",
@@ -156,11 +158,12 @@ _ROW_KEY_ORDER = (
 # structured row too).
 _ROW_KEY_ALIASES = {
     "points_for": "pf", "points_against": "pa", "point_differential": "diff",
-    "win_pct": "pct", "pythagorean_wins": "pyth_w", "pace_production": "pace",
-    "pass_yds_per_game": "pass_ypg", "rush_yds_per_game": "rush_ypg",
-    "giveaways_per_game": "give_ypg", "takeaways_per_game": "take_ypg",
-    "turnover_margin": "to_margin", "category": "cat", "value": "val",
+    "win_pct": "pct", "pythagorean_wins": "pw", "pyth_luck": "pl",
+    "pace_production": "pace", "pass_yds_per_game": "py", "rush_yds_per_game": "ry",
+    "giveaways_per_game": "gy", "takeaways_per_game": "ty",
+    "turnover_margin": "tm", "category": "cat", "value": "val",
     "excitement_index": "E", "one_score_game": "one_score",
+    "projected_excitement": "px", "projected_points": "pp",
     "away_score": "as", "home_score": "hs", "team_id": "tid",
     "discipline_rank": "disc_r", "fourth_down": "4th", "fourth_down_pct": "4th_pct",
     "fourth_down_rank": "4th_r", "penalties_per_game": "pen_g",
@@ -172,11 +175,14 @@ _ROW_KEY_ALIASES = {
     "third_down": "3rd", "third_down_pct": "3rd_pct", "third_down_rank": "3rd_r",
     "third_down_allowed": "3rd_a", "third_down_defense_rank": "3rd_def_r",
     "two_point_tries": "2pt", "two_point_successes": "2pt_ok",
-    "previous_record": "prev", "previous_holders": "prev_h", "holder": "holder",
+    "previous_record": "prev", "previous_holders": "prev_h", "holder": "hr",
     "situational": "sit", "red_zone_trips_per_game": "rz_trips_g",
     "third_down_conversions_allowed": "3rd_a_conv", "third_down_pct_allowed": "3rd_pct_a",
     "third_down_defense_rank": "3rd_def_r", "through_week": "thru_wk",
     "two_point": "2pt", "two_point_tries": "2pt_tries", "two_point_successes": "2pt_ok",
+    "team": "tm", "record": "rec", "season": "yr", "label": "lb", "source": "src",
+    "matchup": "mu", "away_team": "at", "home_team": "ht", "status": "st",
+    "game_id": "gid", "margin": "mg",
 }
 
 
@@ -594,10 +600,16 @@ def _build_section(section_id: str, title: str, tool_name: str, template: dict,
     combined_text = "\n".join(raw_texts)
     combined_data = merged_data if isinstance(merged_data, (dict, list)) else None
     required_section = section_id in (template.get("required_sections") or [])
+    # M-5929 F7: the record-book overview carries hundreds of league-wide rows and made recap
+    # dossiers 43.5-45.7k chars. Keep every team/game row uncapped, but bound this one
+    # non-team/non-game bulk section (with explicit omissions and labels) so recap dossiers stay
+    # within the 20-30k target.
+    max_cards = None if required_section else DEFAULT_MAX_CARDS_PER_SECTION
+    if section_id == "record_book":
+        max_cards = RECORD_BOOK_MAX_CARDS
     cards, omitted_rows, omitted_labels = _cards_from_data(
         combined_data, combined_text, tool_name, start_index,
-        max_cards=(None if required_section else DEFAULT_MAX_CARDS_PER_SECTION),
-        section_id=section_id)
+        max_cards=max_cards, section_id=section_id)
     # Preserve P8-04 / freshness labels verbatim.
     if tool_name in LATEST_ONLY_TOOLS:
         labels.setdefault("latest_only_fields", list(DEFAULT_FRESHNESS["latest_only_fields"]))
@@ -763,14 +775,15 @@ def _apply_max_chars(dossier: dict, max_chars: int | None) -> None:
     if budget <= 0:
         return
     trimmed = 0
+    protected = {"weekly_slate", "standings", "team_schedule", "team_efficiency",
+                 "game_box_score", "season_standings"}
     while len(render_dossier_block(dossier)) > budget:
-        target = None
-        for section in reversed(dossier.get("sections") or []):
-            if section.get("cards"):
-                target = section
-                break
-        if target is None:
+        sections = [s for s in (dossier.get("sections") or []) if s.get("cards")]
+        if not sections:
             break
+        # Trim bulky non-team/non-game sections first; keep every team and game row where possible.
+        target = max(sections, key=lambda s: (0 if s.get("id") in protected else 1,
+                                              len(s.get("cards") or [])))
         popped = target["cards"].pop()
         trimmed += 1
         omissions = target.setdefault("omissions", {})
@@ -819,7 +832,7 @@ def build_article_dossier(
     slot_target: dict | None = None,
     tool_runner: Callable | None = None,
     cache=None,
-    max_chars: int | None = None,
+    max_chars: int | None = DEFAULT_MAX_CHARS,
     article_types_dir: str | None = None,
 ) -> dict:
     """Build the deterministic `mu.evidence_dossier/v1` for one article assignment.

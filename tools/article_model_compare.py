@@ -103,7 +103,13 @@ def cost_usd(model: str, usage_calls: list) -> float | None:
     for row in usage_calls:
         inp = float(row.get("input_tokens") or 0)
         cached = float(row.get("cached_tokens") or 0)
-        out = float(row.get("output_tokens") or 0) + float(row.get("thinking_tokens") or 0)
+        # F9/M-5929: OpenAI-shaped rows mark completion_tokens as inclusive of reasoning via
+        # `billing_output_tokens` (output minus reasoning); Google-shaped rows keep thinking
+        # separate (`output_tokens` candidates + `thinking_tokens` thoughts).
+        if row.get("billing_output_tokens") is not None:
+            out = float(row.get("billing_output_tokens") or 0)
+        else:
+            out = float(row.get("output_tokens") or 0) + float(row.get("thinking_tokens") or 0)
         total += ((inp - cached) * p_in + cached * p_cache + out * p_out) / 1_000_000.0
     return round(total, 6)
 

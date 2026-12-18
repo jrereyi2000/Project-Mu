@@ -537,6 +537,7 @@ class TestOpenAIToolLoop(unittest.TestCase):
         })
         self.assertEqual(usage, {"input_tokens": 1000, "cached_tokens": 600,
                                  "uncached_tokens": 400, "output_tokens": 300,
+                                 "billing_output_tokens": 300,
                                  "thinking_tokens": 200, "cache_write_tokens": None,
                                  # Go's four optional fields are None when unreported
                                  "cost_usd": None, "list_cost_usd": None,

@@ -568,3 +568,217 @@ def test_runner_record_evidence_uses_full_uncut_tool_text(tmp_path, monkeypatch)
     )
     assert result["ok"] is True
     assert big in result["results"][0]["evidence"]
+
+
+# ------------------------------------------------------------------------------------ M-5929 regressions
+
+def test_allowance_guard_refuses_nan_negative_and_missing_reset():
+    import math
+    base = _usage_payload()
+    for value in (math.nan, "nan", -5.0, 101.0):
+        payload = {"source": "api", "stale": False, "windows": {
+            w: {"percent": value, "resets_at": "2099-01-01T00:00:00Z"}
+            for w in ("rolling", "weekly", "monthly")}}
+        assert DLE.allowance_guard("glm-5.3-flash", payload) is not None
+    for w in ("rolling", "weekly", "monthly"):
+        payload = _usage_payload()
+        payload["windows"][w]["resets_at"] = None
+        assert DLE.allowance_guard("glm-5.3-flash", payload) is not None
+        assert base
+    assert DLE.budget_guard(0.0, math.nan) is not None
+    assert DLE.budget_guard(0.0, -1.0) is not None
+
+
+def test_openai_usage_cost_does_not_double_charge_reasoning():
+    from types import SimpleNamespace
+    u = SimpleNamespace(usage={"prompt_tokens": 1000, "completion_tokens": 1000,
+                               "completion_tokens_details": {"reasoning_tokens": 800}})
+    rows = DLE._usage_row_from_response("openai", u)
+    assert DLE._cost_for_usage("deepseek-v4.1-flash", rows) == pytest.approx(0.00075)
+    # Google-shaped rows keep candidates and thoughts separate and price both.
+    rows_g = [{"input_tokens": 1000, "cached_tokens": 0, "output_tokens": 200,
+               "thinking_tokens": 800}]
+    assert DLE._cost_for_usage("deepseek-v4.1-flash", rows_g) == pytest.approx(0.00075)
+
+
+def test_all_zero_openai_usage_is_unreported_not_free():
+    from types import SimpleNamespace
+    assert DLE._usage_row_from_response("openai", SimpleNamespace(usage={"foo": 1})) is None
+    assert DLE._usage_row_from_response(
+        "openai", SimpleNamespace(usage={"prompt_tokens": 0, "completion_tokens": 0})) is None
+
+
+def test_full_control_arm_has_content_type_and_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    seen_prompts = []
+    class Disp(FakeDispatcher):
+        def _execute_agent(self, prompt, season, week, team_id, **kwargs):
+            seen_prompts.append(dict(prompt))
+            assert prompt["content_type"] == "ARTICLE"
+            assert prompt["article_type"]
+            kwargs["capture"]["text"] = "# H\n\nBody."
+            kwargs["capture"]["usage_calls"] = [{"input_tokens": 1000, "cached_tokens": 0,
+                                                 "output_tokens": 10, "thinking_tokens": 0}]
+    result = DLE.run_live(
+        Disp(), season=2036, week=18, slots=["Hero Slot"], arms=["full"], out_dir=str(tmp_path / "full"),
+        tool_runner=FakeTools(), writer_client_factory=lambda *a: object(),
+        allowance_fn=lambda: _usage_payload(), writer_model="glm-5.3-flash",
+    )
+    assert result["ok"] is True
+    assert result["results"][0]["failure_reason"] is None
+    assert seen_prompts[0]["system_instruction"] == _job()["system_instruction"]
+    assert seen_prompts[0]["task_instruction"] == _job()["task_instruction"]
+
+
+def test_record_evidence_uses_exact_captured_task_text(tmp_path, monkeypatch):
+    class Disp(FakeDispatcher):
+        def _execute_agent(self, prompt, season, week, team_id, **kwargs):
+            kwargs["capture"]["text"] = "article"
+            kwargs["capture"]["task_instruction"] = (
+                (prompt.get("task_instruction") or "") + "\nPLANNER-ONLY-FACT 4714")
+            kwargs["capture"]["usage_calls"] = [{"input_tokens": 10, "cached_tokens": 0,
+                                                 "output_tokens": 1, "thinking_tokens": 0}]
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    result = DLE.run_live(
+        Disp(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+        out_dir=str(tmp_path / "evidence"), tool_runner=FakeTools(),
+        writer_model="glm-5.3-flash", writer_client_factory=lambda *a: object(),
+        allowance_fn=lambda: _usage_payload(),
+    )
+    assert "PLANNER-ONLY-FACT 4714" in result["results"][0]["evidence"]
+
+
+def test_http_spend_guard_caps_tool_loop_and_records_all_responses(tmp_path, monkeypatch):
+    import collections
+    import contextlib
+    import io
+    import tempfile
+    import httpx
+    from tests.test_swarm_capture import _Client  # noqa: F401 - importable fixture module
+    from tools.article_model_compare import cost_usd as true_cost
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "oc_sk_fake")
+    monkeypatch.setenv("MU_GO_ALLOWANCE_FILE", tempfile.mktemp())
+    monkeypatch.setenv("MU_MEDIA_RETRY_ATTEMPTS", "1")
+    monkeypatch.setattr("psycopg.connect", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    from newsroom.tool_loop import go_transport as GT
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    n = collections.Counter()
+    ctx, out = 50000, 1000
+    def h(req):
+        n["http"] += 1
+        um = {"promptTokenCount": ctx, "cachedContentTokenCount": 0,
+              "candidatesTokenCount": out, "thoughtsTokenCount": 0}
+        part = ({"functionCall": {"name": "get_weekly_slate", "args": {"week": 17}}}
+                if n["http"] <= 5 else {"text": "# H\n\n> **EXCERPT:** x.\n\nBody."})
+        return httpx.Response(200, json={"candidates": [{"content": {"role": "model",
+                "parts": [part]}, "finishReason": "STOP"}], "usageMetadata": um})
+    def make_client():
+        c = GT.go_client(label="audit")
+        c._api_client._httpx_client = httpx.Client(transport=httpx.MockTransport(h))
+        return c
+    with contextlib.redirect_stdout(io.StringIO()):
+        disp = SwarmDispatcher(debug_mode=False)
+    job = _job(); job["slot_target"] = None
+    with contextlib.redirect_stdout(io.StringIO()):
+        p = disp.compile_agent_prompt("A1", "BARNWELL", "m", "@H", "N", None, dict(job["brief"]),
+                                      2036, 18, "ARTICLE", article_type=job["article_type_id"])
+    job.update(system_instruction=p["system_instruction"], task_instruction=p["task_instruction"])
+    monkeypatch.setattr(DLE, "plan_jobs", lambda *a, **k: [job])
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        r = DLE.run_live(
+            disp, season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+            out_dir=str(tmp_path / "cap"), tool_runner=FakeTools(),
+            writer_client_factory=lambda *a: make_client(), allowance_fn=lambda: _usage_payload(),
+            writer_model="glm-5.3-flash", budget_usd=0.02,
+        )
+    billed = n["http"]
+    assert billed <= 2, f"guard allowed {billed} HTTP requests under a $0.02 cap"
+    assert not any("KeyError" in str(x.get("failure_reason")) for x in r["results"])
+    true = billed * true_cost("glm-5.3-flash", [{"input_tokens": ctx, "cached_tokens": 0,
+                                                 "output_tokens": out}])
+    assert r["spent_usd"] == pytest.approx(true, rel=1e-6)
+    if r["results"]:
+        assert r["results"][0]["cost_usd"] == pytest.approx(true, rel=1e-6)
+
+
+def test_rerun_refuses_existing_results_and_replay_preserves_scoring(tmp_path, monkeypatch):
+    class Disp(FakeDispatcher):
+        n = 0
+        text = "FIRST-RUN ARTICLE"
+        def _execute_agent(self, prompt, season, week, team_id, **kwargs):
+            type(self).n += 1
+            kwargs["capture"]["text"] = self.text
+            kwargs["capture"]["usage_calls"] = [{"input_tokens": 1000, "cached_tokens": 0,
+                                                 "output_tokens": 10, "thinking_tokens": 0}]
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    out = str(tmp_path / "run")
+    DLE.run_live(Disp(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+                 out_dir=out, tool_runner=FakeTools(), writer_model="glm-5.3-flash",
+                 writer_client_factory=lambda *a: object(), allowance_fn=lambda: _usage_payload())
+    sheet = os.path.join(out, "scoring_sheet.md")
+    with open(sheet, "a", encoding="utf-8") as handle:
+        handle.write("JR-SCORE 5\n")
+    rows_before = len(open(os.path.join(out, "results.jsonl")).read().splitlines())
+    refused = DLE.run_live(Disp(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+                           out_dir=out, tool_runner=FakeTools(), writer_model="glm-5.3-flash",
+                           writer_client_factory=lambda *a: object(), allowance_fn=lambda: None)
+    assert refused["ok"] is False
+    assert Disp.n == 1
+    assert Disp.text in open(os.path.join(out, "blind_read.md")).read()
+    assert len(open(os.path.join(out, "results.jsonl")).read().splitlines()) == rows_before
+    DLE.replay_directory(out)
+    assert "JR-SCORE 5" in open(sheet).read()
+
+
+def test_crash_records_exception_type_in_manifest(tmp_path, monkeypatch):
+    class Disp(FakeDispatcher):
+        n = 0
+        def _execute_agent(self, prompt, season, week, team_id, **kwargs):
+            type(self).n += 1
+            if self.n == 2:
+                raise KeyboardInterrupt()
+            kwargs["capture"]["text"] = "ARTICLE"
+            kwargs["capture"]["usage_calls"] = [{"input_tokens": 1000, "cached_tokens": 0,
+                                                 "output_tokens": 10, "thinking_tokens": 0}]
+    monkeypatch.setattr(DLE, "plan_jobs", lambda dispatcher, season, week, slots: [_job()])
+    out = str(tmp_path / "crash")
+    with pytest.raises(KeyboardInterrupt):
+        DLE.run_live(Disp(), season=2036, week=18, slots=["Hero Slot"], arms=["full"],
+                     out_dir=out, tool_runner=FakeTools(), writer_model="glm-5.3-flash",
+                     writer_client_factory=lambda *a: object(), allowance_fn=lambda: _usage_payload(),
+                     repeats=3)
+    manifest = json.loads(open(os.path.join(out, "manifest.json")).read())
+    assert manifest["stop_reason"] == "KeyboardInterrupt"
+    assert manifest["spent_usd"] > 0
+
+
+def test_blind_packet_shows_all_repeats_and_clean_folder(tmp_path):
+    jobs = [{"slot": "Hero Slot", "article_type_name": "Recap", "handle": "@A",
+             "article_type_id": "MACRO_SLATE_RECAP"}]
+    records = [{"slot": "Hero Slot", "arm": arm, "model": arm, "text": f"ART-{arm}-{rep}",
+                "repeat": rep}
+               for rep in range(3) for arm in ("full", "dossier_slim")]
+    key = DLE.write_blind_packet(records, jobs, ["full", "dossier_slim"], 2036, 18, str(tmp_path))
+    blind = (tmp_path / "blind_read.md").read_text()
+    for rec in records:
+        assert rec["text"] in blind
+    assert len(key["slots"]["Hero Slot"]) == 6
+    blind_dir = tmp_path / "blind_packet"
+    assert sorted(p.name for p in blind_dir.iterdir()) == ["blind_read.md", "scoring_sheet.md"]
+
+
+def test_leakage_prose_preview_and_zero_placeholders_pass_edges():
+    from newsroom.dossier import DEFAULT_FRESHNESS
+    def sec(sid, value, as_json=True):
+        return {"freshness": dict(DEFAULT_FRESHNESS),
+                "sections": [{"id": sid, "source": {"args": {}},
+                              "cards": [{"value": json.dumps(value) if as_json else value}]}]}
+    assert DLE.leakage_findings(sec("team_schedule", {
+        "week": 18, "outcome": "UPCOMING", "status": "SCHEDULED",
+        "margin": None, "home_score": 0, "away_score": 0}), 2036, 18)["ok"] is True
+    assert DLE.leakage_findings(sec("team_context", "The 12-4 Vikings host Dallas in Week 18",
+                                    as_json=False), 2036, 18)["ok"] is True
+    assert DLE.leakage_findings(sec("team_context", "Week 17: beat DET 31-10. Week 18: at GB, not played",
+                                    as_json=False), 2036, 18)["ok"] is True
+    assert DLE.leakage_findings(sec("team_context", {"week": 18, "home_points": 31, "away_points": 10}),
+                                2036, 18)["ok"] is False
