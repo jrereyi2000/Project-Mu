@@ -154,6 +154,20 @@ def test_coordination_classes_accept_primary_auditor_sessions(tmp_path):
             assert row["agent_class"] == route, row
 
 
+def test_glm_flash_model_id_is_not_classified_as_glm53():
+    """M-6113 LOW: exact GLM-5.3 model-id matching; `glm-5.3-flash` is a different model."""
+    for model in ("glm-5.3-flash", "opencode-go/glm-5.3-flash", "glm-5.3-flash:low"):
+        assert agent_board_post._agent_class(model) != "glm53", model
+        assert infer_agent_class(model) != "glm53", model
+        assert agent_board_post._agent_class(model) == "unknown", model
+        assert infer_agent_class(model) == "unknown", model
+    for model in ("glm-5.3", "opencode-go/glm-5.3", "glm-5.3:max", "glm53"):
+        assert agent_board_post._agent_class(model) == "glm53", model
+        assert infer_agent_class(model) == "glm53", model
+    assert agent_board_post._agent_class("opencode-go/glm-5.3-flash:low") == "unknown"
+    assert infer_agent_class("opencode-go/glm-5.3-flash:low") == "unknown"
+
+
 def test_go_prices_and_limits_match_the_d56_catalogue_values():
     for model, rates in PRICES.items():
         assert llm_provider.MODEL_PRICES[model] == rates

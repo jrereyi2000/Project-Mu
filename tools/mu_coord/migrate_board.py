@@ -93,8 +93,6 @@ MODEL_CLASSES = (
     ("kimi", "kimi"),
     ("qwen", "qwen"),
     ("minimax", "minimax"),
-    ("glm-5.3", "glm53"),
-    ("glm53", "glm53"),
     ("gpt", "codex"),
     ("codex", "codex"),
     ("claude", "opus"),
@@ -256,6 +254,11 @@ def parse_decisions(text):
 def infer_agent_class(model):
     """The session's agent class from its model id; `unknown` when nothing matches, never a guess at a route."""
     text = (model or "").casefold()
+    # Exact GLM-5.3 model-id match: `glm-5.3`/`glm53` (optionally provider-prefixed or with an
+    # `:effort`/`#variant` suffix), never `glm-5.3-flash` or another longer model id.
+    base = re.sub(r"^go:", "", text).rsplit("/", 1)[-1]
+    if re.split(r"[:#]", base, maxsplit=1)[0] in ("glm53", "glm-5.3"):
+        return "glm53"
     for needle, agent_class in MODEL_CLASSES:
         if needle in text:
             return agent_class

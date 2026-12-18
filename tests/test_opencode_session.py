@@ -9,11 +9,15 @@ passed as `--session`.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
+import pytest
+
 from tests.test_session_launcher_contract import (
     OPENCODE_LAUNCHER,
+    REPO_ROOT,
     SESSION_RE,
     _api_calls,
     _env,
@@ -90,11 +94,19 @@ def test_primary_auditor_route_markers_and_route_line(
     created = _run(OPENCODE_LAUNCHER.wrapper, checkout, env, "--session-only", "--title",
                    "Mu audit-kimi (kimi)")
     assert created.returncode == 0, created.stderr
-    assert re.search(r"^session: ses_mu_\d{10}_\d{5}$", created.stdout, re.M)
+    created_match = re.search(r"^session: (ses_mu_\d{10}_\d{5})$", created.stdout, re.M)
+    assert created_match, created.stdout
+    created_session = created_match.group(1)
     api = _api_calls(tmp_path)
-    assert len(api) == 1 and api[0].startswith("api post /api/session ")
+    assert len(api) == 4 and api[0].startswith("api post /api/session ")
     assert '"id":"kimi-k3.1-pro"' in api[0]
     assert '"providerID":"opencode-go"' in api[0]
+    assert json.loads(api[0].split("--data ", 1)[1])["id"] == session
+    assert api[1].startswith(f"api post /api/session/{session}/model ")
+    assert api[2].startswith("api post /api/session ")
+    assert json.loads(api[2].split("--data ", 1)[1])["title"] == "Mu audit-kimi (kimi)"
+    assert json.loads(api[2].split("--data ", 1)[1])["id"] == created_session
+    assert api[3].startswith(f"api post /api/session/{created_session}/model ")
 
 
 def test_mints_a_session_id_and_passes_it_as_session(
@@ -106,4 +118,195 @@ def test_mints_a_session_id_and_passes_it_as_session(
     values, args = _parse(result.stdout)
     session = values["MU_OPENCODE_SESSION"]
     assert SESSION_RE.match(session), session
+    assert args[:2] == ["--session", session]
+
+
+NON_DEEPSEEK_ROUTES = [
+    ("kimi", "kimi-k3.1-pro", "opencode-go/kimi-k3.1-pro", "opencode-go", "kimi-k3.1-pro"),
+    ("qwen", "qwen4-max", "opencode-go/qwen4-max", "opencode-go", "qwen4-max"),
+    ("minimax", "minimax-m4", "opencode-go/minimax-m4", "opencode-go", "minimax-m4"),
+    ("glm53", "glm-5.3", "opencode-go/glm-5.3", "opencode-go", "glm-5.3"),
+    (
+        "deepseek-u",
+        "deepseek-v4-1-flash-uncensored",
+        "venice/deepseek-v4-1-flash-uncensored",
+        "venice",
+        "deepseek-v4-1-flash-uncensored",
+    ),
+]
+
+
+@pytest.mark.parametrize(("cls", "model", "full", "_provider", "_model_id"), NON_DEEPSEEK_ROUTES)
+def test_non_deepseek_direct_launch_pins_the_session_model(
+    checkout: Path,
+    bin_dir: Path,
+    tmp_path: Path,
+    cls: str,
+    model: str,
+    full: str,
+    _provider: str,
+    _model_id: str,
+) -> None:
+    """M-6113 HIGH: a direct launch must pin the session model, not fall back to the DeepSeek TUI pin."""
+    env = _env(
+        bin_dir,
+        tmp_path,
+        MU_AGENT_CLASS=cls,
+        MU_AGENT_MODEL=model,
+        MU_OPENCODE_MODEL=full,
+    )
+
+    result = _run(OPENCODE_LAUNCHER.wrapper, checkout, env)
+
+    assert result.returncode == 0, result.stderr
+    values, args = _parse(result.stdout)
+    session = values["MU_OPENCODE_SESSION"]
+    api = _api_calls(tmp_path)
+    assert len(api) == 2, api
+    assert api[0].startswith("api post /api/session ")
+    create = json.loads(api[0].split("--data ", 1)[1])
+    assert create["id"] == session
+    assert create["model"] == {"id": model, "providerID": full.split("/", 1)[0]}
+    assert api[1].startswith(f"api post /api/session/{session}/model ")
+    assert json.loads(api[1].split("--data ", 1)[1])["model"] == {
+        "id": model,
+        "providerID": full.split("/", 1)[0],
+    }
+    assert args[:2] == ["--session", session]
+
+
+@pytest.mark.parametrize(("cls", "model", "full", "_provider", "_model_id"), NON_DEEPSEEK_ROUTES)
+def test_non_deepseek_resume_re_pins_the_session_model(
+    checkout: Path,
+    bin_dir: Path,
+    tmp_path: Path,
+    cls: str,
+    model: str,
+    full: str,
+    _provider: str,
+    _model_id: str,
+) -> None:
+    """M-6113 HIGH: resuming an existing session must re-pin its model, not keep an old/DeepSeek pin."""
+    session = "ses_mu_1700000000_04242"
+    env = _env(
+        bin_dir,
+        tmp_path,
+        MU_OPENCODE_SESSION=session,
+        MU_AGENT_CLASS=cls,
+        MU_AGENT_MODEL=model,
+        MU_OPENCODE_MODEL=full,
+    )
+
+    result = _run(OPENCODE_LAUNCHER.wrapper, checkout, env)
+
+    assert result.returncode == 0, result.stderr
+    _values, args = _parse(result.stdout)
+    api = _api_calls(tmp_path)
+    assert len(api) == 2, api
+    assert api[0].startswith("api post /api/session ")
+    assert json.loads(api[0].split("--data ", 1)[1])["id"] == session
+    assert api[1].startswith(f"api post /api/session/{session}/model ")
+    assert json.loads(api[1].split("--data ", 1)[1])["model"] == {
+        "id": model,
+        "providerID": full.split("/", 1)[0],
+    }
+    assert args[:2] == ["--session", session]
+
+
+@pytest.mark.parametrize(("cls", "model", "full", "_provider", "_model_id"), NON_DEEPSEEK_ROUTES)
+@pytest.mark.parametrize(
+    "extra_args",
+    [(), ("--session-only", "--title", "Mu audit-kimi (kimi)"), ("--run", "/audit")],
+    ids=["direct", "session-only", "run"],
+)
+def test_non_deepseek_pin_failure_exits_3_without_launching(
+    checkout: Path,
+    bin_dir: Path,
+    tmp_path: Path,
+    cls: str,
+    model: str,
+    full: str,
+    _provider: str,
+    _model_id: str,
+    extra_args: tuple[str, ...],
+) -> None:
+    """M-6113 HIGH: API failure must fail closed (exit 3), never fall back to DeepSeek."""
+    env = _env(
+        bin_dir,
+        tmp_path,
+        STUB_API_FAIL="1",
+        MU_AGENT_CLASS=cls,
+        MU_AGENT_MODEL=model,
+        MU_OPENCODE_MODEL=full,
+    )
+
+    result = _run(OPENCODE_LAUNCHER.wrapper, checkout, env, *extra_args)
+
+    assert result.returncode == 3, result.stderr
+    assert "could not pin" in result.stderr
+    assert "session: " not in result.stdout
+    _values, args = _parse(result.stdout)
+    assert args == []
+
+
+@pytest.mark.parametrize(("cls", "model", "full", "_provider", "_model_id"), NON_DEEPSEEK_ROUTES[:4])
+def test_non_deepseek_run_pins_and_passes_the_model(
+    checkout: Path,
+    bin_dir: Path,
+    tmp_path: Path,
+    cls: str,
+    model: str,
+    full: str,
+    _provider: str,
+    _model_id: str,
+) -> None:
+    """M-6113 HIGH: headless `--run` for a non-DeepSeek route pins and passes --model alongside --session."""
+    env = _env(
+        bin_dir,
+        tmp_path,
+        MU_AGENT_CLASS=cls,
+        MU_AGENT_MODEL=model,
+        MU_OPENCODE_MODEL=full,
+    )
+
+    result = _run(OPENCODE_LAUNCHER.wrapper, checkout, env, "--run", "/audit")
+
+    assert result.returncode == 0, result.stderr
+    values, args = _parse(result.stdout)
+    session = values["MU_OPENCODE_SESSION"]
+    api = _api_calls(tmp_path)
+    assert len(api) == 2, api
+    assert api[0].startswith("api post /api/session ")
+    assert api[1].startswith(f"api post /api/session/{session}/model ")
+    assert args == [
+        "run",
+        "--model",
+        full,
+        "--session",
+        session,
+        "--format",
+        "default",
+        "/audit",
+    ]
+
+
+def test_venice_deepseek_u_direct_launch_pins_its_venice_model(
+    checkout: Path, bin_dir: Path, tmp_path: Path
+) -> None:
+    """M-6113 HIGH: deepseek-u through venice_session.sh must pin its own model, not DeepSeek's."""
+    wrapper = REPO_ROOT / "tools" / "venice_session.sh"
+
+    result = _run(wrapper, checkout, _env(bin_dir, tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    values, args = _parse(result.stdout)
+    session = values["MU_OPENCODE_SESSION"]
+    api = _api_calls(tmp_path)
+    assert len(api) == 2, api
+    assert api[0].startswith("api post /api/session ")
+    assert json.loads(api[0].split("--data ", 1)[1])["model"] == {
+        "id": "deepseek-v4-1-flash-uncensored",
+        "providerID": "venice",
+    }
+    assert api[1].startswith(f"api post /api/session/{session}/model ")
     assert args[:2] == ["--session", session]

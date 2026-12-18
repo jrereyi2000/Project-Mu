@@ -66,6 +66,40 @@ if [ -z "${MU_OPENCODE_SESSION:-}" ]; then
 fi
 export MU_OPENCODE_SESSION
 
+# Any session whose model is not the project's DeepSeek pin must pin its model through the OpenCode
+# API on every launch (mirroring tools/muse_session.sh, spike S-M1): the OpenCode TUI has no
+# `--model` in v2.2.7 and .opencode/opencode.json pins DeepSeek, so a direct TUI, a resumed session
+# or a `--run` without the pin would silently run DeepSeek and misattribute an auditor's work. The
+# default DeepSeek route keeps its graceful --session-only fallback; `opencode/*-free` models run
+# unsessioned with `run --model` and need no pin.
+needs_pin=1
+if [ "$MU_AGENT_CLASS" = deepseek ]; then
+  case "$MU_OPENCODE_MODEL" in
+    opencode-go/deepseek-v4.1-flash|opencode/*-free) needs_pin=0 ;;
+  esac
+fi
+
+bin="${MU_OPENCODE_BIN:-opencode}"
+provider="${MU_OPENCODE_MODEL%%/*}"
+model_id="${MU_OPENCODE_MODEL#*/}"
+
+pin_failed() {
+  echo "opencode_session: could not pin $MU_OPENCODE_MODEL on session $MU_OPENCODE_SESSION ($1)." >&2
+  echo "opencode_session: refusing to start — the OpenCode TUI has no --model and the project pin is DeepSeek, so this window would run the wrong model. Check 'opencode service status'." >&2
+  exit 3
+}
+
+# Create the session with its model (idempotent: an existing id is returned unchanged), then re-pin
+# the model so a resumed session follows MU_OPENCODE_MODEL too.
+if [ "$needs_pin" = 1 ]; then
+  "$bin" api post /api/session \
+    --data "{\"id\":\"$MU_OPENCODE_SESSION\",\"title\":\"$title\",\"model\":{\"id\":\"$model_id\",\"providerID\":\"$provider\"},\"location\":{\"directory\":\"$root\"}}" \
+    >/dev/null 2>&1 || pin_failed "session create failed"
+  "$bin" api post "/api/session/$MU_OPENCODE_SESSION/model" \
+    --data "{\"model\":{\"id\":\"$model_id\",\"providerID\":\"$provider\"}}" \
+    >/dev/null 2>&1 || pin_failed "model pin failed"
+fi
+
 if [ "$MU_AGENT_CLASS" = deepseek ]; then
   echo "Project Mu DeepSeek route: $MU_OPENCODE_MODEL (harness opencode, session $MU_OPENCODE_SESSION)" >&2
 else
@@ -77,22 +111,27 @@ if [ "$run_prompt" != '' ]; then
   # a tmux window the caller would have to own.
   # Free-tier models (`opencode/<model>-free`, JR's 2026-11-13 quota switch) are refused on a minted
   # session ("Free usage limit reached") but answer a bare `run --model`, so run those unsessioned.
-  case "$MU_OPENCODE_MODEL" in
-    opencode/*-free)
-      exec "${MU_OPENCODE_BIN:-opencode}" run --model "$MU_OPENCODE_MODEL" --format default "$run_prompt" ;;
-  esac
-  exec "${MU_OPENCODE_BIN:-opencode}" run --session "$MU_OPENCODE_SESSION" --format default "$run_prompt"
+  if [ "$MU_AGENT_CLASS" = deepseek ]; then
+    case "$MU_OPENCODE_MODEL" in
+      opencode/*-free)
+        exec "$bin" run --model "$MU_OPENCODE_MODEL" --format default "$run_prompt" ;;
+    esac
+  fi
+  if [ "$needs_pin" = 1 ]; then
+    exec "$bin" run --model "$MU_OPENCODE_MODEL" --session "$MU_OPENCODE_SESSION" --format default "$run_prompt"
+  fi
+  exec "$bin" run --session "$MU_OPENCODE_SESSION" --format default "$run_prompt"
 fi
 
 if [ "$session_only" = 1 ]; then
-  provider="${MU_OPENCODE_MODEL%%/*}"
-  model_id="${MU_OPENCODE_MODEL#*/}"
-  "${MU_OPENCODE_BIN:-opencode}" api post /api/session --data \
-    "{\"id\":\"$MU_OPENCODE_SESSION\",\"title\":\"$title\",\"model\":{\"id\":\"$model_id\",\"providerID\":\"$provider\"},\"location\":{\"directory\":\"$root\"}}" \
-    >/dev/null 2>&1 ||
-    echo "opencode_session: the shared service did not answer; $MU_OPENCODE_SESSION will be created when a client opens it." >&2
+  if [ "$needs_pin" = 0 ]; then
+    "$bin" api post /api/session --data \
+      "{\"id\":\"$MU_OPENCODE_SESSION\",\"title\":\"$title\",\"model\":{\"id\":\"$model_id\",\"providerID\":\"$provider\"},\"location\":{\"directory\":\"$root\"}}" \
+      >/dev/null 2>&1 ||
+      echo "opencode_session: the shared service did not answer; $MU_OPENCODE_SESSION will be created when a client opens it." >&2
+  fi
   echo "session: $MU_OPENCODE_SESSION"
   exit 0
 fi
 
-exec "${MU_OPENCODE_BIN:-opencode}" --session "$MU_OPENCODE_SESSION" ${args[@]+"${args[@]}"}
+exec "$bin" --session "$MU_OPENCODE_SESSION" ${args[@]+"${args[@]}"}

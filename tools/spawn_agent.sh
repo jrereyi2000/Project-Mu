@@ -146,9 +146,9 @@ case "$agent" in
                    else
                      cmd=(claude --model "$model" --effort medium "$prompt")
                    fi ;;
-  deepseek)        model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
-  deepseek-u)      model=""; cmd=("$here/venice_session.sh" --prompt "$prompt") ;;
-  muse)            model=""; cmd=("$here/muse_session.sh" --prompt "$prompt") ;;
+  deepseek)        model=""; cmd=("$here/opencode_session.sh") ;;
+  deepseek-u)      model=""; cmd=("$here/venice_session.sh") ;;
+  muse)            model=""; cmd=("$here/muse_session.sh") ;;
   codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; effort="${MU_CODEX_REASONING_EFFORT:-high}"; cmd=(codex --model "$model" -c "model_reasoning_effort=\"$effort\"" "$prompt") ;;
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
   hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
@@ -164,10 +164,10 @@ case "$agent" in
   neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
                    model="${model//gemini-4-neon2/gemini-4-neon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  kimi)            primary_class="kimi"; primary_model="${MU_KIMI_MODEL:-kimi-k3.1-pro}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
-  qwen)            primary_class="qwen"; primary_model="${MU_QWEN_MODEL:-qwen4-max}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
-  minimax)         primary_class="minimax"; primary_model="${MU_MINIMAX_MODEL:-minimax-m4}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
-  glm53)           primary_class="glm53"; primary_model="${MU_GLM53_MODEL:-glm-5.3}"; model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
+  kimi)            primary_class="kimi"; primary_model="${MU_KIMI_MODEL:-kimi-k3.1-pro}"; model=""; cmd=("$here/opencode_session.sh") ;;
+  qwen)            primary_class="qwen"; primary_model="${MU_QWEN_MODEL:-qwen4-max}"; model=""; cmd=("$here/opencode_session.sh") ;;
+  minimax)         primary_class="minimax"; primary_model="${MU_MINIMAX_MODEL:-minimax-m4}"; model=""; cmd=("$here/opencode_session.sh") ;;
+  glm53)           primary_class="glm53"; primary_model="${MU_GLM53_MODEL:-glm-5.3}"; model=""; cmd=("$here/opencode_session.sh") ;;
   *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-u, muse, codex, argon, hydrogen, neon, argon2, hydrogen2, neon2, kimi, qwen, minimax, glm53)" >&2; exit 2 ;;
 esac
 

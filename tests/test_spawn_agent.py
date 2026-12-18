@@ -851,15 +851,52 @@ def test_primary_auditor_real_start_uses_route_env_and_no_window(
     assert started, result.stdout
     assert f"log: {tmp_path / 'logs' / f'audit-{agent}.log'}" in result.stdout
     for _ in range(50):
-        if calls.exists() and "run --session" in calls.read_text(encoding="utf-8"):
+        if calls.exists() and "run " in calls.read_text(encoding="utf-8"):
             break
         time.sleep(0.05)
     lines = calls.read_text(encoding="utf-8").splitlines()
     create = next(line for line in lines if line.startswith("api post /api/session "))
     assert f'"id":"{model}"' in create
     assert '"providerID":"opencode-go"' in create
+    pin = next(
+        line for line in lines if line.startswith(f"api post /api/session/{started.group(1)}/model ")
+    )
+    assert f'"id":"{model}"' in pin
+    assert '"providerID":"opencode-go"' in pin
     assert full == f"opencode-go/{model}"
-    assert any(line == f"run --session {started.group(1)} --format default /audit" for line in lines), lines
+    assert any(
+        line == f"run --model {full} --session {started.group(1)} --format default /audit"
+        for line in lines
+    ), lines
+    _assert_no_window(env)
+
+
+@pytest.mark.parametrize(("agent", "cls", "model", "full"), PRIMARY_ROUTES)
+def test_primary_auditor_spawn_fails_closed_when_model_pin_fails(
+    env: dict[str, str], tmp_path: Path, agent: str, cls: str, model: str, full: str
+) -> None:
+    """M-6113 HIGH: if the session/model pin API fails, spawn exits 1 and launches no background run."""
+    calls = tmp_path / "calls.log"
+    stub = tmp_path / "stub-bin" / "opencode"
+    stub.parent.mkdir()
+    stub.write_text(
+        f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{calls}"\n'
+        'if [ "${1:-}" = api ]; then exit 1; fi\nexit 0\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    env["MU_OPENCODE_BIN"] = str(stub)
+    env["MU_AGENT_LOG_DIR"] = str(tmp_path / "logs")
+
+    result = _run(env, f"audit-{agent}", agent, "/audit")
+
+    assert result.returncode == 1, result.stderr
+    assert "could not create the" in result.stderr
+    assert "started " not in result.stdout
+    assert calls.exists(), "the launcher did not even try to pin the session"
+    lines = calls.read_text(encoding="utf-8").splitlines()
+    assert lines and all(line.startswith("api post /api/session") for line in lines), lines
+    assert not (tmp_path / "logs" / f"audit-{agent}.log").exists()
     _assert_no_window(env)
 
 

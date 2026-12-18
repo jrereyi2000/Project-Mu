@@ -514,6 +514,15 @@ def _env_agent_class(env=None):
     return None
 
 
+def _glm53_model_id(name):
+    """Exact GLM-5.3 model-id match: `glm-5.3` or `glm53`, optionally with a provider prefix or an
+    `:effort` / `#variant` suffix. `glm-5.3-flash` is a different model and never matches."""
+    text = re.sub(r"^go:", "", name)
+    base = text.rsplit("/", 1)[-1]
+    base = re.split(r"[:#]", base, maxsplit=1)[0]
+    return base in ("glm53", "glm-5.3")
+
+
 def _agent_class(model, env=None):
     """The `agent_class` a bridged legacy session registers as: valid `MU_AGENT_CLASS` first, else from `model`."""
     if env is not None:
@@ -521,12 +530,13 @@ def _agent_class(model, env=None):
         if from_env:
             return from_env
     name = (model or "").casefold()
+    if _glm53_model_id(name):
+        return "glm53"
     for needle, agent_class in (("deepseek", "deepseek"), ("claude-opus", "opus"), ("opus", "opus"),
                                 ("gpt", "codex"), ("codex", "codex"), ("hydrogen2", "hydrogen2"),
                                 ("argon2", "argon2"), ("neon2", "neon2"), ("hydrogen", "hydrogen"),
                                 ("argon", "argon"), ("neon", "neon"), ("muse", "muse"),
-                                ("kimi", "kimi"), ("qwen", "qwen"), ("minimax", "minimax"),
-                                ("glm53", "glm53"), ("glm-5.3", "glm53")):
+                                ("kimi", "kimi"), ("qwen", "qwen"), ("minimax", "minimax")):
         if needle in name:
             return agent_class
     return "unknown"
