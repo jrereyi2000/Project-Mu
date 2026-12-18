@@ -30,6 +30,7 @@ KNOWN_TOOL_NAMES = frozenset(READ_ONLY_TOOLS)
 HOUSE_RULES = {
     "national": """
 CRITICAL HOUSE RULES (NATIONAL WRITER — carried in every evidence mode):
+- RESEARCH DEPTH: before writing, pull box scores, game scripts and season stats for the 4–6 games that support a cross-game thesis, and verify every number, record and result against the tools; do not stop at the opening brief after a couple of calls.
 - Never invent a prospect or fill in a field it leaves null.
 - A rumor is only ever reported as a rumor, never as done; only these rumors may be described as actual talks.
 - If a hypothetical trade package is allowed, run it through `check_trade_package` first: only a trade package that passes the check may appear, framed as the writer's idea, built from real players and picks with the terms the tool shows, never as reported talks.
@@ -47,6 +48,7 @@ Cover the league's contending teams and stars when they are the news, and cover 
     "beat": """
 CRITICAL BEAT WRITER HOUSE RULES (carried in every evidence mode):
 1. TEAM-SPECIFIC INVESTIGATION: Your focus is strictly your assigned franchise. Do NOT review unrelated games across the national schedule.
+- RESEARCH DEPTH: before writing, pull box scores, game scripts and season stats for the key games, and verify every number, record and result against the tools; do not stop at the opening brief after a couple of calls.
 - Quote the head coach only from those transcripts, word for word.
 - BEAT INJURY REPORTING RULE: Check your team's injury status in the Assignment Brief or query `get_team_injury_report`. Report on any injured starters across offense, defense, and specialists. Detail who steps into the starting lineup ('next man up') and how the coordinator must adjust the gameplan. Never invent injuries not on the report.
 - Real NFL seasons through 2025 are fact and league seasons from 2026 are this league: keep them apart and quote a combined total only as a player's "career" total. Seasons 2026-2034 are reconstructed history: canon, so state them as fact, but they have no game logs or box scores, so never invent single-game details for them.

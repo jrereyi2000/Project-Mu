@@ -3,7 +3,7 @@
 **Date:** 2026-12-18
 **Session:** `model-cast-blind-test-2` (`deepseek-v4.1-flash`, OpenCode Go) under HANDOFF M-5976 from `orchestrator-19`: a fresh **narrow** blind test — Muse Ember 1.1 (`muse-ember-1.1`) vs GLM-5.3 (`glm-5.3`) — on the same frozen Hero Slot `MACRO_SLATE_RECAP` 2036 W18 ROSENTHAL assignment at current `main` after the Track A prompt-realism fixes and D55 default writer switch. No production or config changes; no automatic model switch.
 
-**Status:** Run complete — pre-registered before the first model call (see §1); both arms produced articles, the offline fact-check and deterministic E1 scoreboard are done, and automated metrics below were recorded **before JR's blind read**. The label → model mapping is kept only in the sealed answer key (`answer_key.md` / `answer_key.json`) until JR scores the packet.
+**Status:** Run complete — pre-registered before the first model call (see §1); both arms produced articles, the offline fact-check and deterministic E1 scoreboard are done, and automated metrics below were recorded **before JR's blind read**. The label → model mapping was kept only in the sealed answer key (`answer_key.md` / `answer_key.json`) until JR gave his blind read; his informal rank/notes and the decode are recorded in §6.
 
 ---
 
@@ -93,4 +93,12 @@ No production DB/`news_feed`/`llm_usage`/save/PC writes; archive DB opened read-
 
 ## 6. JR blind read and decoding
 
-*(pending JR's scoring; do not fill before the answer key is opened)*
+**JR's blind read (recorded 2026-12-18 under HANDOFF M-6234):** JR read `blind_packet.md` only; the answer key was opened after his preference was recorded.
+
+- **Overall preference (informal): 1st A, 2nd B — A better overall.**
+- **Notes:** both reads were flatter and duller than the 2026-12-17 packet, with not much personality.
+- No 1–5 criterion scores were given. This is recorded as a **rank plus notes only, an informal read**, not a five-criterion scoring sheet; the scoring/ranking CSVs remain blank and no Borda points were assigned.
+
+**Decode (after JR's read):** **A = `glm-5.3`**, **B = `muse-ember-1.1`** (A = 19 tool calls, 3 LLM fact-gate contradictions, ~22× list cost; B = 5 tool calls, 1 unsupported claim, list cost $0.004667 — see §3 for the automated context, which is not the verdict).
+
+**Implication for D55 / Track A:** this is **one draw on a single slot** (`MACRO_SLATE_RECAP`, ROSENTHAL, 2036 W18), not a verdict on the cast. It does not overturn D55: the default stays `muse-ember-1.1` and no routing changes follow. The pair of flat reads — including the more voiced column write — points at **Track A prompt over-correction**: the mandatory numbered skeletons were correctly removed, but rich writer scaffolding was replaced by generic "optional device" briefs, leaving little positive voice to write from. The next step is the Track A-2 voice/persona pass (positive writer voices and tone-only style examples, encouraged signature devices without mandatory skeletons, a concise research-depth nudge and a balanced anti-AI guard that targets filler rather than voice), then a **fresh blind re-test** before any model-switch decision.

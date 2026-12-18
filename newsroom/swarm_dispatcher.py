@@ -1195,7 +1195,7 @@ TEMPORAL PUBLISHING CONTEXT (CUMULATIVE / ENTERING WEEK {week}):
         if content_type == "ARTICLE" and archetype in national_writers_list:
             national_writer_guidelines = """
 WRITER RESEARCH TOOLS & OPTIONAL HISTORICAL COMPARISONS:
-1. RESEARCH: Query division standings, team stats, season schedules, game box scores, and player context for the subjects you evaluate. Call the tools you need and use the facts the tools return. Once you have enough evidence, write the article.
+1. RESEARCH DEPTH: Query division standings, team stats, season schedules, game box scores, and player context for the subjects you evaluate. Before writing, pull the box scores, game scripts and season stats for the 4–6 games that support a cross-game thesis, and verify every number, record and result you plan to use against the tools; do not stop at the opening brief after a couple of calls. Once you have enough evidence, write the article.
 
 2. RESEARCH TOOLS: First, analyze the provided JSON ASSIGNMENT BRIEF. You have autonomous database tools to dive into any game, team, box score, season schedule, standings, or player across the league.
 - If you need a team's complete season schedule and game log (scores, margins, one-score game outcomes, game IDs), call `get_team_season_schedule`.
@@ -1242,7 +1242,7 @@ Cover the league's contending teams and stars when they are the news, and cover 
             national_writer_guidelines = """
 CRITICAL BEAT WRITER RESEARCH & LOCAL REPORTING DIRECTIVE:
 1. TEAM-SPECIFIC INVESTIGATION: Your focus is strictly your assigned franchise. Do NOT review unrelated games across the national schedule.
-2. RESEARCH TOOLS:
+2. RESEARCH TOOLS (RESEARCH DEPTH: before writing, pull box scores, game scripts and season stats for the key games and verify every number, record and result against the tools; do not stop at the opening brief after a couple of calls):
 - Query your team's most recent box score and player performances with `get_game_box_score`.
 - Query your team's recent postgame head-coach press conferences (transcripts with every on-record question and answer, through this publication week) with `get_press_conference`. Quote the head coach only from those transcripts, word for word.
 - Query your team's complete game schedule, results, and margins with `get_team_season_schedule`.
@@ -1308,19 +1308,27 @@ YOUR SPECIFIC WRITER SELECTION FILTER ({display_name or archetype}):
         else:
             curatorial_directive = writer_curatorial
 
+        writer_struct = self.article_structure_directives.get(archetype, "").strip()
+        writer_voice_block = ""
+        if writer_struct and content_type == "ARTICLE" and not is_fantasy:
+            writer_voice_block = f"""
+WRITER VOICE FOR {display_name or archetype} (format, length and any parse-required lines come from the format brief above; headings are yours unless a contract line says otherwise; use these style examples and encouraged devices only where they fit the piece):
+{writer_struct}
+"""
         if active_playoff_override and active_playoff_override.get("structure_directive_override"):
             override_title = active_playoff_override.get("override_name", article_type_info["name"] if article_type_info else "Article")
             structure_directive = f"""
-ARTICLE STRUCTURE & FORMATTING DIRECTIVE ({override_title}):
+FORMAT BRIEF ({override_title}):
 {active_playoff_override['structure_directive_override']}
+{writer_voice_block}
 """
         elif article_type_info and article_type_info.get("structure_directive"):
             structure_directive = f"""
 FORMAT BRIEF ({article_type_info['name']}):
 {article_type_info['structure_directive']}
+{writer_voice_block}
 """
         else:
-            writer_struct = self.article_structure_directives.get(archetype, "")
             format_label = article_type_info['name'] if article_type_info else "Column"
             structure_directive = f"""
 WRITER VOICE & OPTIONAL FORMAT DEVICES ({display_name or archetype} on {format_label}):
@@ -1333,7 +1341,7 @@ Never print internal codes, formulas, engine labels or raw algebraic symbols in 
 - Use a number only when it changes the point. Most paragraphs need none; 0–3 numbers per section is normal. Never force a metric callout, and never translate a desk-selection metric into a house euphemism. If a plain football fact matters, state the fact (record, margin, sacks, interceptions, third-down rate, red-zone rate, cap space, draft picks).
 - No hype adjectives or grandiose genre labels: write the concrete claim.
 - Plain, specific prose: use concrete verbs. Vary sentence length and sentence openings. Do not reuse the same opening or closing formula across a piece or across weeks.
-- ANTI-AI STYLE GUARD: Do not overuse hyphens or em dashes. No em-dash chains, no stacked hyphenated compounds; default to commas and periods. Do not use the "It's not X, it's Y" or "not just X but Y" antithesis construction. Write subjects and verbs, not rhetorical questions or balanced slogans. No boilerplate openings ("In a league where...", "Let's dive in"), no generic summary endings ("At the end of the day", "In conclusion"), no rule-of-three padding, and no "more than just".
+- ANTI-AI STYLE GUARD: Do not overuse hyphens or em dashes. No em-dash chains, no stacked hyphenated compounds; default to commas and periods. Do not use the "It's not X, it's Y" or "not just X but Y" antithesis construction. Write subjects and verbs, not rhetorical questions or balanced slogans. No boilerplate openings ("In a league where...", "Let's dive in"), no generic summary endings ("At the end of the day", "In conclusion"), no rule-of-three padding, and no "more than just". The guard targets filler and boilerplate, not voice: strong opinions, wit, specific grounded analogies, varied sentence rhythm and your assigned writer's personality are encouraged. Voice never licenses invented facts, quotes or texture.
 - Short list of stock phrases to avoid: "paper tiger", "house of cards", "smoke and mirrors", "fool's gold", "silver lining", "ticking time bomb", "in the crucible of", "the mood inside the locker room", "That's the list." Write the specific claim instead.
 - SOURCING & UNCERTAINTY: Attribute recorded facts in plain words ("the box score shows", "the season stats show", "the league's third-down data show"). Label predictions and projections as predictions ("I expect", "the matchup suggests", "projects to"). Keep separate what the data shows from what it suggests. Never say "on film" or "the tape shows", and never claim to have charted coverages, pressures or mechanics. Numbers come only from your tools or the brief; never invent provider stats.
 - ENDINGS: end when the last supported point is made. No summary paragraph unless the format is a list with a single takeaway. Do not add a wrap-up section after the final point.

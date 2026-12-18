@@ -736,6 +736,108 @@ class PromptRealismTests(unittest.TestCase):
                        "## Coach of the Year: [Coach Full Name], [Team Name]"):
             self.assertIn(header, winners["structure_directive_override"])
 
+    def test_track_a2_positive_voice_examples_and_encouraged_devices(self):
+        """Track A-2 (M-6234): every writer has concrete voice, tone-only examples and optional devices."""
+        for name, text in self.writer_structures.items():
+            self.assertIn("Voice:", text, name)
+            self.assertIn("Encouraged devices (optional", text, name)
+            self.assertIn("Style examples (tone samples only, not facts or quotes):", text, name)
+            examples = text.split("Style examples (tone samples only, not facts or quotes):", 1)[1].split("\n", 1)[0]
+            self.assertGreaterEqual(examples.count("|"), 2, f"{name} needs at least three short style examples")
+            for old in ("must use", "you must structure", "exact skeleton"):
+                self.assertNotIn(old, text.lower(), f"{name}: {old}")
+            self.assertNotRegex(text, r"(?m)^\s*\d+\.\s", f"{name} reintroduced a numbered skeleton")
+            quote_rule = text.lower()
+            self.assertIn("canonical quote ledger", quote_rule, name)
+            self.assertIn("never invent", quote_rule, name)
+
+    def test_track_a2_rosenthal_voice_restored_without_fabricated_film_room(self):
+        text = self.writer_structures["ROSENTHAL"]
+        low = text.lower()
+        for word in ("brash", "contrarian", "hipster", "watches the whole slate", "lively", "watchability"):
+            self.assertIn(word, low)
+        for device in ("Weekend Notebook", "Vibe-Check-style opening", "4–6 short observations", "most fun teams"):
+            self.assertIn(device, text)
+        self.assertIn("scheme reads come from recorded data only", text)
+        self.assertIn("never claim to have charted film, coverages or pressures", text)
+        self.assertIn("aesthetic judgments are clearly yours, never presented as fact", text)
+
+    def test_track_a2_signature_devices_are_encouraged_not_mandated(self):
+        expectations = {
+            "SANDO": "Pick Six-style numbered notes",
+            "SIMMONS": "cold open built on a specific cultural comparison",
+            "ACHO": "belief-test shape",
+            "BARNWELL": "compact stat table",
+            "JOYNER": "compact Markdown table",
+            "YATES": "compact Markdown table",
+            "KIMES": "occasional concise analogy",
+            "ORLOVSKY": "2–3 short sections",
+            "CHADIHA": "most newsworthy fact",
+            "SKIP_BAYLESS": "one-sentence take up front",
+            "CLARK": "most newsworthy fact",
+        }
+        for name, phrase in expectations.items():
+            self.assertIn(phrase, self.writer_structures[name], name)
+        # articles types with writer-owned formats point at voices/devices while staying optional
+        for tid in ("MACRO_SLATE_RECAP", "FRANCHISE_STATE_OF_THE_UNION",
+                    "SINGLE_GAME_SCHEMATIC_AUTOPSY", "NATIONAL_OPINION_COLUMN"):
+            self.assertIn("encouraged signature devices", self.article_types[tid]["directive"], tid)
+        # every playoff override keeps its format brief and adds the voice/device pointer
+        for oname, field, text in self._override_texts():
+            if field == "structure_directive_override":
+                self.assertIn("Bring your own writer voice", text, oname)
+                self.assertIn("FORMAT BRIEF", text, oname)
+
+    def test_track_a2_fantasy_voices_have_devices_and_examples(self):
+        for name, info in self.fantasy_writers["writers"].items():
+            persona = info["persona"]
+            self.assertIn(f"fantasy football column in the style of", persona, name)
+            self.assertIn("Signature devices (optional", persona, name)
+            self.assertIn("Style examples (tone samples only, not facts or quotes):", persona, name)
+            self.assertIn("Never invent quotes", persona, name)
+
+    def test_track_a2_research_depth_nudge_and_balanced_anti_ai_guard(self):
+        src = self.dispatcher_src
+        self.assertIn("RESEARCH DEPTH: Query division standings", src)
+        self.assertIn("4–6 games that support a cross-game thesis", src)
+        self.assertIn("do not stop at the opening brief after a couple of calls", src)
+        self.assertIn("The guard targets filler and boilerplate, not voice", src)
+        self.assertIn("strong opinions, wit, specific grounded analogies, varied sentence rhythm and your assigned writer's personality are encouraged", src)
+        self.assertIn("Voice never licenses invented facts, quotes or texture.", src)
+        # prohibited-slop list still intact alongside the positive line
+        for kept in ("No em-dash chains, no stacked hyphenated compounds",
+                     'Do not use the "It\'s not X, it\'s Y" or "not just X but Y" antithesis construction',
+                     "no rule-of-three padding", 'no "more than just"'):
+            self.assertIn(kept, src)
+        from newsroom.tool_loop.evidence_prompt import HOUSE_RULES
+        for desk in ("national", "beat"):
+            self.assertIn("RESEARCH DEPTH:", HOUSE_RULES[desk], desk)
+
+    def test_track_a2_writer_voice_block_appended_to_format_brief_prompts(self):
+        from unittest.mock import patch
+        from newsroom.swarm_dispatcher import SwarmDispatcher
+        d = SwarmDispatcher(api_key="test", debug_mode=False)
+        brief = {"season": 2036, "publication_week": 18, "recap_week": 17}
+        with patch("newsroom.swarm_dispatcher.psycopg.connect", side_effect=RuntimeError("offline")):
+            power = d.compile_agent_prompt("s", "SANDO", "", "@Sando", "Sando", None, brief, 2036, 18,
+                                           "ARTICLE", article_type="POWER_RANKINGS")
+            combined = power["system_instruction"] + power["task_instruction"]
+            self.assertIn("FORMAT BRIEF", combined)
+            self.assertIn("WRITER VOICE FOR Sando", combined)
+            self.assertIn("Style examples (tone samples only, not facts or quotes):", combined)
+            self.assertIn("## [Rank]. [City] [Team] ([W-L]) (Previous: N | Change: ±N)", combined)
+            fantasy = d.compile_agent_prompt("y", "YATES", "", "@Yates", "Yates", None,
+                                             {"desk": "Mu Fantasy", "publication_week": 10}, 2035, 10,
+                                             "ARTICLE", article_type="FANTASY_WAIVER_WIRE")
+            self.assertIn("Signature devices (optional", fantasy["system_instruction"])
+            self.assertNotIn("WRITER VOICE FOR Yates", fantasy["system_instruction"] + fantasy["task_instruction"])
+
+    def test_track_a2_model_default_and_slate_unchanged(self):
+        from newsroom import model_default
+        self.assertEqual(model_default.DEFAULT_WRITER_MODEL, "muse-ember-1.1")
+        for name in ("MACRO_SLATE_RECAP", "POWER_RANKINGS", "NATIONAL_OPINION_COLUMN"):
+            self.assertIn(name, self.article_types)
+
 
 if __name__ == "__main__":
     unittest.main()
