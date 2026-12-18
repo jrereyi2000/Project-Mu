@@ -221,24 +221,43 @@ def _render_bundle_section(
             "omitted_chars": 0, "call_id": None, "truncated": False,
         }
     section_id = make_call_id(f"{tool_name}#{key}", args, section_text)
-    kept = max(0, min(original_chars - 1, share - 300))
-    marker = ""
-    for _ in range(6):
-        omitted = original_chars - kept
-        marker = _section_marker_text(
-            tool_name, key, original_chars=original_chars, kept_chars=kept,
-            omitted_chars=omitted, section_id=section_id, store=store,
+
+    def make_marker(kept_chars: int) -> str:
+        omitted = original_chars - kept_chars
+        hint = (
+            f'expand_tool_result(call_id="{section_id}")' if store is not None
+            else f're-call {tool_name} with narrower arguments (section="{key}")'
         )
-        total = kept + len(marker)
-        if total <= share:
+        if share < 400:
+            # Very tight budgets: keep the marker short enough that the section object can fit;
+            # the object's call_id names the exact expansion target.
+            return f"{TRUNCATION_MARKER_PREFIX} — partial]"
+        return (
+            f"{TRUNCATION_MARKER_PREFIX} — PARTIAL RESULT: {tool_name}[{key}] returned {original_chars} chars; "
+            f"showing {kept_chars}, omitting {omitted}. {hint}. "
+            f"Do not infer omitted facts or contradictions.]"
+        )
+
+    # Leave a section whole when its marker would be longer than the section itself: replacing a
+    # tiny payload with a marker object makes the result longer and wastes budget.
+    minimal_obj = {"__truncated__": True, "call_id": section_id, "marker": make_marker(0)}
+    minimal_size = len(json.dumps(minimal_obj, separators=(",", ":"), ensure_ascii=False))
+    if original_chars <= minimal_size:
+        return value, {
+            "original_chars": original_chars, "kept_chars": original_chars,
+            "omitted_chars": 0, "call_id": None, "truncated": False,
+        }
+
+    kept = max(0, min(original_chars - 1, share - 220))
+    marker = make_marker(kept)
+    for _ in range(8):
+        marker = make_marker(kept)
+        if kept <= 0:
             break
-        new_kept = kept - (total - share)
-        if new_kept < 0:
-            kept = 0
-            marker = _section_marker_text(
-                tool_name, key, original_chars=original_chars, kept_chars=0,
-                omitted_chars=original_chars, section_id=section_id, store=store,
-            )
+        if kept + len(marker) <= max(share, minimal_size):
+            break
+        new_kept = max(0, kept - (kept + len(marker) - max(share, minimal_size)))
+        if new_kept == kept:
             break
         kept = new_kept
     obj: Dict[str, Any] = {
@@ -254,6 +273,12 @@ def _render_bundle_section(
         tail_len = kept - head_len
         preview = section_text[:head_len] + (section_text[-tail_len:] if tail_len else "")
         obj["text"] = preview
+    if share < 400:
+        # Below the normal budget, drop optional object fields so the key + call_id fit; the
+        # expansion metadata still lives in meta["section_truncation"].
+        obj = {"__truncated__": True, "call_id": section_id, "marker": marker}
+        if kept:
+            obj["text"] = preview
     if store is not None:
         store.put(section_id, f"{tool_name}:{key}", section_text, args={"section": key})
     return obj, {
@@ -277,7 +302,9 @@ def _compact_bundle_result(
     A bundle is one tool result holding 4-5 payloads. Generic head/tail cutting removes whole
     sections and leaves invalid JSON at the default 8,000-char budget, so each over-budget section
     is replaced by an explicit marker object with its own call_id (expandable from the store) while
-    the bundle stays parseable and every data key remains present.
+    the bundle stays parseable and every data key remains present. The result stays valid JSON down
+    to the minimum that holds the ledger plus one short marker per key; below that minimum (about
+    1,000-1,200 chars for a full real bundle) the generic head/tail fallback is used and documented.
     """
     original_chars = len(original)
     data = parsed["data"]
@@ -287,6 +314,9 @@ def _compact_bundle_result(
     }
     envelope = {k: v for k, v in parsed.items() if k != "data"}
     max_section = max((len(t) for t in section_texts.values()), default=0)
+    summary_marker = (
+        f"{TRUNCATION_MARKER_PREFIX} — PARTIAL RESULT: {tool_name} bundle; see section call_id/marker."
+    )
 
     def build(share: int) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
         new_data: Dict[str, Any] = {}
@@ -298,6 +328,7 @@ def _compact_bundle_result(
             new_data[key] = rendered
             infos[key] = info
         payload = dict(envelope)
+        payload["truncation_marker"] = summary_marker
         payload["data"] = new_data
         return payload, infos
 
@@ -328,12 +359,6 @@ def _compact_bundle_result(
         store.put(cid, tool_name, original, args)
     truncated_keys = [k for k, info in best_infos.items() if info["truncated"]]
     omitted = sum(info["omitted_chars"] for info in best_infos.values())
-    summary_marker = (
-        f"\n{TRUNCATION_MARKER_PREFIX} — PARTIAL RESULT: {tool_name} bundle returned {original_chars} chars; "
-        f"{len(truncated_keys)} of {len(best_infos)} sections truncated ({', '.join(truncated_keys) or 'none'}); "
-        f"sent {len(text)} chars, omitting {omitted}. Each marked section carries its own call_id. "
-        f"Do not infer omitted facts or contradictions.]\n"
-    )
     meta = {
         "schema_version": TOOL_RESULT_BUDGET_SCHEMA_VERSION,
         "tool": tool_name,
@@ -581,6 +606,9 @@ def make_expand_tool(store: ToolResultStore):
             separators=(",", ":"), ensure_ascii=False,
         )
 
+    # _execute_agent unwraps .func and wraps it with functools.wraps; the Google transport reads
+    # the declaration name/description from __name__/__doc__ (was offered as "_expand").
+    _expand.__name__ = EXPAND_TOOL_NAME
     return StructuredTool.from_function(
         func=_expand,
         name=EXPAND_TOOL_NAME,

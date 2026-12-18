@@ -229,7 +229,8 @@ def default_game_season_lookup(game_id: int) -> Optional[int]:
 
     A box score does not carry its season, so a bundle that trusted the article's season mixed a
     prior-season game with the current season's slate and standings. This is a single SELECT; any
-    failure returns None and the bundle falls back to its explicit/context season.
+    failure returns None, and the bundle then uses only an explicit season (noted unverified) or
+    skips slate/standings when no season was given.
     """
     try:
         import psycopg
@@ -302,6 +303,7 @@ def build_game_recap_bundle(
                 if game_season:
                     break
     season_note = None
+    season_resolved = True
     if game_season is not None:
         resolved_season = game_season
         if requested_season and requested_season != game_season:
@@ -309,31 +311,53 @@ def build_game_recap_bundle(
                 f"explicit season {requested_season} disagrees with game season {game_season}; "
                 f"using game season {game_season}"
             )
-    else:
+    elif requested_season:
+        # Explicit season without a games-row confirmation: use it, but say it is unverified.
         resolved_season = requested_season
+        season_note = (
+            f"requested season {requested_season} unverified (games row lookup unavailable); using it"
+        )
+    else:
+        # A failed/absent lookup with no explicit season must not fall back to the current season.
+        resolved_season = 0
+        season_resolved = False
+        season_note = (
+            "game season could not be resolved from the games row and no season was given; "
+            "slate and standings skipped (pass season explicitly or call the tools directly)"
+        )
 
     week = _week_from(box)
     if week is None:
         week = _week_from(advanced)
-    if week is None:
+    if not season_resolved:
         _skip_source(
-            sources, data, "week_slate", "get_weekly_slate",
-            "week unavailable from box score/advanced analytics; call get_weekly_slate directly",
-            {"week": None, "season": resolved_season},
+            sources, data, "week_slate", "get_weekly_slate", season_note,
+            {"week": week, "season": None},
+        )
+        _skip_source(
+            sources, data, "standings", "get_season_standings", season_note,
+            {"season": None},
         )
     else:
-        _run_query(qmap, sources, data, "week_slate", "get_weekly_slate", week, resolved_season)
+        if week is None:
+            _skip_source(
+                sources, data, "week_slate", "get_weekly_slate",
+                "week unavailable from box score/advanced analytics; call get_weekly_slate directly",
+                {"week": None, "season": resolved_season},
+            )
+        else:
+            _run_query(qmap, sources, data, "week_slate", "get_weekly_slate", week, resolved_season)
 
-    _run_query(qmap, sources, data, "standings", "get_season_standings", resolved_season)
+        _run_query(qmap, sources, data, "standings", "get_season_standings", resolved_season)
 
-    if season_note:
-        for key in ("week_slate", "standings"):
-            entry = _source_entry(sources, key)
-            if entry is not None:
-                entry["requested_season"] = requested_season
-                entry["season_note"] = season_note
+        if season_note:
+            for key in ("week_slate", "standings"):
+                entry = _source_entry(sources, key)
+                if entry is not None:
+                    entry["requested_season"] = requested_season or resolved_season
+                    entry["season_note"] = season_note
     return _bundle_json(
-        "game_recap", sources, data, season=resolved_season, season_note=season_note,
+        "game_recap", sources, data, season=resolved_season or None, season_note=season_note,
     )
 
 
@@ -361,15 +385,30 @@ def build_team_week_bundle(
     requested_season = _int_season(season) or 0
     resolved_season = requested_season or (ctx_season or 0)
     cut = run_context.cutoff_week(resolved_season) if resolved_season else None
+    reference_season = ctx_season
+    if reference_season is None and resolved_season:
+        # No article context (CLI/offline use): compare against the league's current season
+        # rather than mixing a prior-season team bundle with current-season context.
+        try:
+            from newsroom import db_tools
+            reference_season = _int_season(db_tools.resolve_season(0))
+        except Exception:
+            reference_season = None
 
     season_mismatch = (
-        ctx_season is not None and resolved_season and int(ctx_season) != resolved_season
+        reference_season is not None and resolved_season and int(reference_season) != resolved_season
     )
     if season_mismatch:
-        reason = (
-            f"get_team_context has no season selector; article context is season {ctx_season} "
-            f"but the bundle asks for season {resolved_season}"
-        )
+        if ctx_season is not None:
+            reason = (
+                f"get_team_context has no season selector; article context is season {ctx_season} "
+                f"but the bundle asks for season {resolved_season}"
+            )
+        else:
+            reason = (
+                f"get_team_context has no season selector; current league season is {reference_season} "
+                f"but the bundle asks for season {resolved_season}"
+            )
         _skip_source(
             sources, data, "team_context", "get_team_context", reason,
             {"team": team_identifier, "season": resolved_season},
@@ -381,23 +420,39 @@ def build_team_week_bundle(
 
     effective_week = week
     injury_note = None
-    if cut is not None:
-        try:
-            week_int = int(week or 0)
-        except (TypeError, ValueError):
-            week_int = 0
-        if week_int > cut:
-            effective_week = cut
-            injury_note = f"requested week {week_int} clamped to publication cutoff week {cut}"
-    _run_query(qmap, sources, data, "injury_report", "get_team_injury_report", team_identifier, effective_week, resolved_season)
-    if injury_note:
-        entry = _source_entry(sources, "injury_report")
-        if entry is not None:
-            entry["requested_week"] = week
-            entry["note"] = injury_note
+    if cut == 0:
+        # Publication cutoff week 0 means this season is entirely after the article's: week 0
+        # would make get_team_injury_report read the live league week and leak future injuries.
+        _skip_source(
+            sources, data, "injury_report", "get_team_injury_report",
+            "publication cutoff week 0 hides the entire season; later-season injuries are not visible",
+            {"team": team_identifier, "week": week, "season": resolved_season},
+        )
+    else:
+        if cut is not None:
+            try:
+                week_int = int(week or 0)
+            except (TypeError, ValueError):
+                week_int = 0
+            if week_int > cut:
+                effective_week = cut
+                injury_note = f"requested week {week_int} clamped to publication cutoff week {cut}"
+        _run_query(qmap, sources, data, "injury_report", "get_team_injury_report", team_identifier, effective_week, resolved_season)
+        if injury_note:
+            entry = _source_entry(sources, "injury_report")
+            if entry is not None:
+                entry["requested_week"] = week
+                entry["note"] = injury_note
 
     _run_query(qmap, sources, data, "team_efficiency", "get_team_efficiency_profile", team_identifier, resolved_season)
-    _run_query(qmap, sources, data, "roster_depth_chart", "get_team_roster_depth_chart", team_identifier, resolved_season)
+    if cut == 0:
+        _skip_source(
+            sources, data, "roster_depth_chart", "get_team_roster_depth_chart",
+            "publication cutoff week 0 hides the entire season; later-season roster is not visible",
+            {"team": team_identifier, "season": resolved_season},
+        )
+    else:
+        _run_query(qmap, sources, data, "roster_depth_chart", "get_team_roster_depth_chart", team_identifier, resolved_season)
 
     if cut is not None and isinstance(data.get("team_context"), dict):
         context = data["team_context"]

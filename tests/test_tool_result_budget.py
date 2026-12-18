@@ -280,6 +280,65 @@ class AuditFixRegressionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tb.ToolResultStore(bad)
 
+    def test_bundle_stays_valid_json_at_documented_budgets_and_marker_is_sent(self):
+        raw, original = self._real_shaped_bundle()
+        sent_marker = None
+        for budget in (8000, 4000, 2500, 1600):
+            store = tb.ToolResultStore()
+            text, meta = tb.compact_tool_result(
+                rb.GAME_RECAP_BUNDLE_NAME, raw, budget_chars=budget, store=store)
+            self.assertLessEqual(len(text), budget, budget)
+            self.assertTrue(meta["truncated"], budget)
+            payload = json.loads(text)
+            self.assertEqual(set(payload["data"]), set(original["data"]), budget)
+            self.assertIn(tb.TRUNCATION_MARKER_PREFIX, text)
+            self.assertTrue(meta["marker"].strip(), budget)
+            self.assertIn(meta["marker"].strip(), text, budget)
+            sent_marker = meta["marker"]
+            # Any truncated section is explicitly marked with an expandable call_id.
+            for key, section in payload["data"].items():
+                if isinstance(section, dict) and section.get("__truncated__"):
+                    self.assertIn(tb.TRUNCATION_MARKER_PREFIX, section["marker"])
+                    self.assertTrue(section["call_id"])
+                    page = json.loads(tb.make_expand_tool(store).func(section["call_id"], 0, 100))
+                    self.assertNotIn("error", page)
+        self.assertIsNotNone(sent_marker)
+
+    def test_team_shaped_bundle_keeps_valid_json_and_keys_at_1600(self):
+        perf = [f"Player {i} (QB, Team): {200 + i} pass yds" for i in range(30)]
+        data = {
+            "team_context": {"team": "Eagles", "record": "5-5", "notes": "y" * 1800},
+            "season_schedule": {"season": 2036, "games": [{"week": i, "outcome": "W 24-17"} for i in range(18)]},
+            "injury_report": {"season": 2036, "week": 11, "injuries": perf},
+            "team_efficiency": {"season": 2036, "pace_production": 57.4, "notes": "z" * 1500},
+            "roster_depth_chart": {"season": 2036, "players": perf * 2},
+        }
+        sources = [{"key": k, "tool": "get_" + k, "args": {"_positional": ["8", 2036]},
+                    "status": "ok", "chars": 10} for k in data]
+        raw = rb._bundle_json("team_week", sources, data, season=2036)
+        for budget in (8000, 4000, 2500, 1600):
+            text, meta = tb.compact_tool_result(
+                rb.TEAM_WEEK_BUNDLE_NAME, raw, budget_chars=budget, store=tb.ToolResultStore())
+            self.assertLessEqual(len(text), budget, budget)
+            payload = json.loads(text)
+            self.assertEqual(set(payload["data"]), set(data), budget)
+            self.assertIn(meta["marker"].strip(), text, budget)
+
+    def test_section_is_left_whole_when_its_marker_would_be_longer(self):
+        tidy = {"a": 1}
+        big = {"rows": [{"name": f"Player {i}", "value": "v" * 40} for i in range(80)]}
+        sources = [
+            {"key": "tiny", "tool": "get_game_box_score", "args": {}, "status": "ok", "chars": 9},
+            {"key": "big", "tool": "get_advanced_game_analytics", "args": {}, "status": "ok", "chars": 5000},
+        ]
+        raw = rb._bundle_json("game_recap", sources, {"tiny": tidy, "big": big}, season=2036)
+        text, meta = tb.compact_tool_result(
+            rb.GAME_RECAP_BUNDLE_NAME, raw, budget_chars=1800, store=tb.ToolResultStore())
+        payload = json.loads(text)
+        self.assertEqual(payload["data"]["tiny"], tidy)
+        self.assertTrue(payload["data"]["big"].get("__truncated__"))
+        self.assertNotIn("tiny", meta["truncated_sections"])
+
     def test_exact_head_tail_slices_and_marker_counts(self):
         original = "HEAD-" + ("a" * 997) + "-TAIL"
         text, meta = tb.compact_tool_result("verbose_tool", original, budget_chars=500, args={"k": 1})

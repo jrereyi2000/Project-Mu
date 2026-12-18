@@ -112,7 +112,10 @@ class TeamWeekBundleTests(unittest.TestCase):
             "get_team_efficiency_profile": make("get_team_efficiency_profile", {"team": "Patriots"}),
             "get_team_roster_depth_chart": make("get_team_roster_depth_chart", {"team": "Patriots"}),
         }
-        payload = json.loads(rb.build_team_week_bundle("Patriots", week=8, season=2026, queries=queries))
+        from newsroom.run_context import article_run_context
+
+        with article_run_context(2026, 12):
+            payload = json.loads(rb.build_team_week_bundle("Patriots", week=8, season=2026, queries=queries))
         self.assertEqual(payload["bundle"], "team_week")
         self.assertEqual(payload["query_count"], 5)
         self.assertEqual([s["tool"] for s in payload["sources"]], [
@@ -129,10 +132,13 @@ class TeamWeekBundleTests(unittest.TestCase):
         self.assertNotIn("\n", json.dumps(payload, separators=(",", ":")))
 
     def test_missing_query_callable_is_recorded_unavailable_not_silent(self):
+        from newsroom.run_context import article_run_context
+
         queries = {
             "get_team_context": lambda team: _pretty({"team": team}),
         }
-        payload = json.loads(rb.build_team_week_bundle("Patriots", week=8, season=2026, queries=queries))
+        with article_run_context(2026, 12):
+            payload = json.loads(rb.build_team_week_bundle("Patriots", week=8, season=2026, queries=queries))
         statuses = {s["tool"]: s["status"] for s in payload["sources"]}
         self.assertEqual(statuses["get_team_context"], "ok")
         self.assertEqual(statuses["get_team_season_schedule"], "unavailable")
@@ -330,6 +336,145 @@ class BundleSeasonAndCutoffTests(unittest.TestCase):
         self.assertIn("clamped to publication cutoff week 11", by_key["injury_report"]["note"])
         self.assertEqual(by_key["injury_report"]["requested_week"], 15)
         self.assertIn("replaced by visible season_schedule record", by_key["team_context"]["note"])
+
+
+class AuditM5917RegressionTests(unittest.TestCase):
+    """Regressions for audit-cp recheck M-5917 (F3, F4, F5)."""
+
+    def _game_queries(self, calls, *, season_key=False):
+        def box(game_id):
+            calls.append(("get_game_box_score", (game_id,), {}))
+            payload = {"matchup": "Away 10 @ Home 24", "week": 10, "key_performances": []}
+            if season_key:
+                payload["season"] = 2026
+            return _pretty(payload)
+
+        def adv(game_id):
+            calls.append(("get_advanced_game_analytics", (game_id,), {}))
+            return _pretty({"game_id": game_id, "week": 10, "status": "COMPLETED"})
+
+        def slate(week, season=0):
+            calls.append(("get_weekly_slate", (week, season), {}))
+            return _pretty({"season": season, "week": week, "games": []})
+
+        def standings(season=0):
+            calls.append(("get_season_standings", (season,), {}))
+            return _pretty({"season": season, "divisions": []})
+
+        return {
+            "get_game_box_score": box,
+            "get_advanced_game_analytics": adv,
+            "get_weekly_slate": slate,
+            "get_season_standings": standings,
+        }
+
+    def _team_queries(self, calls):
+        def make(name, payload_fn):
+            def fn(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                return _pretty(payload_fn(*args, **kwargs))
+            return fn
+
+        return {
+            "get_team_context": make("get_team_context", lambda team: {
+                "team": "Eagles", "record": "6-11", "head_coach": "Coach (current season)"}),
+            "get_team_season_schedule": make(
+                "get_team_season_schedule",
+                lambda team, season=0: {"season": season, "record": "0-0", "season_schedule": []},
+            ),
+            "get_team_injury_report": make(
+                "get_team_injury_report",
+                lambda team, week=0, season=0: {
+                    "season": season, "week": week, "injuries": [{"player_name": "Future Leak"}]},
+            ),
+            "get_team_efficiency_profile": make(
+                "get_team_efficiency_profile", lambda team, season=0: {"season": season, "record": "0-0"},
+            ),
+            "get_team_roster_depth_chart": make(
+                "get_team_roster_depth_chart",
+                lambda team, season=0: {"season": season, "roster": [{"name": "Future Roster Leak"}]},
+            ),
+        }
+
+    def test_later_season_cutoff_zero_skips_injury_and_roster(self):
+        from newsroom.run_context import article_run_context
+
+        for week in (0, 15):
+            calls = []
+            queries = self._team_queries(calls)
+            with article_run_context(2035, 5):
+                raw = rb.build_team_week_bundle("Eagles", week=week, season=2036, queries=queries)
+            payload = json.loads(raw)
+            by_key = {s["key"]: s for s in payload["sources"]}
+            self.assertEqual(by_key["injury_report"]["status"], "skipped")
+            self.assertIn("cutoff week 0", by_key["injury_report"]["reason"])
+            self.assertEqual(by_key["roster_depth_chart"]["status"], "skipped")
+            self.assertIn("cutoff week 0", by_key["roster_depth_chart"]["reason"])
+            self.assertTrue(payload["data"]["injury_report"]["skipped"])
+            self.assertTrue(payload["data"]["roster_depth_chart"]["skipped"])
+            self.assertNotIn("Future Leak", raw)
+            self.assertNotIn("Future Roster Leak", raw)
+            called = [c[0] for c in calls]
+            self.assertNotIn("get_team_injury_report", called)
+            self.assertNotIn("get_team_roster_depth_chart", called)
+
+    def test_failed_season_lookup_skips_slate_and_standings_unless_explicit_season(self):
+        from newsroom.run_context import article_run_context
+
+        def failing_lookup(game_id):
+            raise RuntimeError("lookup failed")
+
+        for lookup in (lambda gid: None, failing_lookup):
+            calls = []
+            queries = self._game_queries(calls)
+            with article_run_context(2036, 11):
+                payload = json.loads(rb.build_game_recap_bundle(
+                    473, season=0, queries=queries, game_lookup=lookup))
+            self.assertIn("could not be resolved", payload["season_note"])
+            by_key = {s["key"]: s for s in payload["sources"]}
+            self.assertEqual(by_key["week_slate"]["status"], "skipped")
+            self.assertEqual(by_key["standings"]["status"], "skipped")
+            self.assertTrue(payload["data"]["week_slate"]["skipped"])
+            self.assertTrue(payload["data"]["standings"]["skipped"])
+            self.assertEqual([c[0] for c in calls],
+                             ["get_game_box_score", "get_advanced_game_analytics"])
+            self.assertEqual(payload["query_count"], 2)
+
+        calls = []
+        queries = self._game_queries(calls)
+        with article_run_context(2036, 11):
+            payload = json.loads(rb.build_game_recap_bundle(
+                473, season=2036, queries=queries, game_lookup=lambda gid: None))
+        self.assertIn("unverified", payload["season_note"])
+        self.assertEqual(calls[2][1], (10, 2036))
+        self.assertEqual(calls[3][1], (2036,))
+        self.assertEqual(payload["query_count"], 4)
+
+    def test_default_lookup_is_actually_used_when_no_query_map_is_injected(self):
+        from newsroom.run_context import article_run_context
+
+        calls = []
+        queries = self._game_queries(calls)
+        with article_run_context(2036, 11), \
+                mock.patch.object(rb, "default_query_registry", return_value=queries), \
+                mock.patch.object(rb, "default_game_season_lookup", return_value=2035) as lookup:
+            payload = json.loads(rb.build_game_recap_bundle(473, season=0, queries=None, game_lookup=None))
+        lookup.assert_called_once_with(473)
+        self.assertEqual(payload["season"], 2035)
+        self.assertEqual(calls[2][1], (10, 2035))
+        self.assertEqual(calls[3][1], (2035,))
+        self.assertNotIn("season_note", payload)
+
+    def test_no_context_prior_season_team_bundle_skips_mixed_season_team_context(self):
+        calls = []
+        queries = self._team_queries(calls)
+        with mock.patch("newsroom.db_tools.resolve_season", return_value=2036):
+            payload = json.loads(rb.build_team_week_bundle("Eagles", season=2035, queries=queries))
+        by_key = {s["key"]: s for s in payload["sources"]}
+        self.assertEqual(by_key["team_context"]["status"], "skipped")
+        self.assertIn("current league season is 2036", by_key["team_context"]["reason"])
+        self.assertTrue(payload["data"]["team_context"]["skipped"])
+        self.assertNotIn("get_team_context", [c[0] for c in calls])
 
 
 if __name__ == "__main__":

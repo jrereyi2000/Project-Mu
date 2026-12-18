@@ -1890,20 +1890,44 @@ Analyze the subject through your assigned lens.
                     for t in chat_tools:  # same tool set the prompt listed
                         fn = getattr(t, "func", t)
                         def make_wrapper(inner_fn):
+                            proxy_info = getattr(inner_fn, "_mu_call_info", None)
+                            proxy_scope = getattr(inner_fn, "_mu_dispatch_scope", None)
                             @functools.wraps(inner_fn)
                             def tool_wrapper(*args, **kwargs):
-                                tool_call_counts[inner_fn.__name__] += 1
+                                display_name = inner_fn.__name__
+                                display_args = {**kwargs} or {"args": args}
+                                if callable(proxy_info):
+                                    try:
+                                        info = proxy_info(args, kwargs)
+                                        if isinstance(info, dict):
+                                            display_name = str(info.get("name") or display_name)
+                                            if isinstance(info.get("args"), dict):
+                                                display_args = info["args"]
+                                    except Exception:
+                                        pass
+                                tool_call_counts[display_name] += 1
                                 call_idx = sum(tool_call_counts.values())
-                                call_repr = f"{inner_fn.__name__}({', '.join([str(a) for a in args] + [f'{k}={v}' for k, v in kwargs.items()])})"
+                                if callable(proxy_info):
+                                    call_repr = f"{display_name}({', '.join(f'{k}={v}' for k, v in display_args.items())})"
+                                else:
+                                    call_repr = f"{inner_fn.__name__}({', '.join([str(a) for a in args] + [f'{k}={v}' for k, v in kwargs.items()])})"
                                 print(f"\n⚙️  [DATABASE TOOL #{call_idx} INVOKED] {call_repr}")
-                                entry = {"name": inner_fn.__name__, "args": {**kwargs} or {"args": args}, "result": None, "error": None}
+                                entry = {"name": display_name, "args": display_args, "result": None, "error": None}
+                                def _invoke_inner():
+                                    if callable(proxy_scope):
+                                        with proxy_scope():
+                                            return inner_fn(*args, **kwargs)
+                                    return inner_fn(*args, **kwargs)
                                 try:
                                     if hybrid_mode:
-                                        res = active_cache.get_or_call(inner_fn.__name__, inner_fn, *args, **kwargs)
+                                        if callable(proxy_info):
+                                            res = active_cache.get_or_call(display_name, _invoke_inner, **display_args)
+                                        else:
+                                            res = active_cache.get_or_call(inner_fn.__name__, inner_fn, *args, **kwargs)
                                         res_text_raw = str(res)
-                                        res_text, cmeta = compact_tool_result(inner_fn.__name__, res_text_raw)
+                                        res_text, cmeta = compact_tool_result(display_name, res_text_raw)
                                         if cmeta.get("shortened"):
-                                            compaction_events.append({"tool": inner_fn.__name__, **cmeta})
+                                            compaction_events.append({"tool": display_name, **cmeta})
                                         preview = res_text[:160] + "..." if len(res_text) > 160 else res_text
                                         print(f"   -> Result preview: {preview}")
                                         if tool_trace is not None:
@@ -1920,7 +1944,7 @@ Analyze the subject through your assigned lens.
                                             # Same compacted text the writer saw; omission markers visible to both.
                                             evidence_blocks.append(f"TOOL {call_repr}:\n{res_text}")
                                         return res_text
-                                    res = inner_fn(*args, **kwargs)
+                                    res = _invoke_inner()
                                     res_text = str(res)
                                     preview = res_text[:160] + "..." if len(res_text) > 160 else res_text
                                     print(f"   -> Result preview: {preview}")

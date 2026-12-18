@@ -3,9 +3,11 @@ import dataclasses
 import json
 import os
 import unittest
+from unittest import mock
 
 from newsroom.tool_loop import research_bundles as rb
 from newsroom.tool_loop import tool_exposure as te
+from newsroom.tool_loop import tool_result_budget as tb
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -486,6 +488,264 @@ class AuditFixRegressionTests(unittest.TestCase):
             "max_results": 8,
         })
         self.assertEqual(te.validate_exposure_config(good, known), [])
+
+
+class _AgentFakeClient:
+    """Minimal Go-transport client for driving SwarmDispatcher._execute_agent offline."""
+
+    def __init__(self, on_send):
+        self._on_send = on_send
+        self.chats = self
+        self.config = None
+        self.declarations = []
+        self.tool_map = {}
+
+    def create(self, **kwargs):
+        self.config = kwargs["config"]
+        return self
+
+    def send_message(self, prompt):
+        from google.genai import types
+
+        self.declarations = [
+            types.FunctionDeclaration.from_callable_with_api_option(callable=f)
+            for f in self.config.tools
+        ]
+        self.tool_map = {f.__name__: f for f in self.config.tools}
+        self._on_send(self.tool_map, self)
+        return type("Resp", (), {"text": "# Headline\n\nBody.", "candidates": [], "usage_metadata": None})()
+
+
+def _agent_prompt(**extra):
+    base = {
+        "display_name": "Tester", "handle": "TESTER", "content_type": "ARTICLE",
+        "article_type": "MACRO_SLATE_RECAP", "article_type_name": "Slate Recap", "slot": "Hero Slot",
+        "system_instruction": "Write like a columnist.", "task_instruction": "Write the recap.",
+        "archetype": "TESTER",
+    }
+    base.update(extra)
+    return base
+
+
+def _agent_dispatcher(tools):
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+
+    dispatcher = SwarmDispatcher(debug_mode=False)
+    dispatcher.tools_for = lambda *a, **k: list(tools)
+    dispatcher._ballot_brief = lambda *a, **k: None
+    return dispatcher
+
+
+class AuditM5917RegressionTests(unittest.TestCase):
+    """Regressions for audit-cp recheck M-5917 (F1, F2, F7)."""
+
+    def test_dispatcher_offers_real_names_descriptions_and_calls_proxy_and_expand(self):
+        import re
+        from langchain_core.tools import tool
+
+        @tool
+        def core_tool(query: str = "") -> str:
+            """Core research tool."""
+            return json.dumps({"core": query})
+
+        @tool
+        def get_alpha_value(team_identifier: str = "") -> str:
+            """Alpha value tool."""
+            return "ALPHA-" + ("x" * 9000)
+
+        all_tools = [core_tool, get_alpha_value]
+        cfg = _minimal_config(
+            core_tools=["core_tool"], max_tools_default=10,
+            search_mechanism={"enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME,
+                              "call_tool": te.CALL_RESEARCH_TOOL_NAME, "max_results": 8},
+        )
+        plan = te.select_tools(all_tools, {"id": "CUSTOM", "directive": "Use core_tool."},
+                               config=cfg, mode="selective")
+        self.assertEqual(plan.mode, "selective")
+        store = tb.ToolResultStore()
+        tools = te.make_selective_toolset(plan, all_tools, store=store) + [tb.make_expand_tool(store)]
+
+        captured = {}
+
+        def on_send(tool_map, client):
+            search = json.loads(tool_map[te.TOOL_SEARCH_TOOL_NAME](query="alpha value", limit=5))
+            found = search["matches"][0]["name"]
+            self.assertEqual(found, "get_alpha_value")
+            call_out = tool_map[te.CALL_RESEARCH_TOOL_NAME](
+                name=found, args=json.dumps({"team_identifier": "Patriots"}))
+            self.assertIn(tb.TRUNCATION_MARKER_PREFIX, call_out)
+            match = re.search(r'call_id="([^"]+)"', call_out)
+            self.assertIsNotNone(match)
+            expanded = json.loads(tool_map[tb.EXPAND_TOOL_NAME](
+                call_id=match.group(1), offset=0, limit=50))
+            captured["call_out"] = call_out
+            captured["expanded"] = expanded
+
+        client = _AgentFakeClient(on_send)
+        dispatcher = _agent_dispatcher(tools)
+        capture = {}
+        with mock.patch("db.llm_usage.UsageMeter.record"):
+            dispatcher._execute_agent(
+                _agent_prompt(), 2036, 11, None, live=True, model="glm-5.3-flash",
+                save_to_db=False, client=client, capture=capture)
+
+        names = [d.name for d in client.declarations]
+        self.assertEqual(names, list(plan.tool_names) + [tb.EXPAND_TOOL_NAME])
+        self.assertIn(te.TOOL_SEARCH_TOOL_NAME, names)
+        self.assertIn(te.CALL_RESEARCH_TOOL_NAME, names)
+        for decl in client.declarations:
+            self.assertTrue((decl.description or "").strip(), decl.name)
+        self.assertEqual(captured["expanded"]["returned_chars"], 50)
+        self.assertEqual(captured["expanded"]["text"], "ALPHA-" + "x" * 44)
+
+    def test_proxied_call_logged_once_under_inner_name_and_failure_not_in_evidence(self):
+        import contextlib
+        import io
+        from langchain_core.tools import tool
+        from newsroom import groundedness
+
+        pc_text = (
+            "Dan Coach: Week 10 vs Jets\nOPENING: We played hard.\nQ: And the line?\n"
+            "A: Our line was outstanding tonight and I told them so."
+        )
+
+        @tool
+        def core_tool(query: str = "") -> str:
+            """Core research tool."""
+            return json.dumps({"core": query})
+
+        @tool
+        def get_press_conference(team_identifier: str) -> str:
+            """Press conference."""
+            return pc_text
+
+        @tool
+        def get_boom(n: int = 0) -> str:
+            """Fails."""
+            raise RuntimeError("db down")
+
+        all_tools = [core_tool, get_press_conference, get_boom]
+        cfg = _minimal_config(
+            core_tools=["core_tool"], max_tools_default=10,
+            search_mechanism={"enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME,
+                              "call_tool": te.CALL_RESEARCH_TOOL_NAME, "max_results": 8},
+        )
+        plan = te.select_tools(all_tools, {"id": "CUSTOM", "directive": "Use core_tool."},
+                               config=cfg, mode="selective")
+        evidence_passed = []
+        capture = {}
+        tools = te.make_selective_toolset(
+            plan, all_tools, evidence_blocks=evidence_passed, capture=capture)
+
+        def on_send(tool_map, client):
+            tool_map[te.CALL_RESEARCH_TOOL_NAME](
+                name="get_press_conference", args='{"team_identifier":"NE"}')
+
+        client = _AgentFakeClient(on_send)
+        dispatcher = _agent_dispatcher(tools)
+        buf = io.StringIO()
+        with mock.patch("db.llm_usage.UsageMeter.record"), contextlib.redirect_stdout(buf):
+            dispatcher._execute_agent(
+                _agent_prompt(), 2036, 11, None, live=True, model="glm-5.3-flash",
+                save_to_db=False, client=client, capture=capture)
+        entries = capture["tool_calls"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["name"], "get_press_conference")
+        self.assertEqual(entries[0]["args"], {"team_identifier": "NE"})
+        self.assertIsNone(entries[0]["error"])
+        self.assertIn("Total Database Tool Calls: 1", buf.getvalue())
+        self.assertEqual(evidence_passed, [])  # the dispatcher wrapper owns the one entry
+
+        # Gate on (capture=None): one evidence block under the inner tool; a raising tool adds none.
+        gate_seen = {}
+
+        def fake_gate(chat, text, evidence, rewrites, **kwargs):
+            gate_seen["evidence"] = evidence
+            return "clean", {}, text
+
+        def on_send_gate(tool_map, client):
+            tool_map[te.CALL_RESEARCH_TOOL_NAME](
+                name="get_press_conference", args='{"team_identifier":"NE"}')
+            failed = tool_map[te.CALL_RESEARCH_TOOL_NAME](name="get_boom", args="{}")
+            self.assertIn("Tool Error: db down", failed)
+
+        client2 = _AgentFakeClient(on_send_gate)
+        dispatcher2 = _agent_dispatcher(tools)
+        dispatcher2._apply_fact_gate = fake_gate
+        with mock.patch.dict(os.environ, {"MU_NO_LLM": "", "FACT_GATE_ARTICLES": "1"}), \
+                mock.patch("db.llm_usage.UsageMeter.record"), contextlib.redirect_stdout(io.StringIO()):
+            dispatcher2._execute_agent(
+                _agent_prompt(), 2036, 11, None, live=True, model="glm-5.3-flash",
+                save_to_db=False, client=client2, capture=None)
+        evidence = gate_seen["evidence"]
+        self.assertEqual(evidence.count("TOOL get_press_conference"), 1)
+        self.assertNotIn("TOOL call_research_tool", evidence)
+        self.assertNotIn("db down", evidence)
+        direct = groundedness.build_evidence_context(
+            "assignment\n\n" + f"TOOL get_press_conference(team_identifier=NE):\n{pc_text}")
+        proxy = groundedness.build_evidence_context("assignment\n\n" + evidence)
+        self.assertEqual(len(proxy.get("transcript_answers", [])),
+                         len(direct.get("transcript_answers", [])))
+        self.assertEqual(proxy.get("transcript_answers"), direct.get("transcript_answers"))
+
+    def test_proxy_validates_and_coerces_args_and_skips_removed_tools(self):
+        from langchain_core.tools import tool
+
+        calls = []
+
+        @tool
+        def get_num(n: int) -> str:
+            """Return the number and its type."""
+            calls.append(n)
+            return json.dumps({"n_type": type(n).__name__, "n": n})
+
+        @tool
+        def get_boom(n: int = 0) -> str:
+            """Fails."""
+            raise RuntimeError("db down")
+
+        proxy = te.make_call_research_tool([get_num, get_boom]).func
+        coerced = json.loads(proxy("get_num", '{"n":"5"}'))
+        self.assertEqual(coerced, {"n_type": "int", "n": 5})
+        self.assertEqual(calls, [5])
+        calls.clear()
+        bad = json.loads(proxy("get_num", '{"n":"not-an-int"}'))
+        self.assertEqual(bad["error"], "invalid_args")
+        self.assertEqual(calls, [])
+        # Standalone failed call stays a Tool Error without an evidence entry.
+        ev, cap = [], {}
+        standalone = te.make_call_research_tool(
+            [get_boom], evidence_blocks=ev, capture=cap).func
+        out = standalone("get_boom", "{}")
+        self.assertIn("Tool Error: db down", out)
+        self.assertEqual(ev, [])
+        self.assertEqual(cap["tool_calls"][0]["error"], "db down")
+
+        # A tool listed in type_overrides.<type>.remove is absent from tool names, search, and proxy.
+        @tool
+        def core_tool(query: str = "") -> str:
+            """Core research tool."""
+            return json.dumps({"core": query})
+
+        all_tools = [core_tool, get_num]
+        cfg = _minimal_config(
+            core_tools=["core_tool"], max_tools_default=10,
+            search_mechanism={"enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME,
+                              "call_tool": te.CALL_RESEARCH_TOOL_NAME, "max_results": 8},
+            type_overrides={"CUSTOM": {"add": [], "remove": ["get_num"]}},
+        )
+        plan = te.select_tools(
+            all_tools, {"id": "CUSTOM", "directive": "Use get_num and core_tool."},
+            config=cfg, mode="selective")
+        self.assertEqual(plan.removed_names, ["get_num"])
+        self.assertNotIn("get_num", plan.tool_names)
+        tools = te.make_selective_toolset(plan, all_tools)
+        by_name = {t.name: t for t in tools}
+        removed = json.loads(by_name[te.CALL_RESEARCH_TOOL_NAME].func("get_num", '{"n":1}'))
+        self.assertEqual(removed["error"], "unknown_tool")
+        search = json.loads(by_name[te.TOOL_SEARCH_TOOL_NAME].func("get_num", 8))
+        self.assertFalse(any(m["name"] == "get_num" for m in search["matches"]))
+        self.assertEqual(search["total_available"], 1)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,9 @@ Nothing here edits ``SwarmDispatcher``; the integration point is documented in
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import inspect
 import json
 import os
 import re
@@ -289,6 +292,7 @@ class ExposurePlan:
     unsupported_required: List[str] = field(default_factory=list)
     budget: Optional[int] = None
     fallback_reason: Optional[str] = None
+    removed_names: List[str] = field(default_factory=list)
     all_tool_count: int = 0
     omitted_count: int = 0
 
@@ -419,9 +423,9 @@ def select_tools(
             reason="required_tool_unavailable: " + ",".join(unsupported),
         )
 
-    core = [n for n in (cfg.get("core_tools") or []) if n in available_set]
+    core = [n for n in (cfg.get("core_tools") or []) if n in available_set and n not in remove]
     for name in extra_tools or []:
-        if name in available_set and name not in core:
+        if name in available_set and name not in core and name not in remove:
             core.append(name)
 
     search_cfg = cfg.get("search_mechanism") or {}
@@ -499,6 +503,7 @@ def select_tools(
         unrecognized_mentions=unrecognized,
         budget=budget,
         fallback_reason=None,
+        removed_names=sorted(remove),
         all_tool_count=len(all_names),
         omitted_count=omitted,
     )
@@ -729,6 +734,10 @@ def make_search_tool(catalog: Sequence[Any]):
     def _search(query: str, limit: int = 8) -> str:
         return search_tool_result(query, limit=limit, catalog=entries)
 
+    # The dispatcher unwraps .func and wraps it with functools.wraps; the Google transport names
+    # the declaration from __name__ and describes it from __doc__. Set both to the offered names.
+    _search.__name__ = TOOL_SEARCH_TOOL_NAME
+    _search.__doc__ = SEARCH_TOOL_DESCRIPTION
     return StructuredTool.from_function(
         func=_search,
         name=TOOL_SEARCH_TOOL_NAME,
@@ -754,6 +763,96 @@ def _parse_call_args(raw: Any) -> Dict[str, Any]:
     raise ValueError("args must be a JSON object string")
 
 
+def _coerce_tool_args(tool_obj: Any, inner: Any, arg_dict: Mapping[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Validate and coerce proxy arguments through the tool's ``args_schema`` (or signature).
+
+    Returns ``(validated_args, error)``. The proxy previously passed raw JSON values straight to
+    the inner function (``"5"`` reached an ``int`` parameter as a string); now schema coercion and
+    validation happen before the tool is called, and bad/missing/extra arguments become an
+    explicit ``invalid_args`` JSON error without touching the tool.
+    """
+    schema = getattr(tool_obj, "args_schema", None)
+    if schema is not None:
+        try:
+            if hasattr(schema, "model_validate"):
+                model = schema.model_validate(dict(arg_dict))
+                return dict(model.model_dump()), None
+            if hasattr(schema, "parse_obj"):
+                model = schema.parse_obj(dict(arg_dict))
+                return dict(model.dict()), None
+        except Exception as exc:
+            return None, str(exc)
+    try:
+        sig = inspect.signature(inner)
+    except (TypeError, ValueError):
+        return dict(arg_dict), None
+    params = sig.parameters
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    validated: Dict[str, Any] = {}
+    for name, value in arg_dict.items():
+        param = params.get(name)
+        if param is None:
+            if has_var_kw:
+                validated[name] = value
+            continue
+        target = param.annotation if param.annotation is not inspect.Parameter.empty else None
+        if isinstance(target, str):
+            target = {"int": int, "float": float, "str": str, "bool": bool}.get(target)
+        if target in (int, float, str, bool) and value is not None:
+            try:
+                if target is bool and not isinstance(value, bool):
+                    raise ValueError("must be a boolean")
+                if target is int and not isinstance(value, bool):
+                    value = int(value)
+                elif target is float and not isinstance(value, bool):
+                    value = float(value)
+                elif target is str:
+                    value = str(value)
+            except (TypeError, ValueError):
+                return None, f"argument {name!r} must be {target.__name__}"
+        validated[name] = value
+    for name, param in params.items():
+        if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+            continue
+        if param.default is inspect.Parameter.empty and name not in validated:
+            return None, f"missing required argument: {name!r}"
+    return validated, None
+
+
+_PROXY_DISPATCH_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "mu_tool_proxy_dispatch_depth", default=0,
+)
+
+
+@contextlib.contextmanager
+def _proxy_dispatch_scope():
+    """Mark a proxy invocation as running under ``SwarmDispatcher._execute_agent``'s wrapper.
+
+    The dispatcher owns capture/evidence logging for tools it invokes; inside this scope the
+    proxy skips its own duplicate entry (the dispatcher logs one entry named for the inner tool
+    and args) and lets exceptions propagate so a failed call is recorded like a direct failure
+    without being appended to fact-gate evidence.
+    """
+    token = _PROXY_DISPATCH_DEPTH.set(_PROXY_DISPATCH_DEPTH.get() + 1)
+    try:
+        yield
+    finally:
+        _PROXY_DISPATCH_DEPTH.reset(token)
+
+
+def _proxy_call_info(args: Tuple[Any, ...], kwargs: Mapping[str, Any]) -> Dict[str, Any]:
+    """Inner-tool name and parsed args for the dispatcher wrapper's single capture/evidence entry."""
+    raw_name = kwargs.get("name", args[0] if args else "")
+    raw_args = kwargs.get("args", args[1] if len(args) > 1 else "{}")
+    try:
+        parsed = _parse_call_args(raw_args)
+        if not isinstance(parsed, dict):
+            parsed = {"args": raw_args}
+    except Exception:
+        parsed = {"args": raw_args}
+    return {"name": str(raw_name), "args": parsed}
+
+
 def make_call_research_tool(
     all_tools: Any,
     *,
@@ -768,8 +867,11 @@ def make_call_research_tool(
     The chat's tool list is fixed when it is created, so a tool discovered by
     ``search_research_tools`` is not callable directly. This proxy is a fixed tool in the
     selective plan: it calls the named tool from the full catalog in the same thread/run context
-    as direct tools, returns its text to the model, and appends the same evidence entry the
-    dispatcher's direct-tool wrapper records (``evidence_blocks`` / ``capture["tool_calls"]``).
+    as direct tools, validates/coerces its arguments through the tool's ``args_schema``,
+    returns its text to the model, and appends the same evidence entry the dispatcher's
+    direct-tool wrapper records (``evidence_blocks`` / ``capture["tool_calls"]``). Under the
+    dispatcher wrapper it skips its own duplicate logging and lets the wrapper record the one
+    entry under the inner tool's name. Failed calls never enter evidence.
     """
     if isinstance(all_tools, Mapping):
         mapping = {str(k): v for k, v in all_tools.items()}
@@ -777,6 +879,7 @@ def make_call_research_tool(
         mapping = {tool_name(t): t for t in (all_tools or [])}
 
     def _call(name: str, args: str = "{}") -> str:
+        in_dispatcher = _PROXY_DISPATCH_DEPTH.get() > 0
         try:
             arg_dict = _parse_call_args(args)
         except Exception as exc:
@@ -790,33 +893,51 @@ def make_call_research_tool(
                 "error": "unknown_tool", "tool": name,
                 "hint": "search_research_tools lists the tools in this article's catalog",
             }, separators=(",", ":"), ensure_ascii=False)
-        entry: Dict[str, Any] = {"name": str(name), "args": arg_dict, "result": None, "error": None}
         inner = getattr(tool_obj, "func", tool_obj)
+        call_args, arg_error = _coerce_tool_args(tool_obj, inner, arg_dict)
+        if arg_error is not None:
+            return json.dumps({
+                "error": "invalid_args", "tool": name, "reason": arg_error,
+                "hint": "pass valid arguments for this tool's schema as a JSON object string",
+            }, separators=(",", ":"), ensure_ascii=False)
+        entry: Dict[str, Any] = {"name": str(name), "args": call_args, "result": None, "error": None}
         try:
-            result = inner(**arg_dict)
+            result = inner(**call_args)
             res_text = str(result)
         except Exception as exc:
+            if in_dispatcher:
+                raise
             res_text = f"Tool Error: {exc}"
             entry["error"] = str(exc)
         if store is not None and entry["error"] is None:
             try:
                 from . import tool_result_budget as _tb
-                res_text, _meta = _tb.compact_tool_result(str(name), res_text, args=arg_dict, store=store)
+                res_text, _meta = _tb.compact_tool_result(str(name), res_text, args=call_args, store=store)
             except Exception:
                 pass
         entry["result"] = res_text[:12000]
-        if evidence_blocks is not None:
-            args_repr = json.dumps(arg_dict, sort_keys=True, ensure_ascii=False)
-            evidence_blocks.append(f"TOOL {name}({args_repr}):\n{res_text}")
-        if isinstance(capture, dict):
-            capture.setdefault("tool_calls", []).append(entry)
         if on_call is not None:
             try:
                 on_call(entry)
             except Exception:
                 pass
+        if in_dispatcher:
+            # The dispatcher's tool wrapper logs the single capture/evidence entry under the
+            # inner tool's name and args (and catches propagating exceptions as Tool Errors).
+            return res_text
+        if evidence_blocks is not None and entry["error"] is None:
+            args_repr = json.dumps(call_args, sort_keys=True, ensure_ascii=False)
+            evidence_blocks.append(f"TOOL {name}({args_repr}):\n{res_text}")
+        if isinstance(capture, dict):
+            capture.setdefault("tool_calls", []).append(entry)
         return res_text
 
+    # See make_search_tool: _execute_agent unwraps .func and the Google transport names the
+    # declaration from __name__ / __doc__, and the dispatcher wrapper learns the inner call info.
+    _call.__name__ = CALL_RESEARCH_TOOL_NAME
+    _call.__doc__ = CALL_TOOL_DESCRIPTION
+    _call._mu_call_info = _proxy_call_info  # type: ignore[attr-defined]
+    _call._mu_dispatch_scope = _proxy_dispatch_scope  # type: ignore[attr-defined]
     return StructuredTool.from_function(
         func=_call,
         name=CALL_RESEARCH_TOOL_NAME,
@@ -840,10 +961,12 @@ def make_selective_toolset(
     ``all_tools`` and evidence logging, so a discovered tool is callable and one article never
     sees another article's catalog.
     """
-    catalog = ToolCatalog(all_tools)
+    removed = set(plan.removed_names or [])
+    available = [t for t in all_tools if tool_name(t) not in removed]
+    catalog = ToolCatalog(available)
     search_tool = catalog.make_search_tool()
     call_tool = make_call_research_tool(
-        all_tools, catalog=catalog.entries, evidence_blocks=evidence_blocks,
+        available, catalog=catalog.entries, evidence_blocks=evidence_blocks,
         capture=capture, store=store, on_call=on_call,
     )
     return resolve_selected_tools(plan, all_tools, search_tool=search_tool, call_tool=call_tool)

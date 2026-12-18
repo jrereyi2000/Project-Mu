@@ -29,7 +29,7 @@ from newsroom.tool_loop import tool_result_budget as tb
 
 REPLAY_SCHEMA_VERSION = "mu.spike5_replay/v1"
 ARTICLE_TYPES_PATH = "newsroom/config/article_types.json"
-REPLAY_BUDGET_CHARS = 1600
+REPLAY_BUDGET_CHARS = 8000
 
 
 def _load_article_types() -> Dict[str, Any]:
@@ -254,6 +254,12 @@ def _replay_a1_a2() -> Dict[str, Any]:
     marker = meta["marker"] or ""
     if tb.TRUNCATION_MARKER_PREFIX not in compacted or tb.TRUNCATION_MARKER_PREFIX not in marker:
         raise RuntimeError("explicit truncation marker missing from compacted text/meta")
+    try:
+        compact_payload = json.loads(compacted)
+    except Exception as exc:
+        raise RuntimeError(f"compacted bundle is not valid JSON: {exc}")
+    if set(compact_payload.get("data") or {}) != set(bundle_payload["data"]):
+        raise RuntimeError("compacted bundle lost a data key")
 
     # A2 expand round-trip: read the full stored result in chunks and reassemble exactly.
     chunks: List[str] = []
@@ -315,6 +321,8 @@ def _replay_a1_a2() -> Dict[str, Any]:
             "truncated": meta["truncated"],
             "marker_present": True,
             "marker_excerpt": marker.strip()[:180],
+            "valid_json": True,
+            "all_keys_present": True,
             "expand_kind": meta["expand"]["kind"],
             "call_id": meta["call_id"],
             "expand_calls_to_reassemble": expand_calls,
