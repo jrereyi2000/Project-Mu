@@ -865,6 +865,41 @@ U1R_ROUTING_GAPS: tuple[dict[str, str], ...] = (
         "reason": "the v0.25 channel senders live in prg_custom_intros_p (retained research sender, not an approved overwrite path); the merged prg_sizzle_flow_p carry no 93/185/277 sender branches, so holiday nights resolve through away conference until JR approves that path or the flow carries senders",
     },
     {
+        "id": "cbs_watermark_scorehudwrapper_unrouted",
+        "spec_key": "cbs.watermark.widget",
+        "asset": "mu/presentation/cbs/watermark/networkbugwatermarkbannerwidget_cbs",
+        "category": "unproven_consumer",
+        "reason": "ScoreHudWrapper holds NetworkBugWatermarkBannerWidget_MH as a static RimeWidgetReferenceElementData in Object.Layers[0].Elements[2] with zero watermark PropertyConnections; no live property binding was proven on 3495249, so U1R records the watermark clone as an explicit gap instead of adding a dead watermarkSelect node",
+    },
+    {
+        "id": "fox_watermark_scorehudwrapper_unrouted",
+        "spec_key": "fox.watermark.widget",
+        "asset": "mu/presentation/fox/watermark/networkbugwatermarkbannerwidget_fox",
+        "category": "unproven_consumer",
+        "reason": "ScoreHudWrapper holds NetworkBugWatermarkBannerWidget_MH as a static RimeWidgetReferenceElementData in Object.Layers[0].Elements[2] with zero watermark PropertyConnections; no live property binding was proven on 3495249, so U1R records the watermark clone as an explicit gap instead of adding a dead watermarkSelect node",
+    },
+    {
+        "id": "snf_compact_gamescoresmallbanner_chooser_unrouted",
+        "spec_key": "snf.compact.gamescoresmallbannerwidget_sn",
+        "asset": "mu/presentation/snf/banners/gamescoresmallbannerwidget_sn",
+        "category": "unproven_consumer",
+        "reason": "the native RimeBannerWidgetChooser names GameScoreSmallBannerWidget_SN through a FootballMetaReferenceAsset interface box feeding the SundayNight theme select (Objects[18]); no proven chooser output binding or boxed-meta replacement exists on 3495249, so the clone is an explicit gap instead of a dead compactSelect node",
+    },
+    {
+        "id": "snf_compact_playerbanner_chooser_unrouted",
+        "spec_key": "snf.compact.playerbannerwidget_sn",
+        "asset": "mu/presentation/snf/banners/playerbannerwidget_sn",
+        "category": "unproven_consumer",
+        "reason": "the native RimeBannerWidgetChooser names PlayerBannerWidget_SN through a FootballMetaReferenceAsset interface box feeding the SundayNight theme select (Objects[18]); no proven chooser output binding or boxed-meta replacement exists on 3495249, so the clone is an explicit gap instead of a dead compactSelect node",
+    },
+    {
+        "id": "tnf_compact_gamescoresmallbanner_chooser_unrouted",
+        "spec_key": "tnf.compact.gamescoresmallbannerwidget_tn",
+        "asset": "mu/presentation/tnf/banners/gamescoresmallbannerwidget_tn",
+        "category": "unproven_consumer",
+        "reason": "the native RimeBannerWidgetChooser names GameScoreSmallBannerWidget_TN through a FootballMetaReferenceAsset interface box feeding the ThursdayNight theme select (Objects[19]); no proven chooser output binding or boxed-meta replacement exists on 3495249, so the clone is an explicit gap instead of a dead compactSelect node",
+    },
+    {
         "id": "cbs_fox_corners_and_remaining_branding",
         "spec_key": "*",
         "asset": "corners_and_remaining_branding",
@@ -1253,11 +1288,13 @@ def routing_clone_inventory(
     """Named-consumer / gap-row coverage for every routing clone (no silent pass).
 
     A clone has a named consumer when a planned ``ebx-rewire`` points at it, or when the
-    wrapper/banner routing step names it (the five scorebug clones, two watermark clones,
-    four CBS banner clones, SNF/TNF compact clones, cloned consumers, channel, chooser).
-    Every other routing clone gets an explicit gap row: the curated U1R plan gaps where one
-    is defined, else a generated ``unconsumed_clone`` row naming the exact clone. This is
-    what test 5 of U1R checks against the committed P1b fixture and the current plan.
+    wrapper/banner routing step wires it live (the five scorebug clones, four CBS banner
+    clones, cloned consumers, channel, chooser). The watermark widget clones and SNF/TNF
+    compact clones are recorded as explicit gaps (no dead nodes in MmcHarness.cs) and are
+    never counted as live consumers. Every other routing clone gets an explicit gap row:
+    the curated U1R plan gaps where one is defined, else a generated ``unconsumed_clone``
+    row naming the exact clone. This is what test 5 of U1R checks against the committed
+    P1b fixture and the current plan.
     """
     step_list = list(steps or [])
     consumer_map: dict[str, str] = {}
@@ -1275,11 +1312,12 @@ def routing_clone_inventory(
         elif verb == "presentation-network-route" and len(command) >= 10:
             wrapper = str(extra.get("dest_asset") or "UI/Screen/InGame/ScoreHud/ScoreHudWrapper")
             scorebugs = extra.get("scorebug_clones") if isinstance(extra.get("scorebug_clones"), dict) else {}
-            watermarks = extra.get("watermark_clones") if isinstance(extra.get("watermark_clones"), dict) else {}
-            for dest in (*scorebugs.values(), *watermarks.values()):
+            # Only the five scorebug clones are wired live by the wrapper route; watermark
+            # clones stay explicit gaps (no dead watermarkSelect node).
+            for dest in scorebugs.values():
                 if isinstance(dest, str) and dest:
                     consumer_map.setdefault(dest.lower(), wrapper)
-            for idx in range(3, 10):
+            for idx in range(3, 8):
                 if idx < len(command) and str(command[idx]).strip().lower().startswith("mu/"):
                     consumer_map.setdefault(str(command[idx]).strip().lower(), wrapper)
         elif verb == "banner-route" and len(command) >= 6:
@@ -1288,11 +1326,8 @@ def routing_clone_inventory(
             for dest in str(command[4]).split(","):
                 if dest.strip():
                     consumer_map.setdefault(dest.strip().lower(), chooser)
-            for pair in str(command[5]).split(","):
-                if "=" in pair:
-                    clone = pair.split("=", 1)[1].strip()
-                    if clone:
-                        consumer_map.setdefault(clone.lower(), chooser)
+            # Compact pairs in command[5] are validated but recorded as explicit unrouted
+            # gaps, not live chooser consumers (no dead compactSelect node).
 
     spec_by_key = {s.key: s for s in specs if isinstance(s, AssetSpec)}
     clone_assets = {

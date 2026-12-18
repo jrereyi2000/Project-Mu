@@ -1465,11 +1465,14 @@ namespace MuHarness
         /// U1R single-step ScoreHudWrapper network router (M-6194 exact path; JR plan U1R):
         /// edits the wrapper once from the native 25-component / 86-property / 130-event shape,
         /// creates/publishes the owned SchematicChannelAsset mu/presentation/shared/network-channel
-        /// (0 stock/unknown, 1 CBS, 2 FOX, 3 TNF, 4 SNF, 5 MNF), routes the five scorebug clones
-        /// and the CBS/FOX watermark clones, and preserves vanilla ScoreHud_MH and
-        /// NetworkBugWatermarkBannerWidget_MH as the fallback. The v0.25 night channel cases
-        /// 93/185/277 select TNF/SNF/MNF before the away-conference switch (AFC -> CBS,
-        /// NFC -> FOX, unknown/0 -> stock). U2/U3 read the channel and never edit the wrapper.
+        /// (0 stock/unknown, 1 CBS, 2 FOX, 3 TNF, 4 SNF, 5 MNF) through a channelWriter
+        /// (InputProperties [0], pin 225375086) fed by an Int32 networkValueSelect, routes the
+        /// five scorebug clones (holiday night select + ordinary MNF/SNF/TNF mainSelect slots),
+        /// and preserves vanilla ScoreHud_MH and NetworkBugWatermarkBannerWidget_MH as fallback.
+        /// The v0.25 night channel cases 93/185/277 select TNF/SNF/MNF before the away-conference
+        /// switch (AFC -> CBS, NFC -> FOX, unknown/0 -> stock). Watermark routing is recorded as
+        /// an explicit gap: the wrapper's watermark is a static RimeWidgetReferenceElementData
+        /// with no proven property binding, so no dead watermarkSelect node is added.
         /// </summary>
         static JObj PresentationNetworkRoute(string projectPath, string channelName, string cbsHud, string foxHud,
             string tnfHud, string snfHud, string mnfHud, string cbsWm, string foxWm, string afcCsv)
@@ -1478,8 +1481,9 @@ namespace MuHarness
             if (!IsAllowedWriteTarget(channelName))
                 throw new HarnessException("network channel must be under mu/presentation/ or mu/research/");
             RequireAllowedOriginalIdentity("UI/Screen/InGame/ScoreHud/ScoreHudWrapper", "presentation-network-route");
-            var variantNames = new[] { Norm(cbsHud), Norm(foxHud), Norm(tnfHud), Norm(snfHud), Norm(mnfHud), Norm(cbsWm), Norm(foxWm) };
-            foreach (var vn in variantNames)
+            var scorebugNames = new[] { Norm(cbsHud), Norm(foxHud), Norm(tnfHud), Norm(snfHud), Norm(mnfHud) };
+            var watermarkNames = new[] { Norm(cbsWm), Norm(foxWm) };
+            foreach (var vn in scorebugNames.Concat(watermarkNames))
             {
                 if (!IsAllowedWriteTarget(vn))
                     throw new HarnessException("routed wrapper clone must be under mu/presentation/ or mu/research/ (or an allow-listed original-identity path): " + vn);
@@ -1521,7 +1525,9 @@ namespace MuHarness
             int standardPin = Pin("ScoreHud_MaddenHero");
             int cbsPin = Pin("MuNetworkCbsHud"), foxPin = Pin("MuNetworkFoxHud"), tnfPin = Pin("MuNetworkTnfHud");
             int snfPin = Pin("MuNetworkSnfHud"), mnfPin = Pin("MuNetworkMnfHud");
-            int cbsWmPin = Pin("MuNetworkCbsWatermark"), foxWmPin = Pin("MuNetworkFoxWatermark");
+            int tnfSlotPin = Pin("ScoreHudThursdayNightFootball");
+            int snfSlotPin = Pin("ScoreHudSundayNightFootball");
+            int mnfSlotPin = Pin("ScoreHudMondayNightFootball");
             if (fields.Cast<object>().Any(f => (int)Boot.Member(f, "Id") == cbsPin))
                 throw new HarnessException("ScoreHudWrapper already has a U1R network route");
 
@@ -1536,6 +1542,11 @@ namespace MuHarness
             var converter = inside(components[3]);
             if (converter == null) throw new HarnessException("wrapper converter component[3] is null");
 
+            var mainInputs = list(mainSelect, "Inputs").Cast<object>().Where(o => o != null).Select(o => o.ToString()).ToList();
+            foreach (var slotName in new[] { "ScoreHudMondayNightFootball", "ScoreHudSundayNightFootball", "ScoreHudThursdayNightFootball" })
+                if (!mainInputs.Contains(slotName))
+                    throw new HarnessException("native ScoreHudWrapper mainSelect is missing the " + slotName + " slot");
+
             var nativeBindings = properties.Cast<object>().Where(p =>
                 ReferenceEquals(inside(Boot.Member(p, "Target")), mainSelect) &&
                 (int)Boot.Member(p, "TargetFieldId") == standardPin).ToList();
@@ -1546,6 +1557,18 @@ namespace MuHarness
             if (fieldTemplates.Count != 1) throw new HarnessException("unexpected wrapper field layout");
             var nativeField = fieldTemplates[0];
             var edgeTemplate = SdkCopy(binding);
+
+            Func<int, object> findSlotBinding = pin => {
+                var matches = properties.Cast<object>().Where(p =>
+                    ReferenceEquals(inside(Boot.Member(p, "Target")), mainSelect) &&
+                    (int)Boot.Member(p, "TargetFieldId") == pin).ToList();
+                if (matches.Count != 1)
+                    throw new HarnessException("native ScoreHudWrapper scorebug slot binding is ambiguous: " + pin);
+                return matches[0];
+            };
+            var tnfSlotBinding = findSlotBinding(tnfSlotPin);
+            var snfSlotBinding = findSlotBinding(snfSlotPin);
+            var mnfSlotBinding = findSlotBinding(mnfSlotPin);
 
             var defaultEvents = events.Cast<object>().Where(e =>
                 ReferenceEquals(inside(Boot.Member(e, "Source")), switchTemplate) &&
@@ -1569,6 +1592,101 @@ namespace MuHarness
             }
             if (splitterTemplate == null || hashTemplate == null)
                 throw new HarnessException("TeamId field metadata changed (expected FieldInfoHash == 1337071999)");
+
+            object intTemplate = null;
+            foreach (var raw in mhComponents)
+            {
+                var c = inside(raw);
+                if (c != null && c.GetType().Name == "IntEntityData") { intTemplate = c; break; }
+            }
+            if (intTemplate == null)
+            {
+                var broadcastEntry = Boot.Am.GetEbxEntry("global/DSub/InGame/InGameMatchLife_Default/Broadcast");
+                if (broadcastEntry == null)
+                    throw new HarnessException("no native IntEntityData template for network channel constants");
+                var broadcastAsset = Boot.Am.GetEbx(broadcastEntry, false);
+                foreach (var raw in list(broadcastAsset.RootObject, "Objects"))
+                {
+                    var c = inside(raw);
+                    if (c != null && c.GetType().Name == "IntEntityData") { intTemplate = c; break; }
+                }
+            }
+            if (intTemplate == null)
+                throw new HarnessException("no native IntEntityData template for network channel constants");
+
+            // Channel field/template comes from the native integer channel read asset; fail closed.
+            var readerEntry = Boot.Am.GetEbxEntry("Presentation/Transitions/_Logic/GlobalCameraTrackInteger_Read");
+            if (readerEntry == null)
+                throw new HarnessException("missing GlobalCameraTrackInteger_Read for the MuMatchChannelStartup field template");
+            var channelReaderAsset = Boot.Am.GetEbx(readerEntry, false);
+            var readerObjects = list(channelReaderAsset.RootObject, "Objects");
+            var readerTemplate = readerObjects.Cast<object>().Select(inside).FirstOrDefault(n => n != null && n.GetType().Name == "SchematicChannelEntityData");
+            if (readerTemplate == null)
+                throw new HarnessException("no SchematicChannelEntityData template in GlobalCameraTrackInteger_Read");
+            if (list(readerTemplate, "InputProperties").Count != 0 || list(readerTemplate, "OutputProperties").Count != 1)
+                throw new HarnessException("unexpected GlobalCameraTrackInteger_Read channel reader template shape");
+            var crIface = inside(Boot.Member(channelReaderAsset.RootObject, "Interface"));
+            var sourceField = list(crIface, "Fields").Cast<object>().FirstOrDefault(f => (int)Boot.Member(f, "Id") == 225375086);
+            if (sourceField == null)
+                throw new HarnessException("GlobalCameraTrackInteger_Read is missing channel field 225375086");
+
+            var writerEntry = Boot.Am.GetEbxEntry("Presentation/Transitions/_Logic/GlobalCameraTrackInteger_Write");
+            if (writerEntry == null)
+                throw new HarnessException("missing GlobalCameraTrackInteger_Write for the network channel writer template");
+            var channelWriterAsset = Boot.Am.GetEbx(writerEntry, false);
+            var writerObjects = list(channelWriterAsset.RootObject, "Objects");
+            var writerTemplate = writerObjects.Cast<object>().Select(inside).FirstOrDefault(n => n != null && n.GetType().Name == "SchematicChannelEntityData");
+            if (writerTemplate == null)
+                throw new HarnessException("no SchematicChannelEntityData template in GlobalCameraTrackInteger_Write");
+            if (list(writerTemplate, "InputProperties").Count != 1 || list(writerTemplate, "OutputProperties").Count != 0)
+                throw new HarnessException("unexpected GlobalCameraTrackInteger_Write channel writer template shape");
+
+            // Validate each scorebug clone's type and interface against its native source.
+            var scorebugSourceNames = new[] {
+                "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+                "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+                "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_TN",
+                "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_SN",
+                "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_MN"
+            };
+            var variantAssets = new List<EbxAsset>();
+            for (int i = 0; i < scorebugNames.Length; i++)
+            {
+                var vn = scorebugNames[i];
+                var ve = Boot.Am.GetEbxEntry(vn);
+                if (ve == null || !ve.IsAdded)
+                    throw new HarnessException("routed scorebug clone is not an added project asset: " + vn);
+                if (ve.Type != "RimeWidgetBlueprint")
+                    throw new HarnessException("routed scorebug clone must be a RimeWidgetBlueprint: " + vn + " (" + ve.Type + ")");
+                var va = Boot.Am.GetEbx(ve, false);
+                var srcAsset = Boot.Am.GetEbx(Ebx(scorebugSourceNames[i]), false);
+                var srcIface = inside(Boot.Member(srcAsset.RootObject, "Interface"));
+                var srcPins = list(srcIface, "Fields").Cast<object>().Select(f => (int)Boot.Member(f, "Id")).ToList();
+                var vaIface = inside(Boot.Member(va.RootObject, "Interface"));
+                var vaPins = list(vaIface, "Fields").Cast<object>().Select(f => (int)Boot.Member(f, "Id")).ToList();
+                if (!vaPins.SequenceEqual(srcPins))
+                    throw new HarnessException("routed scorebug clone does not preserve its native source interface: " + vn);
+                variantAssets.Add(va);
+            }
+            var vanillaWmEntry = Ebx("Presentation/Banners/Screens/MaddenHero/NetworkBugWatermarkBannerWidget_MH");
+            var vanillaWm = Boot.Am.GetEbx(vanillaWmEntry, false);
+            var vanillaWmIface = inside(Boot.Member(vanillaWm.RootObject, "Interface"));
+            var vanillaWmPins = list(vanillaWmIface, "Fields").Cast<object>().Select(f => (int)Boot.Member(f, "Id")).ToList();
+            var watermarkAssets = new List<EbxAsset>();
+            foreach (var vn in watermarkNames)
+            {
+                var ve = Boot.Am.GetEbxEntry(vn);
+                if (ve == null || !ve.IsAdded)
+                    throw new HarnessException("watermark clone is not an added project asset: " + vn);
+                if (ve.Type != "RimeWidgetBlueprint")
+                    throw new HarnessException("watermark clone must be a RimeWidgetBlueprint: " + vn + " (" + ve.Type + ")");
+                var va = Boot.Am.GetEbx(ve, false);
+                var vaIface = inside(Boot.Member(va.RootObject, "Interface"));
+                var vaPins = list(vaIface, "Fields").Cast<object>().Select(f => (int)Boot.Member(f, "Id")).ToList();
+                if (!vaPins.SequenceEqual(vanillaWmPins))
+                    throw new HarnessException("watermark clone does not preserve the native watermark interface: " + vn);
+                watermarkAssets.Add(va);
+            }
 
             // Clone/publish the owned network channel from the single-property vanilla channel asset.
             var channelEntry = Boot.Am.GetEbxEntry(channelName);
@@ -1594,13 +1712,6 @@ namespace MuHarness
             }
             var channelRef = new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = channelAsset.FileGuid, ClassGuid = channelAsset.RootInstanceGuid });
 
-            var variantAssets = new List<EbxAsset>();
-            foreach (var vn in variantNames)
-            {
-                var ve = Boot.Am.GetEbxEntry(vn);
-                if (ve == null || !ve.IsAdded) throw new HarnessException("routed wrapper clone is not an added project asset: " + vn);
-                variantAssets.Add(Boot.Am.GetEbx(ve, false));
-            }
             Action<int, int> addVariantField = (assetIndex, pin) =>
             {
                 var target = variantAssets[assetIndex];
@@ -1616,8 +1727,16 @@ namespace MuHarness
             addVariantField(2, tnfPin);
             addVariantField(3, snfPin);
             addVariantField(4, mnfPin);
-            addVariantField(5, cbsWmPin);
-            addVariantField(6, foxWmPin);
+
+            var channelPin = Pin("MuMatchChannelStartup");
+            if (fields.Cast<object>().Any(f => (int)Boot.Member(f, "Id") == channelPin))
+                throw new HarnessException("ScoreHudWrapper already has a MuMatchChannelStartup field");
+            var cf = SdkCopy(sourceField);
+            SdkSet(cf, "Id", channelPin);
+            var access = Boot.Member(cf, "AccessType");
+            SdkSet(cf, "AccessType", Enum.Parse(access.GetType(), "FieldAccessType_Target"));
+            fields.Add(cf);
+            var channelValueType = Boot.Member(sourceField, "ValueType");
 
             var usedMasks = new HashSet<uint>(asset.Objects.Where(o => o.GetType().GetProperty("Flags") != null)
                 .Select(o => Convert.ToUInt32(Boot.Member(o, "Flags")) & 0x01ffffffu));
@@ -1647,13 +1766,23 @@ namespace MuHarness
             SdkSet(networkSelect, "DynamicInputDataTypeInfoRef", Boot.Member(mainSelect, "DynamicInputDataTypeInfoRef"));
             SdkSet(networkSelect, "Realm", Boot.Member(mainSelect, "Realm"));
             var netInputs = list(networkSelect, "Inputs");
-            foreach (var n in new[] { "Default", "Cbs", "Fox", "Tnf", "Snf", "Mnf" }) netInputs.Add(new FrostySdk.Ebx.CString(n));
+            foreach (var n in new[] { "Default", "Tnf", "Snf", "Mnf" }) netInputs.Add(new FrostySdk.Ebx.CString(n));
 
-            var watermarkSelect = addNode(mainSelect);
-            SdkSet(watermarkSelect, "DynamicInputDataTypeInfoRef", Boot.Member(mainSelect, "DynamicInputDataTypeInfoRef"));
-            SdkSet(watermarkSelect, "Realm", Boot.Member(mainSelect, "Realm"));
-            var wmInputs = list(watermarkSelect, "Inputs");
-            foreach (var n in new[] { "Default", "Cbs", "Fox" }) wmInputs.Add(new FrostySdk.Ebx.CString(n));
+            var confNetworkSelect = addNode(mainSelect);
+            SdkSet(confNetworkSelect, "DynamicInputDataTypeInfoRef", channelValueType);
+            SdkSet(confNetworkSelect, "Realm", Boot.Member(mainSelect, "Realm"));
+            foreach (var n in new[] { "Default", "Cbs", "Fox" }) list(confNetworkSelect, "Inputs").Add(new FrostySdk.Ebx.CString(n));
+
+            var networkValueSelect = addNode(mainSelect);
+            SdkSet(networkValueSelect, "DynamicInputDataTypeInfoRef", channelValueType);
+            SdkSet(networkValueSelect, "Realm", Boot.Member(mainSelect, "Realm"));
+            foreach (var n in new[] { "Default", "Tnf", "Snf", "Mnf" }) list(networkValueSelect, "Inputs").Add(new FrostySdk.Ebx.CString(n));
+
+            var channelWriter = addNode(writerTemplate);
+            SdkSet(channelWriter, "Channel", channelRef);
+            list(channelWriter, "InputProperties").Clear();
+            list(channelWriter, "InputProperties").Add(0);
+            list(channelWriter, "OutputProperties").Clear();
 
             var confSwitch = addNode(switchTemplate);
             SdkSet(confSwitch, "Realm", Boot.Member(switchTemplate, "Realm"));
@@ -1664,8 +1793,7 @@ namespace MuHarness
             var nightSwitch = addNode(switchTemplate);
             SdkSet(nightSwitch, "Realm", Boot.Member(switchTemplate, "Realm"));
             SdkSet(nightSwitch, "TriggerOnStart", true); SdkSet(nightSwitch, "TriggerOnPropertyChange", true);
-            var nightCases = list(nightSwitch, "Cases");
-            for (int i = 0; i <= 277; i++) nightCases.Add(i);
+            foreach (var c in new[] { 93, 185, 277 }) list(nightSwitch, "Cases").Add(c);
 
             var confSplitter = addNode(splitterTemplate);
             SdkSet(confSplitter, "DataType", Boot.Member(splitterTemplate, "DataType"));
@@ -1673,15 +1801,12 @@ namespace MuHarness
             SdkSet(confSplitter, "RefreshOnPropertyChanged", true); SdkSet(confSplitter, "RefreshOnInit", true);
             list(confSplitter, "FieldHashes").Add(SdkCopy(hashTemplate));
 
-            var readerWriterTemplate = list(Boot.Am.GetEbx(Ebx("UI/Logic/InGame/ScoreHud/ScoreHudController"), false).RootObject, "Objects")
-                .Cast<object>().Select(inside).FirstOrDefault(n => n.GetType().Name == "SchematicChannelEntityData" && Boot.Member(n, "Channel") is FrostySdk.Ebx.PointerRef);
-            if (readerWriterTemplate == null) throw new HarnessException("no SchematicChannelEntityData template in ScoreHudController");
-            var channelWriter = addNode(readerWriterTemplate);
-            foreach (var v in list(readerWriterTemplate, "InputProperties")) list(channelWriter, "InputProperties").Add(v);
-            SdkSet(channelWriter, "Channel", channelRef);
-            var channelReader = addNode(readerWriterTemplate);
-            foreach (var v in list(readerWriterTemplate, "OutputProperties")) list(channelReader, "OutputProperties").Add(v);
-            SdkSet(channelReader, "Channel", channelRef);
+            var intStock = addNode(intTemplate); SdkSet(intStock, "DefaultValue", 0); SdkSet(intStock, "IncDecValue", 1);
+            var intCbs = addNode(intTemplate); SdkSet(intCbs, "DefaultValue", 1); SdkSet(intCbs, "IncDecValue", 1);
+            var intFox = addNode(intTemplate); SdkSet(intFox, "DefaultValue", 2); SdkSet(intFox, "IncDecValue", 1);
+            var intTnf = addNode(intTemplate); SdkSet(intTnf, "DefaultValue", 3); SdkSet(intTnf, "IncDecValue", 1);
+            var intSnf = addNode(intTemplate); SdkSet(intSnf, "DefaultValue", 4); SdkSet(intSnf, "IncDecValue", 1);
+            var intMnf = addNode(intTemplate); SdkSet(intMnf, "DefaultValue", 5); SdkSet(intMnf, "IncDecValue", 1);
 
             Action<object,int,object,int> property = (src, sp, dst, dp) =>
             {
@@ -1695,36 +1820,29 @@ namespace MuHarness
             property(iface, cbsPin, conferenceSelect, Pin("Cbs"));
             property(iface, foxPin, conferenceSelect, Pin("Fox"));
             property(conferenceSelect, Pin("Out"), networkSelect, Pin("Default"));
-            property(iface, cbsPin, networkSelect, Pin("Cbs"));
-            property(iface, foxPin, networkSelect, Pin("Fox"));
             property(iface, tnfPin, networkSelect, Pin("Tnf"));
             property(iface, snfPin, networkSelect, Pin("Snf"));
             property(iface, mnfPin, networkSelect, Pin("Mnf"));
-            property(iface, cbsWmPin, watermarkSelect, Pin("Cbs"));
-            property(iface, foxWmPin, watermarkSelect, Pin("Fox"));
+            property(intStock, 225375086, confNetworkSelect, Pin("Default"));
+            property(intCbs, 225375086, confNetworkSelect, Pin("Cbs"));
+            property(intFox, 225375086, confNetworkSelect, Pin("Fox"));
+            property(confNetworkSelect, Pin("Out"), networkValueSelect, Pin("Default"));
+            property(intTnf, 225375086, networkValueSelect, Pin("Tnf"));
+            property(intSnf, 225375086, networkValueSelect, Pin("Snf"));
+            property(intMnf, 225375086, networkValueSelect, Pin("Mnf"));
+            property(networkValueSelect, Pin("Out"), channelWriter, 225375086);
+            property(iface, channelPin, nightSwitch, unchecked((int)0x62da2189));
             property(converter, unchecked((int)0x6eb96186), confSplitter, unchecked((int)0x7c7f80f5));
             property(confSplitter, unchecked((int)0xbff30255), confSwitch, unchecked((int)0x62da2189));
-            property(confSplitter, unchecked((int)0xbff30255), nightSwitch, unchecked((int)0x62da2189));
 
-            // MuMatchChannelStartup is the v0.25 input field the night channel senders drive; copy
-            // its int field type from the vanilla reader asset when present.
-            var channelPin = Pin("MuMatchChannelStartup");
-            var readerEntryCheck = Boot.Am.GetEbxEntry("Presentation/Transitions/_Logic/GlobalCameraTrackInteger_Read");
-            if (readerEntryCheck != null && !fields.Cast<object>().Any(f => (int)Boot.Member(f, "Id") == channelPin))
-            {
-                var channelReaderAsset = Boot.Am.GetEbx(readerEntryCheck, false);
-                var crIface = inside(Boot.Member(channelReaderAsset.RootObject, "Interface"));
-                var sourceField = list(crIface, "Fields").Cast<object>().FirstOrDefault(f => (int)Boot.Member(f, "Id") == 225375086);
-                if (sourceField != null)
-                {
-                    var cf = SdkCopy(sourceField);
-                    SdkSet(cf, "Id", channelPin);
-                    var access = Boot.Member(cf, "AccessType");
-                    SdkSet(cf, "AccessType", Enum.Parse(access.GetType(), "FieldAccessType_Target"));
-                    fields.Add(cf);
-                    property(iface, channelPin, nightSwitch, unchecked((int)0x62da2189));
-                }
-            }
+            Action<object,int> retargetSlot = (edge, sourcePin) => {
+                SdkSet(edge, "Source", new FrostySdk.Ebx.PointerRef(iface));
+                SdkSet(edge, "SourceFieldId", sourcePin);
+            };
+            retargetSlot(tnfSlotBinding, tnfPin);
+            retargetSlot(snfSlotBinding, snfPin);
+            retargetSlot(mnfSlotBinding, mnfPin);
+
             SdkSet(binding, "Source", new FrostySdk.Ebx.PointerRef(networkSelect));
             SdkSet(binding, "SourceFieldId", Pin("Out"));
             for (int i = 0; i < properties.Count; i++)
@@ -1744,12 +1862,32 @@ namespace MuHarness
             for (int i = 0; i <= 32; i++)
                 connectEvent(confSwitch, conferenceSelect, Pin("Case " + i.ToString(CultureInfo.InvariantCulture)),
                     i == 0 ? "Default" : (afc.Contains(i) ? "Cbs" : "Fox"));
+            connectEvent(confSwitch, confNetworkSelect, Pin("Default"), "Default");
+            for (int i = 0; i <= 32; i++)
+                connectEvent(confSwitch, confNetworkSelect, Pin("Case " + i.ToString(CultureInfo.InvariantCulture)),
+                    i == 0 ? "Default" : (afc.Contains(i) ? "Cbs" : "Fox"));
             connectEvent(nightSwitch, networkSelect, Pin("Default"), "Default");
-            for (int i = 0; i <= 277; i++)
-            {
-                string choice = i == 93 ? "Tnf" : i == 185 ? "Snf" : i == 277 ? "Mnf" : "Default";
-                connectEvent(nightSwitch, networkSelect, Pin("Case " + i.ToString(CultureInfo.InvariantCulture)), choice);
-            }
+            connectEvent(nightSwitch, networkSelect, Pin("Case 93"), "Tnf");
+            connectEvent(nightSwitch, networkSelect, Pin("Case 185"), "Snf");
+            connectEvent(nightSwitch, networkSelect, Pin("Case 277"), "Mnf");
+            connectEvent(nightSwitch, networkValueSelect, Pin("Default"), "Default");
+            connectEvent(nightSwitch, networkValueSelect, Pin("Case 93"), "Tnf");
+            connectEvent(nightSwitch, networkValueSelect, Pin("Case 185"), "Snf");
+            connectEvent(nightSwitch, networkValueSelect, Pin("Case 277"), "Mnf");
+
+            int writerInputs = properties.Cast<object>().Count(p =>
+                ReferenceEquals(inside(Boot.Member(p, "Target")), channelWriter) &&
+                (int)Boot.Member(p, "TargetFieldId") == 225375086);
+            if (writerInputs != 1)
+                throw new HarnessException("network channel writer must have exactly one resolved-network property input, got " + writerInputs);
+            var writerInputProperties = list(channelWriter, "InputProperties");
+            if (writerInputProperties.Count != 1 || (int)writerInputProperties[0] != 0)
+                throw new HarnessException("network channel writer InputProperties must be [0]");
+            int nightDrivers = properties.Cast<object>().Count(p =>
+                ReferenceEquals(inside(Boot.Member(p, "Target")), nightSwitch) &&
+                (int)Boot.Member(p, "TargetFieldId") == unchecked((int)0x62da2189));
+            if (nightDrivers != 1)
+                throw new HarnessException("night switch must have exactly one MuMatchChannelStartup driver, got " + nightDrivers);
 
             asset.Update();
             string writerMode;
@@ -1765,8 +1903,22 @@ namespace MuHarness
                 .Set("channel_class_guid", channelAsset.RootInstanceGuid.ToString())
                 .Set("channel_values", new JObj().Set("stock", 0).Set("cbs", 1).Set("fox", 2).Set("tnf", 3).Set("snf", 4).Set("mnf", 5))
                 .Set("night_channel_raw_values", new JObj().Set("tnf", 93).Set("snf", 185).Set("mnf", 277))
-                .Set("scorebug_clones", new[] { Norm(cbsHud), Norm(foxHud), Norm(tnfHud), Norm(snfHud), Norm(mnfHud) })
-                .Set("watermark_clones", new[] { Norm(cbsWm), Norm(foxWm) })
+                .Set("night_switch_cases", new[] { 93, 185, 277 })
+                .Set("scorebug_clones", scorebugNames)
+                .Set("scorebug_ordinary_slots", new[] { "ScoreHudThursdayNightFootball", "ScoreHudSundayNightFootball", "ScoreHudMondayNightFootball" })
+                .Set("watermark_clones", watermarkNames)
+                .Set("watermark_routing", new JObj().Set("routed", false)
+                    .Set("reason", "ScoreHudWrapper watermark is a static RimeWidgetReferenceElementData with no proven property binding; recorded as an explicit gap instead of a dead watermarkSelect node")
+                    .Set("gap_ids", new[] { "cbs_watermark_scorehudwrapper_unrouted", "fox_watermark_scorehudwrapper_unrouted" }))
+                .Set("channel_writer", new JObj()
+                    .Set("channel", channelEntry.Name)
+                    .Set("channel_file_guid", channelAsset.FileGuid.ToString())
+                    .Set("input_properties", new[] { 0 })
+                    .Set("output_properties", new string[0])
+                    .Set("incoming_property_connections", writerInputs)
+                    .Set("source_node", "networkValueSelect")
+                    .Set("source_field_id", Pin("Out"))
+                    .Set("target_field_id", 225375086))
                 .Set("vanilla_fallback", new[] { "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH", "Presentation/Banners/Screens/MaddenHero/NetworkBugWatermarkBannerWidget_MH" })
                 .Set("afc_ids", afc.OrderBy(x => x).ToArray())
                 .Set("holiday_night_precedence", "night_channel_first_then_away_conference")
@@ -1781,10 +1933,11 @@ namespace MuHarness
         /// <summary>
         /// U1R banner chooser route (M-6194 exact path): adds the owned network-channel reader,
         /// routes the four CBS banner layout clones through the six banner enum cases
-        /// (GenericNFLNameplate/MVP/PlayerCoachBanner/Player Record Broken), records the SNF/TNF
-        /// compact widget clones and cloned SNF EndOfQuarterBanner consumer, and returns the
-        /// actual clone offsets read back from the project. Only edits the chooser; the wrapper
-        /// is owned solely by presentation-network-route.
+        /// (GenericNFLNameplate/MVP/PlayerCoachBanner/Player Record Broken) when the published
+        /// channel is 1 (CBS), records the SNF/TNF compact widget clones as explicit unrouted
+        /// gaps (no dead compactSelect node), and returns the actual clone offsets read back
+        /// from the project. Only edits the chooser; the wrapper is owned solely by
+        /// presentation-network-route.
         /// </summary>
         static JObj BannerRoute(string projectPath, string channelName, string chooserName, string cbsClonesCsv, string compactPairsCsv)
         {
@@ -1792,6 +1945,8 @@ namespace MuHarness
             chooserName = Norm(chooserName);
             if (!IsAllowedWriteTarget(channelName))
                 throw new HarnessException("network channel must be under mu/presentation/ or mu/research/");
+            if (!string.Equals(chooserName, "Presentation/Banners/RimeBannerWidgetChooser", StringComparison.OrdinalIgnoreCase))
+                throw new HarnessException("banner-route chooser must be Presentation/Banners/RimeBannerWidgetChooser, got " + chooserName);
             RequireAllowedOriginalIdentity(chooserName, "banner-route");
             Boot.Start();
             Boot.RequireInitfs();
@@ -1812,7 +1967,7 @@ namespace MuHarness
             var be = list(br, "EventConnections");
             var bi = inside(Boot.Member(br, "Interface"));
             var fields = list(bi, "Fields");
-            if (bn.Count != 29) throw new HarnessException("unexpected native RimeBannerWidgetChooser object count: expected 29, got " + bn.Count);
+            if (bn.Count != 23) throw new HarnessException("unexpected native RimeBannerWidgetChooser object count: expected 23, got " + bn.Count);
             if (fields.Cast<object>().Any(f => (int)Boot.Member(f, "Id") == Pin("MuCbsBannerNameplate")))
                 throw new HarnessException("RimeBannerWidgetChooser already has a U1R banner route");
 
@@ -1827,6 +1982,7 @@ namespace MuHarness
                 if (cp.Length == 0) continue;
                 var ce = Boot.Am.GetEbxEntry(cp);
                 if (ce == null || !ce.IsAdded) throw new HarnessException("CBS banner clone is not an added project asset: " + cp);
+                if (ce.Type != "RimeWidgetBlueprint") throw new HarnessException("CBS banner clone must be a RimeWidgetBlueprint: " + cp + " (" + ce.Type + ")");
                 var ca = Boot.Am.GetEbx(ce, false);
                 cloneAssets.Add(ca);
                 var cobj = inside(Boot.Member(ca.RootObject, "Object"));
@@ -1855,19 +2011,24 @@ namespace MuHarness
                 banner.AddObject(node, false); bn.Add(new FrostySdk.Ebx.PointerRef(node)); return node;
             };
 
-            var readerTemplate = inside(bn[23]);
-            if (readerTemplate.GetType().Name != "SchematicChannelEntityData")
-                throw new HarnessException("unexpected native chooser channel reader template at Objects[23]");
+            var readerEntry = Boot.Am.GetEbxEntry("Presentation/Transitions/_Logic/GlobalCameraTrackInteger_Read");
+            if (readerEntry == null)
+                throw new HarnessException("missing GlobalCameraTrackInteger_Read for the banner channel reader template");
+            var channelReaderAsset = Boot.Am.GetEbx(readerEntry, false);
+            var readerTemplate = list(channelReaderAsset.RootObject, "Objects").Cast<object>().Select(inside).FirstOrDefault(n => n != null && n.GetType().Name == "SchematicChannelEntityData");
+            if (readerTemplate == null || list(readerTemplate, "InputProperties").Count != 0 || list(readerTemplate, "OutputProperties").Count != 1)
+                throw new HarnessException("unexpected GlobalCameraTrackInteger_Read channel reader template shape");
             var reader = addNode(readerTemplate);
-            foreach (var v in list(readerTemplate, "OutputProperties")) list(reader, "OutputProperties").Add(v);
             SdkSet(reader, "Channel", channelRef);
+            list(reader, "OutputProperties").Clear();
+            list(reader, "OutputProperties").Add(0);
 
             var wrapperEntry = Ebx("UI/Screen/InGame/ScoreHud/ScoreHudWrapper");
             var wrapperAsset = Boot.Am.GetEbx(wrapperEntry, false);
             var wrapperWidget = inside(Boot.Member(wrapperAsset.RootObject, "Object"));
             var wrapperComps = list(wrapperWidget, "Components");
-            var wrapperRoot = wrapperAsset.RootObject;
-            var wrapperIface = inside(Boot.Member(wrapperRoot, "Interface"));
+            if (wrapperComps.Count != 25)
+                throw new HarnessException("unexpected native ScoreHudWrapper component count for banner switch template: " + wrapperComps.Count);
             var intSwitchTemplate = inside(wrapperComps[13]);
             if (intSwitchTemplate == null || intSwitchTemplate.GetType().Name != "IntegerSwitchCaseEntityData")
                 throw new HarnessException("unexpected wrapper IntegerSwitchCaseEntityData template");
@@ -1879,15 +2040,14 @@ namespace MuHarness
             foreach (var n in new[] { "Native", "Nameplate", "Mvp", "Player", "Record" }) list(byType, "Inputs").Add(new FrostySdk.Ebx.CString(n));
             var finalSelect = addNode(selectTemplate);
             SdkSet(finalSelect, "DynamicInputDataTypeInfoRef", Boot.Member(selectTemplate, "DynamicInputDataTypeInfoRef"));
-            foreach (var n in new[] { "Default", "Afc" }) list(finalSelect, "Inputs").Add(new FrostySdk.Ebx.CString(n));
+            foreach (var n in new[] { "Default", "Cbs" }) list(finalSelect, "Inputs").Add(new FrostySdk.Ebx.CString(n));
             var bannerSwitch = addNode(enumSwitchTemplate);
             foreach (var v in list(enumSwitchTemplate, "OutputEvents")) list(bannerSwitch, "OutputEvents").Add(SdkCopy(v));
             SdkSet(bannerSwitch, "FireOnPropertyChanged", true);
             var channelSwitch = addNode(intSwitchTemplate);
-            list(channelSwitch, "Cases").Add(0); list(channelSwitch, "Cases").Add(1);
-            var compactSelect = addNode(selectTemplate);
-            SdkSet(compactSelect, "DynamicInputDataTypeInfoRef", Boot.Member(selectTemplate, "DynamicInputDataTypeInfoRef"));
-            list(compactSelect, "Inputs").Add(new FrostySdk.Ebx.CString("Native"));
+            foreach (var c in new[] { 0, 1, 2, 3, 4, 5 }) list(channelSwitch, "Cases").Add(c);
+            SdkSet(channelSwitch, "TriggerOnStart", true);
+            SdkSet(channelSwitch, "TriggerOnPropertyChange", true);
 
             var edgeTemplate = bp[0];
             Action<object,int,object,int> bind = (src, sp, dst, dp) =>
@@ -1909,11 +2069,11 @@ namespace MuHarness
             };
             bind(reader, 225375086, channelSwitch, unchecked((int)0x62da2189));
             eventBind(channelSwitch, Pin("Default"), finalSelect, Pin("Default"));
-            eventBind(channelSwitch, Pin("Case 0"), finalSelect, Pin("Default"));
-            eventBind(channelSwitch, Pin("Case 1"), finalSelect, Pin("Afc"));
+            for (int i = 0; i <= 5; i++)
+                eventBind(channelSwitch, Pin("Case " + i.ToString(CultureInfo.InvariantCulture)), finalSelect, Pin(i == 1 ? "Cbs" : "Default"));
 
             // Native output property from Objects[5] to the chooser interface; wrap it in the
-            // CBS final select so channel 1 uses byType and channel 0 keeps native behaviour.
+            // CBS final select so channel 1 uses byType and every other channel keeps native.
             int nativeOutput = -1;
             for (int i = 0; i < bp.Count; i++)
             {
@@ -1925,24 +2085,24 @@ namespace MuHarness
             int sourcePinOut = (int)Boot.Member(originalEdge, "SourceFieldId");
             bind(inside(bn[5]), sourcePinOut, byType, Pin("Native"));
             bind(inside(bn[5]), sourcePinOut, finalSelect, Pin("Default"));
-            bind(byType, Pin("Out"), finalSelect, Pin("Afc"));
+            bind(byType, Pin("Out"), finalSelect, Pin("Cbs"));
             SdkSet(originalEdge, "Source", new FrostySdk.Ebx.PointerRef(finalSelect));
             SdkSet(originalEdge, "SourceFieldId", Pin("Out"));
             bp[nativeOutput] = originalEdge;
 
-            // Field template from the wrapper interface (a PointerRef BoxedValue field) for the
-            // four CBS banner clone choices added to the chooser interface.
-            object fieldTemplate = null;
-            var wrapperFields = list(wrapperIface, "Fields");
-            fieldTemplate = wrapperFields.Cast<object>().FirstOrDefault(f => (int)Boot.Member(f, "Id") == 711744953) ??
-                wrapperFields.Cast<object>().FirstOrDefault();
-            if (fieldTemplate == null) throw new HarnessException("no interface field template for chooser clone bindings");
+            // Field template is the native RimeBannerWidgetChooser RimeWidgetBlueprint field
+            // (Id -2068193729 / 0x84b9de3f), not a ScoreHudWrapper field.
+            object fieldTemplate = fields.Cast<object>().FirstOrDefault(f => (int)Boot.Member(f, "Id") == -2068193729);
+            if (fieldTemplate == null) throw new HarnessException("native RimeBannerWidgetChooser RimeWidgetBlueprint interface field template not found");
+            var oldBox = (FrostySdk.Ebx.BoxedValueRef)Boot.Member(fieldTemplate, "BoxedValue");
+            var fieldAccess = Boot.Member(fieldTemplate, "AccessType");
+            var targetAccess = Enum.Parse(fieldAccess.GetType(), "FieldAccessType_Target");
             for (int i = 0; i < cloneAssets.Count && i < choices.Length; i++)
             {
                 int id = Pin("MuCbsBanner" + choices[i]);
                 var f = SdkCopy(fieldTemplate);
                 SdkSet(f, "Id", id);
-                var oldBox = (FrostySdk.Ebx.BoxedValueRef)Boot.Member(fieldTemplate, "BoxedValue");
+                SdkSet(f, "AccessType", targetAccess);
                 var ptr = new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = cloneAssets[i].FileGuid, ClassGuid = cloneAssets[i].RootInstanceGuid });
                 SdkSet(f, "BoxedValue", new FrostySdk.Ebx.BoxedValueRef(ptr, oldBox.Type, oldBox.ArrayType, oldBox.Category, oldBox.OriginalTypeRef));
                 fields.Add(f);
@@ -1975,12 +2135,12 @@ namespace MuHarness
             }
             eventBind(bannerSwitch, Pin("Default"), byType, Pin("Native"));
 
-            // SNF/TNF compact and cloned consumer pairs: add chooser interface pointer fields and
-            // bind them into the compact select so each owned clone is a named chooser consumer.
+            // SNF/TNF compact and cloned consumer pairs are validated but recorded as explicit
+            // unrouted gaps: the native chooser names them through FootballMetaReferenceAsset
+            // boxes and theme selects, with no proven output binding on 3495249.
             var compactInfo = new List<JObj>();
             if (compactPairsCsv.Length > 0)
             {
-                int idx = 0;
                 foreach (var pair in compactPairsCsv.Split(','))
                 {
                     int eq = pair.IndexOf('=');
@@ -1989,21 +2149,18 @@ namespace MuHarness
                     string clone = Norm(pair.Substring(eq + 1).Trim());
                     var ce = Boot.Am.GetEbxEntry(clone);
                     if (ce == null || !ce.IsAdded) throw new HarnessException("compact/consumer clone is not an added project asset: " + clone);
-                    var ca = Boot.Am.GetEbx(ce, false);
-                    string choice = "Compact" + idx.ToString(CultureInfo.InvariantCulture);
-                    int id = Pin("MuBanner" + choice);
-                    var f = SdkCopy(fieldTemplate);
-                    SdkSet(f, "Id", id);
-                    var oldBox2 = (FrostySdk.Ebx.BoxedValueRef)Boot.Member(fieldTemplate, "BoxedValue");
-                    var ptr2 = new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = ca.FileGuid, ClassGuid = ca.RootInstanceGuid });
-                    SdkSet(f, "BoxedValue", new FrostySdk.Ebx.BoxedValueRef(ptr2, oldBox2.Type, oldBox2.ArrayType, oldBox2.Category, oldBox2.OriginalTypeRef));
-                    fields.Add(f);
-                    list(compactSelect, "Inputs").Add(new FrostySdk.Ebx.CString(choice));
-                    bind(bi, id, compactSelect, Pin(choice));
-                    compactInfo.Add(new JObj().Set("stock", stock).Set("clone", clone));
-                    idx++;
+                    if (ce.Type != "RimeWidgetBlueprint") throw new HarnessException("compact/consumer clone must be a RimeWidgetBlueprint: " + clone + " (" + ce.Type + ")");
+                    compactInfo.Add(new JObj().Set("stock", stock).Set("clone", clone).Set("routed", false));
                 }
             }
+
+            if (!(bool)Boot.Member(channelSwitch, "TriggerOnStart") || !(bool)Boot.Member(channelSwitch, "TriggerOnPropertyChange"))
+                throw new HarnessException("banner channel switch must trigger on start and property change");
+            if (list(channelSwitch, "Cases").Count != 6)
+                throw new HarnessException("banner channel switch must handle channel values 0..5");
+            var readerOutputs = list(reader, "OutputProperties");
+            if (readerOutputs.Count != 1 || (int)readerOutputs[0] != 0)
+                throw new HarnessException("banner channel reader OutputProperties must be [0]");
 
             banner.Update();
             string writerMode;
@@ -2017,13 +2174,21 @@ namespace MuHarness
                 .Set("channel", channelEntry.Name)
                 .Set("cbs_banner_clones", cloneInfo.ToArray())
                 .Set("banner_cases", typeMapping.Count)
+                .Set("channel_cases", new[] { 0, 1, 2, 3, 4, 5 })
+                .Set("channel_switch_trigger_on_start", true)
+                .Set("channel_switch_trigger_on_property_change", true)
+                .Set("channel_switch_selects", new JObj().Set("default", "Default").Set("cbs", "Cbs"))
                 .Set("compact_pairs", compactInfo.ToArray())
+                .Set("compact_routing", new JObj().Set("routed", false)
+                    .Set("reason", "native chooser references compact widgets through FootballMetaReferenceAsset interface boxes and theme selects; no proven chooser output binding on 3495249, recorded as explicit gaps instead of a dead compactSelect node")
+                    .Set("gap_ids", new[] { "snf_compact_gamescoresmallbanner_chooser_unrouted", "snf_compact_playerbanner_chooser_unrouted", "tnf_compact_gamescoresmallbanner_chooser_unrouted" }))
                 .Set("objects", bn.Count)
                 .Set("writer_mode", writerMode)
                 .Set("exact_path_overwrites", new[] { chooserName })
                 .Set("original_identity_overwrite", IsAllowedOriginalIdentity(chooserName))
                 .Set("modified_assets", Boot.Am.GetModifiedCount());
         }
+
 
         // Owned/research EBX clone. External dependencies stay shared; RES/chunks are not copied.
         static JObj EbxClone(string projectPath, string source, string destination)

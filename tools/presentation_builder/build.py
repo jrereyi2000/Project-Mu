@@ -1217,8 +1217,23 @@ def plan_build(
     # ScoreHud_MH / NetworkBugWatermarkBannerWidget_MH fallback. The v0.25 night channel
     # (93/185/277 -> TNF/SNF/MNF) is checked before away conference (AFC -> CBS, NFC -> FOX,
     # unknown -> stock). U2/U3 read the channel and never edit the wrapper.
+    # L1 (audit-helium 14a97bc): the default manifest must fail closed if any of the seven
+    # U1R clone destinations is missing instead of silently routing it to the CBS scorebug.
+    # A synthetic mini manifest that declares none of the canonical U1R clone destinations
+    # keeps the explicit resolved-AFC fallback for back-compat.
+    _u1r_clone_dests = tuple(U1R_SCOREBUG_CLONES.values()) + tuple(U1R_WATERMARK_CLONES.values())
+    _u1r_clone_strict = any(_norm(dest) in active_dest_by_norm for dest in _u1r_clone_dests)
+
     def _pick_clone_asset(dest_path: str, fallback: str) -> str:
-        return active_dest_by_norm.get(_norm(dest_path), fallback)
+        found = active_dest_by_norm.get(_norm(dest_path))
+        if found:
+            return found
+        if _u1r_clone_strict:
+            raise BuildError(
+                f"U1R routing clone missing from manifest: {dest_path} (refusing to fall back "
+                f"to {fallback})"
+            )
+        return fallback
 
     cbs_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["cbs"], resolved_afc_hud)
     fox_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["fox"], resolved_afc_hud)
@@ -1250,8 +1265,9 @@ def plan_build(
             network="shared",
             reason=(
                 f"U1R one-step {SCOREHUD_WRAPPER_ASSET} network router (native 25/86/130 shape): "
-                f"night channel first then away conference, publish {NETWORK_CHANNEL_ASSET}, "
-                f"route CBS/FOX/TNF/SNF/MNF scorebugs + CBS/FOX watermarks, keep vanilla fallback"
+                f"night channel first then away conference, publish {NETWORK_CHANNEL_ASSET} via "
+                f"channelWriter, route CBS/FOX/TNF/SNF/MNF scorebugs + ordinary night slots, keep "
+                f"vanilla fallback (CBS/FOX watermark clones recorded as explicit routing gaps)"
             ),
             extra={
                 "channel": NETWORK_CHANNEL_ASSET,
@@ -1267,6 +1283,18 @@ def plan_build(
                     "mnf": mnf_hud_asset,
                 },
                 "watermark_clones": {"cbs": cbs_wm_asset, "fox": fox_wm_asset},
+                "watermark_routing": {
+                    "routed": False,
+                    "gap_ids": [
+                        "cbs_watermark_scorehudwrapper_unrouted",
+                        "fox_watermark_scorehudwrapper_unrouted",
+                    ],
+                },
+                "scorebug_ordinary_slots": [
+                    "ScoreHudThursdayNightFootball",
+                    "ScoreHudSundayNightFootball",
+                    "ScoreHudMondayNightFootball",
+                ],
                 "vanilla_fallback": dict(U1R_VANILLA_FALLBACK),
                 "holiday_night_precedence": "night_channel_first_then_away_conference",
                 "exact_path_overwrites": [SCOREHUD_WRAPPER_ASSET],
@@ -1316,8 +1344,8 @@ def plan_build(
                 network="shared",
                 reason=(
                     "U1R banner chooser route: 4 CBS banner layout clones via channel 1 (6 banner enum "
-                    "cases: GenericNFLNameplate/MVP/PlayerCoachBanner/Player Record Broken), SNF/TNF "
-                    "compact widget clones and the cloned SNF EndOfQuarterBanner consumer"
+                    "cases: GenericNFLNameplate/MVP/PlayerCoachBanner/Player Record Broken); SNF/TNF "
+                    "compact and EndOfQuarterBanner clones recorded as explicit unrouted gaps"
                 ),
                 extra={
                     "channel": NETWORK_CHANNEL_ASSET,
@@ -1325,6 +1353,14 @@ def plan_build(
                     "cbs_banner_clones": cbs_banner_clones,
                     "banner_cases": dict(U1R_CBS_BANNER_CASES),
                     "compact_pairs": compact_pairs,
+                    "compact_routing": {
+                        "routed": False,
+                        "gap_ids": [
+                            "snf_compact_gamescoresmallbanner_chooser_unrouted",
+                            "snf_compact_playerbanner_chooser_unrouted",
+                            "tnf_compact_gamescoresmallbanner_chooser_unrouted",
+                        ],
+                    },
                     "reserved_compact_clones": dict(U1R_COMPACT_CLONES),
                     "exact_path_overwrites": [U1R_BANNER_CHOOSER],
                 },
