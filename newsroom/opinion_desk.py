@@ -145,7 +145,10 @@ def _team_label(teams: dict, tid) -> str:
 def load_press_excerpts(cur, season: int, week: int) -> list:
     """Latest CLOSED press transcript per team strictly before publication ``week`` (savepoint-guarded; a missing
     press table means none). Only the transcript words and the coach/team identity are kept: coaches are
-    transcript-only quote sources."""
+    transcript-only quote sources. Withheld (``on_record = false``) openings, questions and answers never enter
+    the packet; an answer pairs only with its own on-record question (``reply_to`` when present, else the pending
+    question), and a withheld turn breaks the pairing so a later answer never re-attaches to an earlier visible
+    question."""
     try:
         cur.execute("SAVEPOINT opinion_desk_press")
     except Exception:
@@ -162,12 +165,12 @@ def load_press_excerpts(cur, season: int, week: int) -> list:
             return []
         ids = [r[0] for r in confs]
         cur.execute("""/* opinion_desk:press_turns */
-            SELECT conference_id, seq, speaker, kind, text
+            SELECT conference_id, id, reply_to, kind, text, on_record
             FROM press_turns WHERE conference_id = ANY(%s) AND kind IN ('OPENING','QUESTION','FOLLOW_UP','ANSWER')
-            ORDER BY conference_id, seq""", (ids,))
+            ORDER BY conference_id, seq, id""", (ids,))
         turns = {}
-        for cid, seq, speaker, kind, text in cur.fetchall():
-            turns.setdefault(cid, []).append((kind, (text or "").strip()))
+        for cid, turn_id, reply_to, kind, text, on_record in cur.fetchall():
+            turns.setdefault(cid, []).append((turn_id, reply_to, kind, (text or "").strip(), bool(on_record)))
         cur.execute("RELEASE SAVEPOINT opinion_desk_press")
     except Exception:
         try:
@@ -177,14 +180,37 @@ def load_press_excerpts(cur, season: int, week: int) -> list:
         return []
     out = []
     for cid, w, tid, stype, subject in confs:
-        exchanges, opening, last_q = [], "", ""
-        for kind, text in turns.get(cid, []):
+        exchanges, opening, pending_q = [], "", None
+        questions = {}
+        for turn_id, reply_to, kind, text, on_record in turns.get(cid, []):
+            if not on_record:
+                # A withheld opening/question/answer is never quoted and never leaves a question available for a
+                # later answer to re-attach to.
+                if kind == "ANSWER":
+                    if reply_to is not None:
+                        questions.pop(reply_to, None)
+                    elif pending_q is not None:
+                        questions.pop(pending_q[0], None)
+                pending_q = None
+                continue
             if kind == "OPENING":
-                opening = text[:600]
+                if text:
+                    opening = text[:600]
             elif kind in ("QUESTION", "FOLLOW_UP"):
-                last_q = text[:300]
+                if text:
+                    pending_q = (turn_id, text[:300])
+                    questions[turn_id] = text[:300]
+                else:
+                    pending_q = None
             elif kind == "ANSWER" and text:
-                exchanges.append({"question": last_q, "answer": text[:600]})
+                if reply_to is not None:
+                    qtext = questions.pop(reply_to, "")
+                else:
+                    qtext = pending_q[1] if pending_q is not None else ""
+                    if pending_q is not None:
+                        questions.pop(pending_q[0], None)
+                exchanges.append({"question": qtext, "answer": text[:600]})
+                pending_q = None
         if opening or exchanges:
             out.append({"fact_id": f"press:{cid}", "conference_id": cid, "team_id": tid, "week": w,
                         "subject_type": stype if stype in ("coach", "player") else "coach",
@@ -938,33 +964,118 @@ def _check_names(text: str, pkt_ctx: dict, config: dict) -> list:
     return issues
 
 
+_QUOTE_SPAN_RE = re.compile(
+    r'"([^"\n]{1,600})"'
+    r"|\u201c([^\u201d\n]{1,600})\u201d"
+    r"|\u2018([^\u2019\n]{1,600})\u2019"
+    r"|(?<![A-Za-z0-9])'([^'\n]{1,600})'(?![A-Za-z0-9])"
+)
+QUOTE_PROVENANCE = frozenset({
+    "transcript", "invented_head_coach", "invented_named", "evidence_backed",
+    "anonymous_texture", "unattributed",
+})
+
+
+def _quote_spans(text: str) -> list:
+    """Every quoted span in ``text`` including short one-word/curly quotes (no speech-length heuristic)."""
+    out = []
+    for m in _QUOTE_SPAN_RE.finditer(text or ""):
+        inner = next((g for g in m.groups() if g is not None), "")
+        if not inner.strip():
+            continue
+        out.append({"start": m.start(), "end": m.end(), "raw": m.group(0), "text": inner.strip()})
+    return out
+
+
+def _explicit_quote_provenance(text: str, pkt_ctx: dict, spans: list, groundedness) -> list:
+    """Attribute every quoted span with the groundedness helpers directly, bypassing its speech-length filter."""
+    ctx = pkt_ctx.get("quote_ctx") or {}
+    masked = groundedness._masked_quotes(text, spans)
+    sentence_spans = [groundedness._sentence_span(masked, q["start"], q["end"]) for q in spans]
+    out = []
+    for idx, q in enumerate(spans):
+        start, end = sentence_spans[idx]
+        prev_start, prev_end = (sentence_spans[idx - 1] if idx > 0 else (0, 0))
+        prev_sentence = text[prev_start:prev_end].strip() if idx > 0 and prev_end <= start else ""
+        who = groundedness._resolve_speaker(text, masked, q, prev_sentence, ctx, ledger_index=None) or {}
+        kind = who.get("speaker_kind")
+        segments = groundedness._quote_segments(q["text"])
+        if kind == "head_coach":
+            ok = bool(segments) and groundedness._matches_speaker_transcript(q["text"], who, ctx)
+            prov, voiced = ("transcript" if ok else "invented_head_coach"), bool(ok)
+        elif kind == "named_person":
+            ok = bool(segments) and groundedness._matches_speaker_evidence(q["text"], who, ctx)
+            prov, voiced = ("evidence_backed" if ok else "invented_named"), bool(ok)
+        elif kind in ("anonymous", "unnamed_role"):
+            ok = bool(segments) and groundedness._matches_corpus(q["text"], ctx.get("generic_chunks") or [])
+            prov, voiced = "anonymous_texture", bool(ok)
+        elif kind == "unattributed":
+            ok = bool(segments) and groundedness._matches_corpus(q["text"], [ctx.get("full_norm") or ""])
+            prov, voiced = "unattributed", bool(ok)
+        else:
+            prov, voiced = "unknown", False
+        out.append({"quote": q["text"], "speaker": who.get("speaker"), "speaker_kind": kind,
+                    "provenance": prov, "voiced_safe": voiced})
+    return out
+
+
 def _check_quotes(text: str, pkt_ctx: dict) -> tuple:
-    """T-13 quote provenance: (issues, voiced_safe). Head-coach quotes must be verbatim transcript; invented
-    named quotes are texture (voiced_safe False); transcript/evidence-backed quotes are voiced_safe True."""
+    """T-13 quote provenance: (issues, voiced_safe). Head-coach quotes must be verbatim transcript (short,
+    one-word and curly quotes included); invented named quotes are texture (voiced_safe False);
+    transcript/evidence-backed quotes are voiced_safe True. Attribution is checked explicitly for every quoted
+    span independent of the analyzer's speech-length heuristic; a missing analyzer result, unknown provenance or
+    analyzer exception fails closed."""
     from newsroom import groundedness
     issues, voiced_safe = [], True
+
+    def flag(item):
+        nonlocal voiced_safe
+        if not isinstance(item, dict):
+            issues.append({"kind": "quote_check_failed", "detail": "quote analysis returned an invalid result"})
+            voiced_safe = False
+            return
+        prov = item.get("provenance")
+        if prov not in QUOTE_PROVENANCE:
+            issues.append({"kind": "quote_provenance_unknown", "detail": "quote provenance is not recognized"})
+            voiced_safe = False
+        elif prov == "invented_head_coach":
+            issues.append({"kind": "head_coach_quote",
+                           "detail": f"head-coach quote not in press transcript: "
+                                     f"{str(item.get('quote', ''))[:120]}"})
+            voiced_safe = False
+        elif not item.get("voiced_safe"):
+            voiced_safe = False
+
     try:
         quotes = groundedness.analyze_quotes(text, pkt_ctx["quotes_ev"], ctx=pkt_ctx["quote_ctx"])
-        id_issues = []
-        try:
-            id_issues = groundedness.analyze_identity(text, pkt_ctx["quote_ctx"]) or []
-        except Exception:
-            id_issues = []
-        rec_issues = []
-        try:
-            rec_issues = groundedness.analyze_records(text, pkt_ctx["quote_ctx"]) or []
-        except Exception:
-            rec_issues = []
+        if not isinstance(quotes, list):
+            raise TypeError("analyze_quotes did not return a list")
+        id_issues = groundedness.analyze_identity(text, pkt_ctx["quote_ctx"]) or []
+        rec_issues = groundedness.analyze_records(text, pkt_ctx["quote_ctx"]) or []
+        extracted = groundedness.extract_quotes(text) or []
+        spans = _quote_spans(text)
     except Exception:
-        return [], True
-    for q in quotes:
-        prov = q.get("provenance")
-        if prov == "invented_head_coach":
-            issues.append({"kind": "head_coach_quote",
-                           "detail": f"head-coach quote not in press transcript: {q.get('quote', '')[:120]}"})
-            voiced_safe = False
-        elif not q.get("voiced_safe"):
-            voiced_safe = False
+        return [{"kind": "quote_check_failed",
+                 "detail": "T-13 quote/identity/record analysis failed (fail closed)"}], False
+
+    covered = set()
+    aligned = (len(quotes) == len(extracted) and all(
+        isinstance(q, dict) and isinstance(e, dict) and "start" in e and "end" in e
+        for q, e in zip(quotes, extracted)))
+    for idx, item in enumerate(quotes):
+        flag(item)
+        if aligned:
+            covered.add((extracted[idx]["start"], extracted[idx]["end"]))
+    missing = [s for s in spans if (s["start"], s["end"]) not in covered]
+    if missing:
+        try:
+            explicit = _explicit_quote_provenance(text, pkt_ctx, spans, groundedness)
+        except Exception:
+            return [{"kind": "quote_check_failed",
+                     "detail": "explicit quote attribution failed (fail closed)"}], False
+        by_key = {(s["start"], s["end"]): item for s, item in zip(spans, explicit)}
+        for span in missing:
+            flag(by_key.get((span["start"], span["end"]), {"provenance": "unknown"}))
     for issue in list(id_issues) + list(rec_issues):
         if isinstance(issue, dict) and str(issue.get("verdict", "")).upper() == "CONTRADICTED":
             issues.append({"kind": "groundedness_" + str(issue.get("category") or "issue"),
@@ -1485,6 +1596,51 @@ def _feedback_prompt(prompt: str, issues: list) -> str:
             "\nRegenerate the whole JSON card, fixing every flagged item. Use only FACTS PACKET.")
 
 
+def _persist_issues(issues) -> list:
+    """Only issue codes, take indices and field names may be persisted (never rejected text or reasons)."""
+    out = []
+    try:
+        items = list(issues or [])
+    except TypeError:
+        return out
+    for issue in items:
+        if not isinstance(issue, dict):
+            continue
+        clean = {}
+        kind = issue.get("kind")
+        if isinstance(kind, str) and kind:
+            clean["kind"] = kind[:64]
+        idx = issue.get("take_index")
+        if isinstance(idx, int) and not isinstance(idx, bool):
+            clean["take_index"] = idx
+        field = issue.get("field")
+        if field in ("pick", "calls"):
+            clean["field"] = field
+        if clean.get("kind") or "take_index" in clean or "field" in clean:
+            out.append(clean)
+    return out
+
+
+def _persist_validation(validation) -> dict:
+    """Persisted validation JSON keeps counts plus issue codes/indices only; detailed retry feedback stays
+    transient."""
+    if not isinstance(validation, dict):
+        return {}
+    clean = {}
+    if "issues" in validation:
+        clean["issues"] = _persist_issues(validation.get("issues"))
+    for key in ("attempts", "takes", "calls", "about"):
+        val = validation.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            clean[key] = val
+    val = validation.get("pick")
+    if isinstance(val, bool):
+        clean["pick"] = val
+    elif isinstance(val, int):
+        clean["pick"] = bool(val)
+    return clean
+
+
 def run_cards(jobs: list, llm_fn, *, season: int, week: int, model: str = "", config: dict = None,
               season_call_phase: str = None, existing_cards=(), on_card=None, dry_run: bool = False) -> dict:
     """Pure orchestration of one publication week's account cards (no DB): parallel short calls, deterministic
@@ -1565,16 +1721,18 @@ def run_cards(jobs: list, llm_fn, *, season: int, week: int, model: str = "", co
                 status = "rejected"
             elif not (card.get("takes") or card.get("pick") or card.get("calls") or card.get("about")):
                 status = "empty"
+            persisted_issues = _persist_issues(issues)
             record = {
                 "agent_id": aid, "person_key": acct.get("person_key") or aid, "account": acct,
                 "season": season, "week": week, "model": model or cfg.get("model"),
                 "prompt_version": PROMPT_VERSION, "facts_packet_hash": job["packet_hash"],
                 "card": card, "validation_status": status, "voiced_safe": bool(res.get("voiced_safe", True)),
-                "issues": issues, "attempts": attempts_by_id[aid],
-                "validation": {"issues": issues, "attempts": attempts_by_id[aid],
-                               "takes": len(card.get("takes") or []),
-                               "pick": bool(card.get("pick")), "calls": len(card.get("calls") or []),
-                               "about": len(card.get("about") or [])},
+                "issues": persisted_issues, "attempts": attempts_by_id[aid],
+                "validation": _persist_validation({
+                    "issues": persisted_issues, "attempts": attempts_by_id[aid],
+                    "takes": len(card.get("takes") or []),
+                    "pick": bool(card.get("pick")), "calls": len(card.get("calls") or []),
+                    "about": len(card.get("about") or [])}),
             }
             accepted.append(record)
             for t in card.get("takes") or []:
@@ -1646,7 +1804,7 @@ def store_card(cur, record: dict, config: dict = None) -> dict:
     aid = record["agent_id"]
     person = record.get("person_key") or aid
     season, week = int(record["season"]), int(record["week"])
-    validation = record.get("validation") or {}
+    validation = _persist_validation(record.get("validation") or {})
     # Defense in depth: only a validated card's normalized pieces are ever written; rejected/empty cards store
     # provenance with no text/pick/call/about.
     validated = record.get("validation_status", "validated") == "validated"

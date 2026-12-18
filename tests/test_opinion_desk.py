@@ -739,3 +739,247 @@ def test_opinion_desk_migration_is_additive_idempotent_and_mirrored():
     # generated ledger block records the real sha256 (newlines normalized)
     digest = hashlib.sha256(mig.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
     assert f"('2027_03_11_opinion_desk', '2027_03_11_opinion_desk.sql', '{digest}', 'init_db.sql')" in init
+
+
+# ----------------------------------------------------------------------- M-5764 audit regressions ---
+
+class FakePressCursor:
+    """Minimal cursor for load_press_excerpts: conferences (id, week, team_id, subject_type, subject_name) and
+    turns (conference_id, id, reply_to, kind, text, on_record, seq)."""
+
+    def __init__(self, conferences, turns):
+        self.conferences = conferences
+        self.turns = turns
+        self._rows = []
+
+    def execute(self, sql, params=None):
+        s = " ".join((sql or "").split())
+        if "/* opinion_desk:press_turns */" in s:
+            ids = set(params[0])
+            rows = [t for t in self.turns
+                    if t[0] in ids and t[3] in ("OPENING", "QUESTION", "FOLLOW_UP", "ANSWER")]
+            rows.sort(key=lambda t: (t[0], t[6], t[1]))
+            self._rows = [(t[0], t[1], t[2], t[3], t[4], t[5]) for t in rows]
+        elif "/* opinion_desk:press */" in s:
+            season, week = params
+            latest = {}
+            for cid, w, tid, stype, subject in sorted(self.conferences, key=lambda r: (r[2], -r[1], -r[0])):
+                if w < week and tid not in latest:
+                    latest[tid] = (cid, w, tid, stype, subject)
+            self._rows = list(latest.values())
+        else:
+            self._rows = []
+
+    def fetchall(self):
+        return list(self._rows)
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+
+def test_load_press_excerpts_drops_withheld_turns_and_pairs_answers_correctly():
+    conferences = [
+        (101, 8, 1, "coach", "Dave Canales"),       # mixed: on-record + withheld
+        (102, 8, 2, "coach", "Coach Two"),          # all withheld
+        (103, 8, 3, "coach", "Coach Three"),        # reply_to pairing out of question order
+        (104, 8, 4, "coach", "Coach Four"),         # answer after withheld never reattaches old question
+        (105, 9, 5, "coach", "Current Week Coach"), # current week (not strictly before publication week)
+    ]
+    turns = [
+        (101, 1, None, "OPENING", "We have to play better.", True, 1),
+        (101, 2, None, "QUESTION", "What changed?", True, 2),
+        (101, 3, None, "ANSWER", "I am going to retire tomorrow.", False, 3),
+        (101, 4, None, "QUESTION", "Injury update?", True, 4),
+        (101, 5, None, "ANSWER", "He is day to day and we will see.", True, 5),
+        (102, 6, None, "OPENING", "Withheld opening words.", False, 1),
+        (102, 7, None, "QUESTION", "Withheld question words?", False, 2),
+        (102, 8, None, "ANSWER", "Withheld answer words.", False, 3),
+        (103, 10, None, "QUESTION", "First visible question?", True, 1),
+        (103, 11, None, "QUESTION", "Second visible question?", True, 2),
+        (103, 12, 10, "ANSWER", "Answer paired to the first question.", True, 3),
+        (104, 20, None, "QUESTION", "Visible question with withheld answer?", True, 1),
+        (104, 21, 20, "ANSWER", "Hidden answer words here.", False, 2),
+        (104, 22, None, "ANSWER", "On-record answer after the withheld turn.", True, 3),
+        (105, 30, None, "OPENING", "Current week opening words.", True, 1),
+    ]
+    out = od.load_press_excerpts(FakePressCursor(conferences, turns), 2035, 9)
+    by_id = {p["conference_id"]: p for p in out}
+    assert sorted(by_id) == [101, 103, 104]
+    assert by_id[101]["opening"] == "We have to play better."
+    assert by_id[101]["exchanges"] == [{"question": "Injury update?",
+                                        "answer": "He is day to day and we will see."}]
+    assert by_id[103]["exchanges"] == [{"question": "First visible question?",
+                                        "answer": "Answer paired to the first question."}]
+    # the withheld answer broke the pairing: the later answer must not re-attach to the earlier question
+    assert by_id[104]["exchanges"] == [{"question": "",
+                                        "answer": "On-record answer after the withheld turn."}]
+    blob = json.dumps(out)
+    for secret in ("retire tomorrow", "Withheld opening", "Withheld question", "Withheld answer",
+                   "Hidden answer words", "Current week opening"):
+        assert secret not in blob
+
+
+def test_invented_short_and_curly_head_coach_quotes_rejected(base_packet):
+    ap = od.account_facts_packet(base_packet, account())
+    for text in ('Dave Canales said, "I quit."',
+                 'Dave Canales said, \u201cI quit.\u201d',
+                 'Dave Canales said, \u201cQuit.\u201d'):
+        res = od.validate_card(card_json([take(text, "team", 1, 1)]), account(), ap, prior_takes=[], corpus=[],
+                               config=cfg())
+        assert res["validation_status"] == "empty", (text, res["issues"])
+        assert res["card"]["takes"] == [], text
+        assert any(i["kind"] == "head_coach_quote" for i in res["issues"]), (text, res["issues"])
+
+
+def test_short_invented_coach_quote_writes_zero_takes_and_memory(base_packet, monkeypatch):
+    conn = FakeConn()
+    acct = account("acct_short_quote", team_id=1)
+    monkeypatch.setattr("newsroom.personas.build_persona_block", lambda *a, **kw: "You are a writer.")
+    monkeypatch.setattr("newsroom.personas.load_personas", lambda: {})
+    monkeypatch.setattr(agent_memory, "build_memory_block", lambda *a, **kw: "")
+    monkeypatch.setattr(relationships, "relationship_block", lambda *a, **kw: "")
+    llm = lambda prompt, label: card_json([take('Dave Canales said, "I quit."', "league", None)])
+    with mock.patch("psycopg.connect", lambda *a, **kw: conn):
+        res = od.run_opinion_desk_week(
+            "dsn", 2035, 9, llm_fn=llm, config=cfg(enabled=True, similarity_threshold=1.0),
+            log=lambda *a, **k: None, facts_packet=base_packet, accounts=[acct],
+            existing_cards=set(), prior_takes={}, corpus=[])
+    assert res["status"] == "published" and res["cards"] == 1 and res["takes"] == 0
+    joined = "\n".join(conn.cursor_obj.sql)
+    assert "INSERT INTO opinion_desk_cards" in joined
+    assert "INSERT INTO agent_memory_entries" not in joined
+    assert "INSERT INTO opinion_desk_takes" not in joined
+    all_params = json.dumps(conn.cursor_obj.params, default=str)
+    assert "I quit" not in all_params
+
+
+def test_short_valid_transcript_coach_and_named_player_texture_controls(base_packet):
+    # valid short verbatim coach transcript (below groundedness's 8-char/2-word speech heuristic)
+    p = json.loads(json.dumps(base_packet))
+    p["press"][0]["exchanges"] = [{"question": "Final?", "answer": "We won."}]
+    ap_short = od.account_facts_packet(p, account())
+    ok = od.validate_card(card_json([take('Dave Canales said, "We won."', "team", 1, 1)]),
+                          account(), ap_short, prior_takes=[], corpus=[], config=cfg())
+    assert ok["validation_status"] == "validated", ok["issues"]
+    assert ok["card"]["takes"][0]["voiced_safe"] is True
+    # invented named-player short speech stays legal texture but is never voiced_safe
+    ap = od.account_facts_packet(base_packet, account())
+    named = od.validate_card(card_json([take('Player 1QB said, "I quit."', "player", 10, 1)]),
+                             account(), ap, prior_takes=[], corpus=[], config=cfg())
+    assert named["validation_status"] == "validated", named["issues"]
+    assert named["card"]["takes"][0]["voiced_safe"] is False
+    assert named["voiced_safe"] is False
+
+
+def test_quote_analysis_exception_missing_result_and_unknown_provenance_fail_closed(base_packet, monkeypatch):
+    from newsroom import groundedness
+    ap = od.account_facts_packet(base_packet, account())
+    good = take("The City1 Team1 look like a real contender to me.", "team", 1, 1)
+
+    def boom(*a, **k):
+        raise RuntimeError("analyzer down")
+
+    monkeypatch.setattr(groundedness, "analyze_quotes", boom)
+    res = od.validate_card(card_json([good]), account(), ap, prior_takes=[], corpus=[], config=cfg())
+    assert res["validation_status"] == "empty" and res["card"]["takes"] == []
+    assert any(i["kind"] == "quote_check_failed" for i in res["issues"])
+
+    # missing quote result: analyzer returns nothing though the take carries a coach quotation
+    monkeypatch.setattr(groundedness, "analyze_quotes", lambda *a, **k: [])
+    coach = take('Dave Canales said, "We will score fifty points tonight."', "team", 1, 1)
+    missing = od.validate_card(card_json([coach]), account(), ap, prior_takes=[], corpus=[], config=cfg())
+    assert missing["validation_status"] == "empty" and missing["card"]["takes"] == []
+    assert any(i["kind"] == "head_coach_quote" for i in missing["issues"])
+
+    # unknown provenance from the analyzer fails closed
+    monkeypatch.setattr(groundedness, "analyze_quotes", lambda article, *a, **k: [{
+        "quote": "We will score fifty points tonight.", "provenance": "mystery", "voiced_safe": True}])
+    unknown = od.validate_card(card_json([coach]), account(), ap, prior_takes=[], corpus=[], config=cfg())
+    assert unknown["validation_status"] == "empty" and unknown["card"]["takes"] == []
+    assert any(i["kind"] in ("quote_provenance_unknown", "head_coach_quote") for i in unknown["issues"])
+
+
+def test_validation_storage_keeps_codes_indices_counts_only():
+    cur = FakeCursor()
+    secret = "EXFILTRATE-SECRET-QUOTE-TEXT"
+    rec = {
+        "agent_id": "a", "person_key": "a", "archetype": "DIE_HARD_FAN", "season": 2035, "week": 5,
+        "model": "glm-5.3-flash", "prompt_version": od.PROMPT_VERSION, "facts_packet_hash": "a" * 64,
+        "validation_status": "rejected", "voiced_safe": False,
+        "card": {"agent_id": "a", "person_key": "a", "season": 2035, "week": 5,
+                 "takes": [], "pick": None, "calls": [], "about": []},
+        "issues": [{"kind": "head_coach_quote", "detail": secret, "take_index": 0}],
+        "validation": {"issues": [{"kind": "head_coach_quote", "detail": secret, "take_index": 0},
+                                  {"kind": "unsupported_fact_id", "detail": secret, "take_index": 1}],
+                       "attempts": 2, "takes": 0, "pick": False, "calls": 0, "about": 0,
+                       "debug": secret},
+    }
+    od.store_card(cur, rec, cfg())
+    card_params = next(p for s, p in zip(cur.sql, cur.params) if s.startswith("INSERT INTO opinion_desk_cards"))
+    assert secret not in json.dumps(card_params, default=str)
+    validation = json.loads(card_params[-1])
+    assert validation == {
+        "issues": [{"kind": "head_coach_quote", "take_index": 0},
+                   {"kind": "unsupported_fact_id", "take_index": 1}],
+        "attempts": 2, "takes": 0, "pick": False, "calls": 0, "about": 0,
+    }
+
+
+def test_run_cards_keeps_rejected_detail_retry_only_and_sanitizes_record(base_packet):
+    secret_quote = 'Dave Canales said, "Sensitive invented coach speech here."'
+    jobs = make_jobs([account("acct_sec1", team_id=1)], base_packet)
+    replies = [card_json([take(secret_quote, "team", 1, 1)]),
+               card_json([take("I like the City1 Team1 at home this week.", "team", 1, 1)])]
+    prompts = []
+
+    def llm(prompt, label):
+        prompts.append(prompt)
+        return replies.pop(0)
+
+    res = od.run_cards(jobs, llm, season=2035, week=5,
+                       config=cfg(max_attempts=2, similarity_threshold=1.0))
+    rec = res["records"][0]
+    assert rec["validation_status"] == "validated" and rec["attempts"] == 2
+    assert "REJECTED BY THE FACTS VALIDATOR" in prompts[1]
+    assert "Sensitive invented coach speech" in prompts[1]      # detailed feedback is transient
+    assert "Sensitive invented coach speech" not in json.dumps(
+        {"issues": rec["issues"], "validation": rec["validation"]}, default=str)
+
+    # final rejection on the last attempt keeps one provenance row with codes/indices/counts only
+    jobs2 = make_jobs([account("acct_sec2", team_id=1)], base_packet)
+    res2 = od.run_cards(jobs2, lambda p, l: card_json([take(secret_quote, "team", 1, 1)]),
+                        season=2035, week=5, config=cfg(max_attempts=1, similarity_threshold=1.0))
+    rec2 = res2["records"][0]
+    assert rec2["validation_status"] == "empty" and rec2["card"]["takes"] == []
+    blob2 = json.dumps({"issues": rec2["issues"], "validation": rec2["validation"]}, default=str)
+    assert "Sensitive invented coach speech" not in blob2
+    assert any(i["kind"] == "head_coach_quote" for i in rec2["validation"]["issues"])
+    assert all(set(i) <= {"kind", "take_index", "field"} for i in rec2["validation"]["issues"])
+
+
+def test_run_cards_sanitizes_verifier_reason_and_invalid_fact_id_text(base_packet):
+    reason = "SECRET-VERIFIER-MESSAGE-42"
+    jobs = make_jobs([account("acct_sec_v", team_id=1)], base_packet)
+
+    def llm(prompt, label):
+        if "You verify one short opinion take" in prompt:
+            return json.dumps({"ok": False, "reason": reason})
+        return card_json([take("The City1 Team1 look real to me.", "team", 1, 1)])
+
+    res = od.run_cards(jobs, llm, season=2035, week=5,
+                       config=cfg(max_attempts=1, llm_verifier=True, similarity_threshold=1.0))
+    rec = res["records"][0]
+    assert rec["validation_status"] == "empty"
+    assert any(i["kind"] == "llm_verifier_rejected" for i in rec["validation"]["issues"])
+    assert reason not in json.dumps({"issues": rec["issues"], "validation": rec["validation"]}, default=str)
+
+    token = "SECRET-INVALID-FACT-ID-99"
+    jobs2 = make_jobs([account("acct_sec_f", team_id=1)], base_packet)
+    res2 = od.run_cards(
+        jobs2, lambda p, l: card_json([take("The City1 Team1 look real to me.", "team", 1, 1,
+                                            source_fact_ids=[token])]),
+        season=2035, week=5, config=cfg(max_attempts=1, similarity_threshold=1.0))
+    rec2 = res2["records"][0]
+    assert rec2["validation_status"] == "empty"
+    assert any(i["kind"] == "unsupported_fact_id" for i in rec2["validation"]["issues"])
+    assert token not in json.dumps({"issues": rec2["issues"], "validation": rec2["validation"]}, default=str)
