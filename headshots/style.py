@@ -195,6 +195,7 @@ def build_prompt(
     survive: Sequence[str] = (),
     background: str = DEFAULT_BACKGROUND,
     framing: str = DEFAULT_FRAMING,
+    expression: str | None = None,
 ) -> str:
     """Glue a rendered subject onto the fixed style.
 
@@ -220,6 +221,9 @@ def build_prompt(
         parts.append(garment_text(garment, slots))
     parts += [FRAMINGS[frame], BACKGROUNDS[key], LIGHTING, PHOTOGRAPHIC,
               EXCLUSIONS]
+    if expression:
+        parts.insert(0, f"Expression: {expression}, looking straight into the camera, head "
+                        "level, shoulders squared with a very slight turn.")
     if frame == "neck":
         parts.append(NECK_EXCLUSIONS)
     elif frame == "collarbone":

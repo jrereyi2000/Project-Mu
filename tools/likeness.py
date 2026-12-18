@@ -55,7 +55,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from headshots import style
+from headshots import style, beauty_types
 from headshots.likeness_hair import BALD_STYLES, styles_for
 
 # ---------------------------------------------------------------------------
@@ -468,7 +468,7 @@ PIN_KEYS = {
     "tone", "hair", "texture", "hair_length", "hair_style", "hair_color",
     "facial", "build", "face_shape", "jaw", "nose", "mouth", "brows",
     "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
-    "attractiveness", "body_fat",
+    "attractiveness", "body_fat", "beauty",
 }
 
 #: Every feature that draws from its own stream, so it can be re-rolled alone.
@@ -898,6 +898,7 @@ def draw(
     race: Optional[str] = None,
     field_versions: Optional[Mapping[str, int]] = None,
     body_fat: Optional[float] = None,
+    beauty: Optional[str] = None,
     pools: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> dict:
     """Sample one person. Pins win over draws; each axis has its own stream."""
@@ -1081,6 +1082,15 @@ def draw(
     body_fat = round(float(body_fat), 1)
     bf_band = body_fat_band(body_fat, persona)
 
+    # --- beauty type ------------------------------------------------------
+    # A type is a kind of beautiful, not a beauty score. It biases the face so the
+    # draws do not all converge on one editorial doll.
+    beauty_rng = make_rng(slug, "beauty", field_versions.get("beauty", version))
+    beauty_key = (pins.get("beauty") or beauty or beauty_types.draw(beauty_rng)).strip()
+    if beauty_key not in beauty_types.TYPES:
+        raise ValueError(f"unknown beauty type {beauty_key!r}")
+    beauty_spec = beauty_types.TYPES[beauty_key]
+
     # --- face -------------------------------------------------------------
     # One stream per feature, so re-rolling the jaw cannot move the nose.
     def face_rng_for(field: str) -> random.Random:
@@ -1088,21 +1098,32 @@ def draw(
 
     shape_values = [value for value, _ in FACE_SHAPES]
     shape_weights = [weight * FACE_SHAPE_BY_BF.get(value, (1,) * 8)[bf_band]
+                     * beauty_types.bias(beauty_key, "face_shape", value)
                      for value, weight in FACE_SHAPES]
     face_shape = pick("face_shape", face_rng_for("face_shape"),
                       shape_values, shape_weights)
     jaw_values, jaw_weights = _weighted(JAW)
+    jaw_weights = [w * beauty_types.bias(beauty_key, "jaw", v)
+                   for v, w in zip(jaw_values, jaw_weights)]
     jaw = pick("jaw", face_rng_for("jaw"), jaw_values, jaw_weights)
     nose_values, nose_weights = (race_field(race_key, NOSE, RACE_NOSES)
                                  if race_key else _weighted(NOSE))
+    nose_weights = [w * beauty_types.bias(beauty_key, "nose", v)
+                    for v, w in zip(nose_values, nose_weights)]
     nose = pick("nose", face_rng_for("nose"), nose_values, nose_weights)
     mouth_values, mouth_weights = (race_field(race_key, MOUTH, RACE_MOUTH)
                                    if race_key else _weighted(MOUTH))
+    mouth_weights = [w * beauty_types.bias(beauty_key, "mouth", v)
+                     for v, w in zip(mouth_values, mouth_weights)]
     mouth = pick("mouth", face_rng_for("mouth"), mouth_values, mouth_weights)
     brow_values, brow_weights = _weighted(BROWS)
+    brow_weights = [w * beauty_types.bias(beauty_key, "brows", v)
+                    for v, w in zip(brow_values, brow_weights)]
     brows = pick("brows", face_rng_for("brows"), brow_values, brow_weights)
     eye_values, eye_weights = (race_field(race_key, EYE_SHAPES, RACE_EYES)
                                if race_key else _weighted(EYE_SHAPES))
+    eye_weights = [w * beauty_types.bias(beauty_key, "eye_shape", v)
+                   for v, w in zip(eye_values, eye_weights)]
     eye_shape = pick("eye_shape", face_rng_for("eye_shape"),
                      eye_values, eye_weights)
     eye_colour = pick("eye_color", face_rng_for("eye_color"),
@@ -1148,6 +1169,7 @@ def draw(
         mark = pins["mark"] or None
     if "attractiveness" in pins:
         score = max(1.0, min(10.0, _score_value(pins["attractiveness"])))
+    beauty_key = pins.get("beauty", beauty_key)
 
     pronoun, possessive = PRONOUNS[persona]
     band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 9.5 else 3
@@ -1185,7 +1207,12 @@ def draw(
         "attr_score": round(score, 1),
         "attr_band": ATTR_BANDS[band],
         "attr_anchor": ATTR_ANCHORS[persona][band],
-        "symmetry": SYMMETRY[band],
+        "beauty": beauty_key,
+        "beauty_phrase": beauty_spec["phrase"] if persona == "woman" else "",
+        "symmetry": (beauty_spec["symmetry"] if persona == "woman" and band >= 2
+                     else SYMMETRY[band]),
+        "expression": beauty_spec["expression"],
+        "makeup": beauty_spec["makeup"],
     }
     meta["anchors"] = anchors(meta)
     return meta
@@ -1282,7 +1309,8 @@ def default_background(persona: str) -> str:
 def subject(meta: Mapping[str, object], role: Optional[str] = None,
             race_in_prompt: bool = True) -> str:
     """The one variable paragraph of the prompt."""
-    face = "; ".join([str(meta["attr_anchor"]), str(meta["symmetry"])]) + (
+    beauty = str(meta.get("beauty_phrase") or meta["attr_anchor"])
+    face = "; ".join([beauty, str(meta["symmetry"])]) + (
         ", " + ", ".join([str(meta["jaw"]), str(meta["nose"]), str(meta["mouth"]),
                           str(meta["brows"]),
                           f"{meta['eye_shape']} {meta['eye_color']} eyes",
@@ -1300,7 +1328,8 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
         f"Create a photorealistic professional media-day headshot of {who}. "
         f"The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
         f"with {meta['tone']} skin and a {meta['undertone']} undertone, "
-        f"{skin}{mark}{meta['hair']}{facial}. Build: {meta['build']}."
+        f"{skin}{mark}{meta['hair']}{facial}. Makeup: {meta['makeup']}. "
+        f"Build: {meta['build']}."
     )
 
 
@@ -1322,6 +1351,7 @@ def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
         survive=tuple(meta["anchors"]) if reference_labels else (),
         background=background,
         framing=framing,
+        expression=str(meta.get("expression") or "") or None,
     )
 
 
@@ -1483,6 +1513,7 @@ def _draw_once(args, slug: str, field_versions: dict) -> dict:
         race=getattr(args, "race", None),
         field_versions=field_versions,
         body_fat=getattr(args, "body_fat", None),
+        beauty=getattr(args, "beauty", None),
         pools=_pools(getattr(args, "only", [])),
     )
     if args.height:
@@ -1647,6 +1678,8 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                              "jaw, nose, mouth, brows, eye_shape, eye_color, "
                              "cheekbones, skin, mark, age_cue, attractiveness, "
                              "body_fat")
+    parser.add_argument("--beauty", choices=tuple(beauty_types.TYPES),
+                        help="force a baddie type (default: drawn)")
     parser.add_argument("--attr", metavar="1-10|plain|average|notable|model",
                         help="pin the attractiveness score (same as "
                              "--pin attractiveness=...)")
