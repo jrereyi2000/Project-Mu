@@ -212,9 +212,9 @@ def audit_mod_bytes(data, *, mod_name, new_build, listing=None, expected_collect
             elif scope and scope.get("complete"):
                 # Filtered find (e.g. pattern "a*"): only targets matching the glob are in
                 # scope; every out-of-scope target stays unchecked, never BROKEN.
-                pattern = scope.get("pattern")
+                normalized_pattern = scope.get("pattern")
                 checked_names = sorted(n for n in targets[kind]
-                                       if _scope_matches(n, pattern))
+                                       if _scope_match_normalized(n, normalized_pattern))
                 allowed_set = view.get("kinds", {}).get(kind, set())
             else:
                 continue
@@ -281,18 +281,26 @@ def _normalize_scope_pattern(pattern):
     return str(pattern or "").replace("\\", "/").strip().lstrip("/").lower()
 
 
-def _scope_matches(name, pattern):
-    """Whether a target name falls inside a find pattern (harness ``MakeMatcher`` rule).
-
-    No ``*`` or ``?`` means a substring match; otherwise ``*`` matches any run and ``?`` one
-    character. Brackets are literal (``fnmatch`` would read them as a character class).
-    """
-    p = _normalize_scope_pattern(pattern)
+def _scope_match_normalized(name, normalized_pattern):
+    """Match a target name against an already-normalised find pattern (harness MakeMatcher)."""
+    p = normalized_pattern or ""
     n = str(name).lower()
     if "*" not in p and "?" not in p:
         return p in n
     regex = re.escape(p).replace(r"\*", ".*").replace(r"\?", ".")
     return re.fullmatch(regex, n) is not None
+
+
+def _scope_matches(name, pattern):
+    """Whether a target name falls inside a find pattern (harness ``MakeMatcher`` rule).
+
+    No ``*`` or ``?`` means a substring match; otherwise ``*`` matches any run and ``?`` one
+    character. Brackets are literal (``fnmatch`` would read them as a character class).
+    Normalisation happens once here; ``_parse_find_doc`` stores the normalised pattern in scope
+    and audit checks call ``_scope_match_normalized`` so a pattern such as ``"/ a*"`` is not
+    stripped a second time.
+    """
+    return _scope_match_normalized(name, _normalize_scope_pattern(pattern))
 
 
 def _parse_find_doc(doc):

@@ -7,12 +7,17 @@ coordination store in read-only URI mode; never claims, renews or writes anythin
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import io
 import os
+import re
 import sqlite3
 import subprocess
 from pathlib import Path
 
+from pipeline.gpu_queue import process_check
+from tools.mmc_harness import win_hidden
 from tools.mod_update_watch import utc_now
 
 BUSY_PROCESS_PATTERNS = (
@@ -22,6 +27,10 @@ BUSY_PROCESS_PATTERNS = (
     ("pipeline.watch_save", "pipeline.watch_save is running"),
     ("madden_pilot", "a madden_pilot job is running"),
     ("tools/madden_pilot", "a madden_pilot job is running"),
+)
+BUSY_JOB_MODULES = (
+    ("pipeline.watch_save", "pipeline/watch_save", "pipeline.watch_save is running"),
+    ("tools.madden_pilot", "tools/madden_pilot", "a madden_pilot job is running"),
 )
 BUSY_LEASE_KINDS = {"madden_launch", "harness"}
 
@@ -115,6 +124,52 @@ def lease_busy_reasons(coord_snapshot, *, self_label="mod-update-watcher", now=N
     return reasons
 
 
+def _exe_name_hit(low, exe):
+    """Match an executable name on a token boundary (CSV, path+args, quoted ps args).
+
+    Rejects embedded or suffixed names such as ``NotMadden27.exe`` and ``Madden27.exe.txt``.
+    """
+    pattern = r"""(?:^|[/"\s'])%s(?=$|["\s,'])""" % re.escape(exe)
+    return re.search(pattern, low) is not None
+
+
+def _command_targets_job(text, module, script_marker):
+    """Whether a command line actually runs ``module`` (or its script path), not merely mentions it.
+
+    Matches ``python -m <module>`` or an interpreter/direct invocation whose script path is the
+    command's own argument, so an agent prompt quoting ``tools/madden_pilot`` is not a running job.
+    """
+    tokens = text.lower().replace("\\", "/").split()
+    if not tokens:
+        return False
+    first = tokens[0].strip("'\"")
+    if script_marker in first:
+        return True
+    base = first.rsplit("/", 1)[-1]
+    if not (base == "py" or base.startswith("python") or base.startswith("pypy")):
+        return False
+    index = 1
+    while index < len(tokens):
+        token = tokens[index].strip("'\"")
+        if token == "-m":
+            if index + 1 < len(tokens) and tokens[index + 1].strip("'\"") == module:
+                return True
+            index += 2
+            continue
+        if token.startswith("-m") and len(token) > 2:
+            if token[2:].strip("'\"") == module:
+                return True
+            index += 1
+            continue
+        if token in ("-c", "-"):
+            return False
+        if token.startswith("-"):
+            index += 1
+            continue
+        return script_marker in token
+    return False
+
+
 def process_busy_reasons(processes):
     reasons = []
     for proc in processes or []:
@@ -123,32 +178,102 @@ def process_busy_reasons(processes):
         else:
             text = str(proc)
         low = text.lower().replace("\\", "/")
-        base = low.rsplit("/", 1)[-1]
         for pattern, reason in BUSY_PROCESS_PATTERNS:
-            if pattern in ("madden27.exe", "mmcmodmanager.exe", "mmcharness.exe"):
-                hit = base == pattern or low.endswith("/" + pattern) or pattern in low.split()
+            if pattern.endswith(".exe"):
+                hit = _exe_name_hit(low, pattern)
             else:
-                hit = pattern in low
+                continue
             if hit and reason not in reasons:
+                reasons.append(reason)
+        for module, script_marker, reason in BUSY_JOB_MODULES:
+            if _command_targets_job(text, module, script_marker) and reason not in reasons:
                 reasons.append(reason)
     return reasons
 
 
-def collect_processes():
-    """Best-effort local process command lines for the PC-busy check.
+def _find_tasklist_exe():
+    """Locate tasklist.exe on Windows or WSL2 (shared with pipeline.gpu_queue.process_check)."""
+    return process_check._find_tasklist_exe()
 
-    Returns a list of process strings, or ``None`` when the list could not be collected
-    (the caller must treat ``None`` as unavailable, never as "nothing is running").
-    """
+
+def _looks_like_error_text(text):
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines:
+        return False
+    first = lines[0].lower()
+    return first.startswith(("error:", "error ", "ps:", "tasklist:", "usage:"))
+
+
+def _parse_tasklist_csv(output):
+    """Parse tasklist ``/FO CSV /NH`` output into image names; None if it is not a real list."""
+    if not isinstance(output, str) or not output.strip() or _looks_like_error_text(output):
+        return None
     try:
-        cmd = (["tasklist", "/FO", "CSV", "/NH"] if os.name == "nt"
-               else ["ps", "-eo", "args="])
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
+        rows = list(csv.reader(io.StringIO(output)))
+    except csv.Error:
+        return None
+    names = []
+    for row in rows:
+        if not row or not any(cell.strip() for cell in row):
+            continue
+        if len(row) < 2:
+            return None
+        name = row[0].strip()
+        if not name or name.lower().startswith(("error:", "error ")):
+            return None
+        names.append(name)
+    return names or None
+
+
+def _collect_windows_processes():
+    """Read the Windows process list via tasklist.exe, launched hidden (no console focus steal)."""
+    exe = _find_tasklist_exe()
+    if not exe:
+        return None
+    try:
+        proc = win_hidden.hidden_run([exe, "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                                      timeout=10)
     except Exception:  # noqa: BLE001 - an unreadable process list means unavailable
         return None
-    if proc.returncode != 0:
+    if proc is None or getattr(proc, "returncode", 1) != 0:
         return None
-    return [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+    stdout = getattr(proc, "stdout", None)
+    if not isinstance(stdout, str):
+        return None
+    return _parse_tasklist_csv(stdout)
+
+
+def _collect_posix_processes():
+    """Read Linux-side command lines (watch_save / madden_pilot), which tasklist cannot show."""
+    try:
+        proc = subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True, timeout=10,
+                              check=False)
+    except Exception:  # noqa: BLE001 - an unreadable process list means unavailable
+        return None
+    if proc is None or getattr(proc, "returncode", 1) != 0:
+        return None
+    stdout = getattr(proc, "stdout", None)
+    if not isinstance(stdout, str) or _looks_like_error_text(stdout):
+        return None
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    return lines or None
+
+
+def collect_processes():
+    """Collect Windows (tasklist.exe CSV) and Linux (ps) process lists for the PC-busy check.
+
+    Returns a combined list of process names/command lines, or ``None`` when either source is
+    missing, empty, unreadable or failed (the caller must treat ``None`` as unavailable, never as
+    "nothing is running"). On WSL a Linux-only ps cannot see a game JR opened by hand, so the
+    Windows list is required on every platform.
+    """
+    windows = _collect_windows_processes()
+    if windows is None:
+        return None
+    posix = _collect_posix_processes()
+    if posix is None:
+        return None
+    return windows + posix
 
 
 def check_pc_busy(

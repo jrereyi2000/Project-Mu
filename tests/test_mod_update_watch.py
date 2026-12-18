@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import struct
+import subprocess
 import time
 from unittest.mock import patch
 
@@ -789,7 +790,8 @@ def test_tick_live_probe_gated_by_all_busy_sources_and_timeout_reason(tmp_path, 
                                     builds_dir=builds, coord_snapshot=free)
         assert res_default["status"] == "HINT_UNCONFIRMED" and probe.call_count == 0
     # check-pc uses the same fail-closed configured-source check
-    rc = cli.main(["check-pc", "--coord-db", str(tmp_path / "absent.db"), "--json"])
+    with patch.object(coord, "collect_processes", return_value=[]):
+        rc = cli.main(["check-pc", "--coord-db", str(tmp_path / "absent.db"), "--json"])
     assert rc == 1
     out = json.loads(capsys.readouterr().out)
     assert out["busy"] is True and out["coord_available"] is False
@@ -1580,11 +1582,12 @@ def test_deferred_confirmed_tick_texts_and_cli_state_skip(tmp_path, capsys):
     # CLI text names the deferred skip, not dry_run
     new_info_path = tmp_path / "new_info_text.json"
     new_info_path.write_text(json.dumps(new_info), encoding="utf-8")
-    rc = cli.main(["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
-                   "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
-                   "--config", meta["config_path"], "--mods-dir", str(mods),
-                   "--builds-dir", str(builds), "--state", str(state_path),
-                   "--info-json", str(new_info_path), "--save-state", "--apply"])
+    with patch.object(coord, "collect_processes", return_value=[]):
+        rc = cli.main(["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+                       "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+                       "--config", meta["config_path"], "--mods-dir", str(mods),
+                       "--builds-dir", str(builds), "--state", str(state_path),
+                       "--info-json", str(new_info_path), "--save-state", "--apply"])
     out = capsys.readouterr().out
     assert rc == 0 and "DEFERRED_PC_BUSY" in out
     assert "state not written: deferred" in out
@@ -1613,3 +1616,162 @@ def test_check_pc_exit_code_and_process_unavailable(tmp_path, capsys):
     assert rc == 1
     assert "pc_busy: True" in out_text and "(free)" not in out_text
     assert "processes available: False" in out_text
+
+
+def _proc_done(stdout, rc=0):
+    return subprocess.CompletedProcess(["fake"], rc, stdout, "")
+
+
+def _patch_collector(tasklist_result, ps_result, tasklist_exe="/mnt/c/Windows/System32/tasklist.exe"):
+    """Patch the two real collector sources (Windows tasklist hidden launcher + Linux ps)."""
+    seen = []
+
+    def hidden(argv, **kwargs):
+        seen.append(("win", list(argv)))
+        if isinstance(tasklist_result, BaseException):
+            raise tasklist_result
+        return tasklist_result
+
+    def run(cmd, **kwargs):
+        seen.append(("posix", list(cmd)))
+        if isinstance(ps_result, BaseException):
+            raise ps_result
+        return ps_result
+
+    return (
+        patch.object(coord, "_find_tasklist_exe", return_value=tasklist_exe),
+        patch.object(coord.win_hidden, "hidden_run", side_effect=hidden),
+        patch.object(coord.subprocess, "run", side_effect=run),
+        seen,
+    )
+
+
+def test_collect_processes_reads_tasklist_and_ps_both_required(tmp_path, capsys):
+    row = lambda name: f'"{name}","4321","Console","1","2,000,000 K"'
+    clean_win = row("System") + "\n" + row("svchost.exe") + "\n"
+    clean_ps = _proc_done("/sbin/init\npython3 -m tools.mod_update_watch tick --probe-harness\n")
+    win_busy = _proc_done(clean_win + row("Madden27.exe") + "\n")
+    free_coord = make_coord_db(tmp_path / "free_collector.db", [])
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    cli_args = ["tick", "--game-dir", meta["game_dir"], "--ea-log-dir", meta["ea_log_dir"],
+                "--manager-dir", meta["manager_dir"], "--editor-dir", meta["editor_dir"],
+                "--config", meta["config_path"], "--mods-dir", str(mods),
+                "--builds-dir", str(builds), "--state", str(state_path),
+                "--coord-db", str(free_coord), "--probe-harness", "--json"]
+
+    # Both sources healthy and clean: tasklist is launched hidden with CSV args, one opt-in probe.
+    p_exe, p_hidden, p_ps, seen = _patch_collector(_proc_done(clean_win), clean_ps)
+    with p_exe, p_hidden, p_ps, patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+        collected = coord.collect_processes()
+        assert "System" in collected and "svchost.exe" in collected
+        assert any("tools.mod_update_watch" in line for line in collected)
+        assert seen[0][0] == "win" and seen[0][1][1:] == ["/FO", "CSV", "/NH"]
+        assert seen[1][0] == "posix" and seen[1][1][0] == "ps"
+        assert coord.process_busy_reasons(collected) == []
+        rc = cli.main(cli_args)
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and probe.call_count == 1 and out["status"] == "UPDATE_CONFIRMED_READY"
+
+    # A Windows program opened by hand is seen even though ps shows only Linux processes.
+    for exe in ("Madden27.exe", "MMCModManager.exe", "MmcHarness.exe"):
+        p_exe, p_hidden, p_ps, _ = _patch_collector(_proc_done(clean_win + row(exe) + "\n"),
+                                                     clean_ps)
+        with p_exe, p_hidden, p_ps, patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+            assert any(exe in reason for reason in coord.process_busy_reasons(coord.collect_processes()))
+            rc = cli.main(cli_args)
+            out = json.loads(capsys.readouterr().out)
+            assert rc == 0 and probe.call_count == 0 and out["status"] == "DEFERRED_PC_BUSY"
+            rc_pc = cli.main(["check-pc", "--coord-db", str(free_coord), "--json"])
+            out_pc = json.loads(capsys.readouterr().out)
+            assert rc_pc == 1 and out_pc["busy"] is True
+            assert any(exe in reason for reason in out_pc["reasons"])
+
+    # Both healthy and clean through check-pc: exit 0.
+    p_exe, p_hidden, p_ps, _ = _patch_collector(_proc_done(clean_win), clean_ps)
+    with p_exe, p_hidden, p_ps:
+        rc_pc = cli.main(["check-pc", "--coord-db", str(free_coord), "--json"])
+    out_pc = json.loads(capsys.readouterr().out)
+    assert rc_pc == 0 and out_pc["busy"] is False and out_pc["processes_available"] is True
+
+    # Missing tasklist.exe with a healthy ps, or either source failed/empty/error/None: unavailable.
+    failures = [
+        _proc_done(""), _proc_done("\n  \n"), _proc_done(None), _proc_done("x", rc=1),
+        _proc_done("ERROR: The RPC server is unavailable."), _proc_done("ps: cannot read"),
+        subprocess.TimeoutExpired("cmd", 10), OSError("missing exe"),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"), _proc_done(b"bytes"),
+    ]
+    healthy_ps = clean_ps
+    for bad in failures:
+        p_exe, p_hidden, p_ps, _ = _patch_collector(bad, healthy_ps)
+        with p_exe, p_hidden, p_ps:
+            assert coord.collect_processes() is None
+    # missing tasklist with healthy ps
+    p_exe, p_hidden, p_ps, _ = _patch_collector(_proc_done(clean_win), clean_ps, tasklist_exe=None)
+    with p_exe, p_hidden, p_ps:
+        assert coord.collect_processes() is None
+        with patch.object(tick, "_probe_harness", return_value=new_info) as probe:
+            rc = cli.main(cli_args)
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and probe.call_count == 0 and out["status"] == "DEFERRED_PC_BUSY"
+    # tasklist healthy but ps failed/empty/error/None: unavailable
+    for bad in failures:
+        p_exe, p_hidden, p_ps, _ = _patch_collector(_proc_done(clean_win), bad)
+        with p_exe, p_hidden, p_ps:
+            assert coord.collect_processes() is None
+
+
+def test_process_busy_reasons_matches_exe_boundaries_and_job_invocations():
+    row = '"Madden27.exe","4321","Console","1","2,000,000 K"'
+    busy = [
+        "Madden27.exe",
+        "madden27.exe -x",
+        "C:\\G\\Madden NFL 27\\Madden27.exe",
+        "C:\\G\\Madden NFL 27\\Madden27.exe -dataPath ModData",
+        '"C:\\G\\Madden27.exe" -dataPath x',
+        "/mnt/c/t/MmcHarness.exe info",
+        row,
+        "/opt/MMC/MMCModManager.exe --launch Mu Test",
+        "python3 -m pipeline.watch_save",
+        "python3 -m tools.madden_pilot launch",
+        "python3 /home/jrereyi/Project-Mu/tools/madden_pilot/agent.py",
+        "./tools/madden_pilot/run.py",
+        "python3 ./pipeline/watch_save.py",
+    ]
+    for proc in busy:
+        assert coord.process_busy_reasons([proc]), proc
+    idle = [
+        "notepad.exe",
+        "NotMadden27.exe",
+        "C:/Games/NotMadden27.exe",
+        "vim Madden27.exe.txt",
+        "claude --prompt 'read tools/madden_pilot docs'",
+        "claude --prompt 'check pipeline.watch_save docs'",
+        "grep -n tools/madden_pilot docs/reference/MADDEN_PILOT.md",
+    ]
+    for proc in idle:
+        assert coord.process_busy_reasons([proc]) == [], proc
+    reasons = coord.process_busy_reasons(["Magick Madden27.exe", "/x/MMCModManager.exe",
+                                          "C:/x/MmcHarness.exe", "python3 -m pipeline.watch_save",
+                                          "python3 -m tools.madden_pilot launch"])
+    assert "Madden27.exe is running" in reasons
+    assert "MMCModManager.exe is running" in reasons
+    assert "MmcHarness.exe is running" in reasons
+    assert "pipeline.watch_save is running" in reasons
+    assert "a madden_pilot job is running" in reasons and len(reasons) == 5
+
+
+def test_scope_pattern_normalised_once_for_leading_slash_space():
+    assert not compat._scope_matches("a", "/ a*")
+    assert not compat._scope_matches("a_gone", " / a* ")
+    assert compat._scope_matches("a", "a*")
+    listing = compat.load_asset_listing({
+        "ok": True, "pattern": "/ a*", "count": 1, "truncated": False,
+        "matches": [{"name": "present/asset", "kind": "ebx"}],
+    })
+    mod = make_mod_bytes(game_version=BUILD_NEW, ebx_targets=("a_gone",))
+    rec = compat.audit_mod_bytes(mod, mod_name="lead_space.fbmod", new_build=BUILD_NEW,
+                                 listing=listing)
+    assert rec["missing"] == {} and rec["verdict"] == "OK"
+    assert rec["target_presence"] == "UNCHECKED"
+    assert compat._scope_matches("a", "/   a*") is False
+    assert compat._scope_matches("common/ui/x", "/common/ui/*")
