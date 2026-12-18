@@ -579,5 +579,145 @@ class StepCliTests(unittest.TestCase):
         self.assertIs(StepState.load(r3).get("franchise_verified"), False)
 
 
+class T22SteppedTileGuardTests(unittest.TestCase):
+    """M-5898 MED-1: the stepped engine refuses a crossed or unconfirmed --franchise tile."""
+
+    def setUp(self):
+        from tools.madden_pilot.__main__ import ScriptedMadden
+        from tools.madden_pilot.screens import load_catalog
+        from tests.test_madden_pilot_jobs import _file_header, _saves_folder
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.cat = load_catalog()
+        self.saves = _saves_folder(self.root, {"CAREER-TUNE-X": b"w1", "CAREER-TUNE-Y": b"w1"})
+        self.patches = [
+            mock.patch.object(jobs, "_save_header", _file_header),
+            mock.patch.object(jobs, "saves_dir", lambda: self.saves),
+            mock.patch.object(navigate, "send_notice", lambda *a, **k: None),
+        ]
+        for p in self.patches:
+            p.start()
+        self.fake_cls = ScriptedMadden
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        self._tmp.cleanup()
+
+    def _kw(self, fake):
+        return dict(driver=fake, catalog=self.cat, watcher=lambda: False,
+                    sleep=fake.sleep, clock=fake.clock,
+                    highlight_reader=lambda frame, labels, spec: fake.highlight)
+
+    def _fake(self, start="HUB_GAMEDAY", week=1, tiles=("TUNE-X", "TUNE-Y")):
+        return self.fake_cls(self.cat, start=start, year=2026, week=week, tiles=tiles,
+                             out=lambda *a: None)
+
+    def test_step_start_refuses_a_crossed_tune_pair_with_no_state_or_keys(self):
+        for persisted in (None, "TUNE-Y"):
+            with self.subTest(persisted=persisted):
+                run = self.root / f"crossed-{persisted}"
+                if persisted:
+                    navigate.write_loaded_franchise(navigate.loaded_state_path(run), persisted)
+                fake = self._fake()
+                res = step_advance.start_step_session(
+                    "advance", "CAREER-TUNE-X", run, franchise="TUNE-Y",
+                    folder=str(self.saves), **self._kw(fake))
+                self.assertEqual(res["status"], "refused", res)
+                self.assertIn("crossed save and franchise", res["why"])
+                self.assertEqual(fake.keys, [])
+                self.assertFalse((run / STATE_FILE).exists())
+
+    def test_hand_written_crossed_state_refuses_every_action_and_keeps_files(self):
+        run = self.root / "tampered"
+        state = StepState.new(run, "advance", "CAREER-TUNE-X")
+        state.set(loaded_franchise="TUNE-Y", franchise_verified=True)
+        state.save()
+        before = {p.name: p.read_bytes() for p in self.saves.iterdir()}
+        auto = self.saves / "CAREER-TUNE-X-AUTOSAVE"
+        auto.write_bytes(b"w2")
+        fake = self._fake()
+        for action, opts in (("sim-chunk", {"kind": "week"}),
+                             ("sim-chunk", {"kind": "autosave-copy"}),
+                             ("finish", {})):
+            with self.subTest(action=action, opts=opts):
+                res = step_advance.execute_step(run, action, folder=str(self.saves),
+                                                **opts, **self._kw(fake))
+                self.assertEqual(res["status"], "refused", res)
+                self.assertIn("crossed save and franchise", res["why"])
+        self.assertEqual(fake.keys, [])
+        self.assertEqual({p.name: p.read_bytes() for p in self.saves.iterdir()
+                          if p.name != auto.name}, before)
+        self.assertEqual(auto.read_bytes(), b"w2")
+
+    def test_cli_advance_default_and_auto_and_step_start_all_refuse_crossed_pair(self):
+        import os
+        with mock.patch.dict(os.environ, {"MADDEN_SAVES_DIR": str(self.saves)}):
+            for argv in (
+                ["advance", "--save", "CAREER-TUNE-X", "--franchise", "TUNE-Y", "--dry-run",
+                 "--run-dir", str(self.root / "cli-step")],
+                ["advance", "--save", "CAREER-TUNE-X", "--franchise", "TUNE-Y", "--dry-run",
+                 "--auto", "--run-dir", str(self.root / "cli-auto")],
+                ["step-start", "--mode", "advance", "--save", "CAREER-TUNE-X",
+                 "--franchise", "TUNE-Y", "--dry-run", "--run-dir", str(self.root / "cli-start")],
+            ):
+                with self.subTest(argv=argv):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                        rc = cli.main(argv)
+                    self.assertEqual(rc, 1, out.getvalue())
+                    self.assertIn("refused", out.getvalue().lower())
+
+    def test_unverified_in_place_advance_refuses_to_sim_before_any_key(self):
+        run = self.root / "unverified"
+        fake = self._fake()
+        res = step_advance.start_step_session(
+            "advance", "CAREER-TUNE-X", run, franchise="TUNE-X",
+            folder=str(self.saves), **self._kw(fake))
+        self.assertEqual(res["status"], "handback", res)
+        self.assertIs(StepState.load(run).get("franchise_verified"), False)
+        keys_before = list(fake.keys)
+        with mock.patch.object(jobs, "_sim_one_week",
+                               side_effect=AssertionError("simmed an unconfirmed tile")):
+            out = step_advance.execute_step(run, "sim-chunk", kind="week",
+                                            folder=str(self.saves), **self._kw(fake))
+        self.assertEqual(out["status"], "refused", out)
+        self.assertIn("no confirmed tile for TUNE-X", out["why"])
+        self.assertEqual(fake.keys, keys_before)
+
+    def test_confirmed_matching_tile_sims_once_and_tile_spellings_match(self):
+        for franchise in ("TUNE-X", "CAREER-TUNE-X", "career-tune-x"):
+            with self.subTest(franchise=franchise):
+                run = self.root / f"ok-{franchise.replace('-', '_')}"
+                navigate.write_loaded_franchise(navigate.loaded_state_path(run), "TUNE-X")
+                fake = self._fake()
+                res = step_advance.start_step_session(
+                    "advance", "CAREER-TUNE-X", run, franchise=franchise,
+                    folder=str(self.saves), **self._kw(fake))
+                self.assertEqual(res["status"], "handback", res)
+                self.assertIs(StepState.load(run).get("franchise_verified"), True)
+                calls = []
+                with mock.patch.object(jobs, "_sim_one_week",
+                                       side_effect=lambda *a, **k: calls.append(1) or 1.0):
+                    out = step_advance.execute_step(run, "sim-chunk", kind="week",
+                                                    folder=str(self.saves), **self._kw(fake))
+                self.assertEqual(out["status"], "handback", out)
+                self.assertEqual(calls, [1])
+
+    def test_session_without_franchise_flag_still_sims(self):
+        run = self.root / "self-load"
+        fake = self._fake(start="HUB_WEEKLY")
+        res = step_advance.start_step_session(
+            "advance", "CAREER-TUNE-X", run, folder=str(self.saves), **self._kw(fake))
+        self.assertEqual(res["status"], "handback", res)
+        calls = []
+        with mock.patch.object(jobs, "_sim_one_week",
+                               side_effect=lambda *a, **k: calls.append(1) or 1.0):
+            out = step_advance.execute_step(run, "sim-chunk", kind="week",
+                                            folder=str(self.saves), **self._kw(fake))
+        self.assertEqual(out["status"], "handback", out)
+        self.assertEqual(calls, [1])
+
+
 if __name__ == "__main__":
     unittest.main()

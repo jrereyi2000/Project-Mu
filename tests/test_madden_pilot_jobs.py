@@ -7034,6 +7034,29 @@ def test_m5756_crossed_save_and_franchise_refused_before_any_action(
         assert (folder / "CAREER-TUNE-Y").read_bytes() == b"w1"
 
 
+@pytest.mark.parametrize("job_name", ["sim", "watch"])
+def test_m5898_sim_and_watch_refuse_crossed_tune_pair_before_any_action(
+        tmp_path, notices, monkeypatch, job_name):
+    """M-5898 MED-1: jobs.sim_season and jobs.watch_game share advance's crossed-pair refusal."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1", "CAREER-TUNE-Y": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X", "TUNE-Y"))
+    pilot = _save_pilot(tmp_path, fake, initial_loaded_franchise="TUNE-Y")
+    if job_name == "sim":
+        out = jobs.sim_season(pilot, save="CAREER-TUNE-X", franchise="TUNE-Y", to="week 3",
+                              watcher=lambda: False, folder=folder,
+                              save_shas=tmp_path / "shas.json", quit=False, preflight=False)
+    else:
+        out = jobs.watch_game(pilot, save="CAREER-TUNE-X", franchise="TUNE-Y",
+                              hold_seconds=2, watcher=lambda: False, folder=folder,
+                              save_shas=tmp_path / "shas.json")
+    assert out["status"] == "refused", out
+    assert "crossed save and franchise" in out["why"], out
+    assert fake.keys == [] and pilot.loaded_franchise == "TUNE-Y"
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"w1"
+    assert (folder / "CAREER-TUNE-Y").read_bytes() == b"w1"
+
+
 def test_m5640_valid_draft_control_navigates_after_confirmed_proofs(tmp_path, notices,
                                                                     monkeypatch):
     """M-5640 control: a confirmed tile and a readable live named save still take the Z tab walk

@@ -526,3 +526,135 @@ def test_clean_archive_false_positive_replay_for_g1_categories():
         result = groundedness.analyze(row["text"], row["evidence"])
         findings.extend(i for i in result["issues"] if i.get("category") in categories)
     assert findings == []
+
+
+SECOND_ARCHIVE_RESULTS = (Path(__file__).resolve().parent.parent / "verify_output" /
+                          "model_compare" / "20261217_model_cast_blind" / "results.jsonl")
+
+
+def _second_archive_sentence(sentence: str):
+    rows = [json.loads(line) for line in SECOND_ARCHIVE_RESULTS.read_text().splitlines()
+            if line.strip()]
+    for row in rows:
+        if sentence in row["text"]:
+            return groundedness.analyze(sentence, row["evidence"])
+    raise AssertionError(f"sentence not found in second archive: {sentence}")
+
+
+@pytest.mark.skipif(not SECOND_ARCHIVE_RESULTS.exists(), reason="second archived run not present")
+def test_second_archive_false_positives_are_silent():
+    """M-5898 LOW-5: passive `outscored by` is not a win, and `fell down 14-3` is not a final."""
+    cats = {"game_result", "standings"}
+    for sentence in (
+        "The Patriots are 8-8 while getting outscored by 72, and **Drake Maye** threw for 94 "
+        "yards in a 34-6 loss to Arizona.",
+        "- The **Vikings** walked into San Francisco, fell down 14-3, and just... refused.",
+    ):
+        res = _second_archive_sentence(sentence)
+        assert [i for i in res["issues"] if i.get("category") in cats] == [], sentence
+
+
+# ------------------------------------------------------------------------------------ M-5898 MED-2
+
+SCHED_2035 = (
+    '\nTOOL get_team_season_schedule(team_identifier="NYJ", season=2035):\n'
+    '{"team": "New York Jets", "season": 2035, "record": "10-7", "points_for": 400, '
+    '"points_against": 380, "point_differential": "+20", "season_schedule": ['
+    '{"week": 3, "matchup": "vs Tennessee Titans (ID: 13)", "outcome": "W 31-10", '
+    '"status": "COMPLETED"}]}\n')
+HIST_2035 = (
+    '\nTOOL get_team_history(team_identifier="NYJ"):\n'
+    '{"team": "New York Jets", "seasons": [{"season": 2035, "wins": 10, "losses": 7, '
+    '"ties": 0, "points_for": 400, "points_against": 380, "division_place": 2, '
+    '"awards": []}], "totals": {}}\n')
+STAND_2035 = (
+    '\nTOOL get_season_standings(season=2035):\n'
+    '{"season": 2035, "standings": {"AFC East": ['
+    '{"team": "New England Patriots", "record": "12-5"}, '
+    '{"team": "New York Jets", "record": "10-7"}]}}\n')
+NOSEASON_BOX = (
+    'TOOL get_game_box_score(game_id=4082):\n'
+    '{"matchup": "Titans 24 @ Jets 21", "week": 17, "key_performances": []}\n')
+
+
+def _g1_issues(sentence, evidence):
+    return [i for i in groundedness.analyze(sentence, evidence)["issues"]
+            if i.get("category") in ("game_result", "standings")]
+
+
+def test_unattached_season_words_do_not_flag_correct_two_season_claims():
+    """M-5898 2a: a season word in another clause must not scope the claim to the wrong season."""
+    cases = [
+        (BRIEF_EVIDENCE + SCHED_2035, "After missing the playoffs last season, the Jets are 8-8."),
+        (BRIEF_EVIDENCE + HIST_2035, "After missing the playoffs last season, the Jets are 8-8."),
+        (BRIEF_EVIDENCE + STAND_2035, "After missing the playoffs last season, the Jets are 8-8."),
+        (BRIEF_EVIDENCE + STAND_2035,
+         "The Jets, who added three starters from the 2035 draft class, are 8-8."),
+        (BRIEF_EVIDENCE + STAND_2035,
+         "The Jets lead the AFC East a year after the 2035 collapse."),
+        (BRIEF_EVIDENCE + STAND_2035,
+         "After finishing second last season, the Jets lead the AFC East."),
+        (BRIEF_EVIDENCE + STAND_2035,
+         "The Jets have a plus-63 point differential, up from last season."),
+        (BRIEF_EVIDENCE + SCHED_2035,
+         "The Titans avenged last season's defeat and beat the Jets 24-21."),
+        (BRIEF_EVIDENCE + SCHED_2035,
+         "Last season's doormats, the Titans beat the Jets 24-21."),
+        (BRIEF_EVIDENCE + SCHED_2035,
+         "The Titans beat the Jets 24-21 behind 2035 first-rounder Bo Hall."),
+    ]
+    for evidence, sentence in cases:
+        assert _g1_issues(sentence, evidence) == [], sentence
+
+
+def test_wrong_finals_and_unattached_season_records_are_still_flagged():
+    """M-5898 2b: score nouns, parenthesized finals and impossible records are not team records,
+    and an unattached season word still flags a claim wrong in every season."""
+    cases = [
+        (BRIEF_EVIDENCE, "The 31-10 Titans victory over the Jets was ugly."),
+        (BRIEF_EVIDENCE, "A 31-10 Titans win over the Jets sealed it."),
+        (BRIEF_EVIDENCE, "Titans 31-10 Jets final: the Titans won."),
+        (BRIEF_EVIDENCE, "The Titans beat the Jets (31-10)."),
+        (BRIEF_EVIDENCE, "The Titans beat the Jets (final score 31-10)."),
+        (BRIEF_EVIDENCE, "The Titans beat the Jets (31-10 in Week 17)."),
+        (BRIEF_EVIDENCE, "The Titans beat the Jets 31-10 behind 2035 draft pick Bo Hall."),
+        (BRIEF_EVIDENCE,
+         "The Titans beat the Jets 31-10 and will look back on last season's loss."),
+        (BRIEF_EVIDENCE + SCHED_2035,
+         "The Titans, who missed the playoffs last season, beat the Jets 31-10."),
+        (BRIEF_EVIDENCE, "The Jets, 2035 division champs, are 9-7."),
+        (BRIEF_EVIDENCE, "After missing the playoffs last season, the Jets are 9-7."),
+        (NOSEASON_BOX, "The Titans beat the Jets 31-10 in Week 17 of 2036."),
+    ]
+    for evidence, sentence in cases:
+        found = _g1_issues(sentence, evidence)
+        assert len(found) == 1, (sentence, found)
+
+
+def test_relative_seasons_and_january_playoffs_are_not_current_season_misses():
+    """M-5898 2c: relative phrases and January dates resolve to the earlier season."""
+    for sentence in (
+        "The Titans beat the Jets 31-10 two years ago.",
+        "The Titans beat the Jets 31-10 a season ago.",
+        "The Titans beat the Jets 31-10 the year before.",
+        "The Titans beat the Jets 31-10 in January 2036.",
+        "The Titans beat the Jets 31-10 back in '35.",
+        "The Jets finished 10-7 a season ago.",
+        "The Jets finished 10-7 two seasons ago.",
+        "The Jets were 10-7 in January 2036.",
+    ):
+        assert _g1_issues(sentence, BRIEF_EVIDENCE) == [], sentence
+
+
+def test_low_score_pair_uses_the_following_noun_not_only_record_plausibility():
+    """M-5898 suggested test: 13-7 can be a record by sum, but `victory` makes it a score."""
+    evidence = (
+        'ASSIGNMENT BRIEF:\n{"season": 2036, "recap_week": 17, "recap_slate": '
+        '{"week": 17, "all_games": [{"game_id": 1, "matchup": "Titans 10 @ Jets 7", '
+        '"away_score": 10, "home_score": 7}]}}\n'
+        'TOOL get_season_standings(season=2036):\n'
+        '{"season": 2036, "standings": {"AFC East": ['
+        '{"team": "New York Jets", "record": "8-8"}]}}\n')
+    wrong = groundedness.analyze("The 13-7 Titans victory over the Jets was ugly.", evidence)
+    assert [i for i in wrong["issues"] if i.get("category") == "game_result"]
+    assert _g1_issues("The Titans beat the 8-8 Jets 10-7.", evidence) == []

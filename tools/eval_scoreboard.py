@@ -881,7 +881,12 @@ def _get_path(obj, path: list):
 
 
 def _typed_equal(actual, expected) -> bool:
-    """Strict JSON-type equality: bool never equals int, int never equals bool."""
+    """Strict recursive JSON-type equality: bool never equals int, int never equals bool.
+
+    Lists compare element-wise and objects compare by key with the same rule at every depth, so
+    `[true, 2]` never matches `[1, 2]` and `{"k": 1}` never matches `{"k": true}` (audit-cp
+    M-5898 LOW-3).
+    """
     if expected is None:
         return actual is None
     if isinstance(expected, bool):
@@ -891,6 +896,12 @@ def _typed_equal(actual, expected) -> bool:
     if isinstance(expected, (int, float)):
         return (isinstance(actual, (int, float)) and not isinstance(actual, bool)
                 and actual == expected)
+    if isinstance(expected, list):
+        return (isinstance(actual, list) and len(actual) == len(expected)
+                and all(_typed_equal(a, e) for a, e in zip(actual, expected)))
+    if isinstance(expected, dict):
+        return (isinstance(actual, dict) and set(actual) == set(expected)
+                and all(_typed_equal(actual[k], expected[k]) for k in expected))
     return type(actual) is type(expected) and actual == expected
 
 
@@ -920,6 +931,10 @@ def check_baselines(scoreboard: dict, spec: dict) -> dict:
             path = path.split(".")
         if not isinstance(path, list):
             raise ValueError(f"baseline check path must be a list or dotted string, not {type(path).__name__}")
+        for seg in path:
+            if not isinstance(seg, (str, int)) or isinstance(seg, bool):
+                raise ValueError(
+                    f"baseline check path segments must be strings or integers, not {type(seg).__name__}")
         expected = raw["expected"]
         headline = _get_path(scoreboard, path)
         missing = headline is _MISSING
@@ -937,6 +952,10 @@ def check_baselines(scoreboard: dict, spec: dict) -> dict:
                 tol = raw.get("tolerance")
                 if tol is None:
                     tol = 0.05 if isinstance(expected, float) else 0
+                if (isinstance(tol, bool) or not isinstance(tol, (int, float))
+                        or not math.isfinite(float(tol)) or float(tol) < 0):
+                    raise ValueError(
+                        f"baseline check tolerance must be a non-negative finite number, not {tol!r}")
                 diff = abs(float(actual) - float(expected))
                 passed = diff <= float(tol) + 1e-9
                 if not passed:
@@ -1271,6 +1290,10 @@ def main(argv=None) -> int:
         sb, _ = build_scoreboard(args)
     except (ValueError, FileNotFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.check_baseline and not ((sb.get("baselines") or {}).get("checks") or []):
+        print("error: --check-baseline needs a --baseline with at least one check",
+              file=sys.stderr)
         return 2
     md = render_markdown(sb)
     if args.out:

@@ -531,6 +531,31 @@ def tile_name(save):
     return text[len(CAREER_PREFIX):] if text.upper().startswith(CAREER_PREFIX) else text
 
 
+def franchise_refusal(save, franchise, *, verb="driven"):
+    """Shared T-22 tile rule for every in-place `--franchise` job (M-5756, M-5898 MED-1).
+
+    A `--franchise` may name only a tile of the save's own class (`CAREER-MU*` -> `MU-*`,
+    everything else -> `TUNE-*`) AND that save's own tile. A crossed pair (save X, franchise Y)
+    is refused before any key, sim or copy; `boot_game`, `sim_season`, `watch_game`, `advance`
+    and the stepped engine all use this one helper.
+    """
+    if not franchise:
+        return None
+    tile = norm(tile_name(franchise))
+    save_tile = norm(tile_name(save))
+    wanted = "MU" if str(save or "").upper().startswith(MANAGED_SAVE_PREFIX) else "TUNE"
+    if not tile.startswith(wanted):
+        return f"only a {wanted}-* franchise may be {verb} in place, not {franchise!r}"
+    if tile != save_tile:
+        if wanted == "MU":
+            return (f"a managed run may be {verb} in place only on the save's own MU-* tile "
+                    f"({tile_name(save)}), not {franchise!r}")
+        return (f"save {save} is the {tile_name(save)} tile, not the --franchise "
+                f"{tile_name(franchise)} (the save's own tile): refusing a crossed save and "
+                f"franchise before pressing anything")
+    return None
+
+
 def _valid_save_name(name):
     return bool(name) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_\-]*", name) is not None
 
@@ -7545,16 +7570,11 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     if why:
         return _refuse(why, save=save)
     if franchise:
-        wanted = "MU" if str(save).upper().startswith(MANAGED_SAVE_PREFIX) else "TUNE"
-        if not norm(tile_name(franchise)).startswith(wanted):
-            return _refuse(f"only a {wanted}-* franchise may be simmed in place, not {franchise!r}", save=save)
-        if wanted == "MU" and norm(tile_name(franchise)) != norm(tile_name(save)):
-            # P7-00e F1 (audit M-0814): a managed run may sim in place only the save's own MU-*
-            # tile. Another MU-* is a franchise this run was not told to drive — trusting the
-            # caller's word here simmed CAREER-MUBASE and wrote CAREER-MUBASE-AUTOSAVE inside the
-            # watcher's CAREER-MU* scope.
-            return _refuse(f"a managed run may sim in place only the save's own MU-* tile "
-                           f"({tile_name(save)}), not {franchise!r}", save=save)
+        # P7-00e F1 / T-22: only the save's own tile, of its own class, may be simmed in place
+        # (shared rule with advance/watch_game/boot_game/the stepped engine; M-5898 MED-1).
+        why = franchise_refusal(save, franchise, verb="simmed")
+        if why:
+            return _refuse(why, save=save)
     try:
         kind, n = parse_target(to)
     except ValueError as e:
@@ -7861,16 +7881,12 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     """
     if not save or not str(save).upper().startswith(TUNE_SAVE_PREFIX) or not _valid_save_name(save):
         return _refuse(f"only {TUNE_SAVE_PREFIX}* saves are advanced, not {save!r}", save=save)
-    if franchise and not norm(tile_name(franchise)).startswith("TUNE"):
-        return _refuse(f"only a TUNE-* franchise may be advanced in place, not {franchise!r}", save=save)
-    if franchise and norm(tile_name(save)) != norm(tile_name(franchise)):
-        # T-22 M-5756: the named save and the confirmed --franchise tile must be the same league
-        # before any key, sim or copy, independently of the machine preflight (--no-preflight
-        # can bypass the persisted loaded-record check). A crossed pair would sim the open tile
-        # and copy its autosave over the other save.
-        return _refuse(f"save {save} is the {tile_name(save)} tile, not the --franchise "
-                       f"{tile_name(franchise)}: refusing a crossed save and franchise before "
-                       f"pressing anything", save=save)
+    if franchise:
+        # T-22 M-5756 / M-5898 MED-1: the named save and the confirmed --franchise tile must be
+        # the same league before any key, sim or copy, independently of the machine preflight.
+        why = franchise_refusal(save, franchise, verb="advanced")
+        if why:
+            return _refuse(why, save=save)
     if (watcher or watcher_running)():
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)
@@ -8991,8 +9007,10 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     """
     if not save or not str(save).upper().startswith(TUNE_SAVE_PREFIX) or not _valid_save_name(save):
         return _refuse(f"only {TUNE_SAVE_PREFIX}* saves are watched, not {save!r}", save=save)
-    if franchise and not norm(tile_name(franchise)).startswith("TUNE"):
-        return _refuse(f"only a TUNE-* franchise may be watched in place, not {franchise!r}", save=save)
+    if franchise:
+        why = franchise_refusal(save, franchise, verb="watched")
+        if why:
+            return _refuse(why, save=save)
     target = " ".join(str(to or "").strip().lower().replace("_", "-").split())
     if target not in WATCH_TARGETS:
         return _refuse(f"--to must be {' or '.join(WATCH_TARGETS)}, not {to!r}", save=save)
@@ -9400,9 +9418,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             f"from the tile instead (cannot verify which CAREER-MU* save is loaded)",
             save=save,
         )
-    if franchise and norm(tile_name(franchise)) != norm(tile_name(save)):
-        return _refuse(f"a franchise may be booted in place only on the save's own tile "
-                       f"({tile_name(save)}), not {franchise!r}", save=save)
+    if franchise:
+        why = franchise_refusal(save, franchise, verb="booted into")
+        if why:
+            return _refuse(why, save=save)
     if (watcher or watcher_running)():
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)

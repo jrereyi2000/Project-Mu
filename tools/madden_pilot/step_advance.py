@@ -263,23 +263,14 @@ def _tile(save):
 
 
 def _franchise_refusal(save, franchise):
-    """`jobs.sim_season`'s in-place franchise rule (`jobs.py:1563-1574`), shared by `step-start`
-    and every later call through `StepGuard.save_refusal`.
+    """The shared `jobs.franchise_refusal` tile rule, for `step-start` and every later call
+    through `StepGuard.save_refusal` (T-22, M-5756/M-5898 MED-1).
 
-    Only a tile of the save's own class may be driven in place, and a `MU` save only its own
-    tile: another `MU-*` is a franchise this run was not told to drive (P7-00e F1 / M-0814), and
-    `CAREER-MUBASE` must never be accepted. A `TUNE` save keeps jobs' rule: any `TUNE-*` tile.
+    For every save class the `--franchise` tile must be the save's own tile: a `MU` save only its
+    own `MU-*` tile (P7-00e F1 / M-0814), a `TUNE` save only its own `TUNE-*` tile, never any
+    other `TUNE-*` tile. `CAREER-MUBASE` is refused by the save-name policy before this.
     """
-    if not franchise:
-        return None
-    tile = norm(_tile(franchise))
-    wanted = "MU" if str(save or "").upper().startswith("CAREER-MU") else "TUNE"
-    if not tile.startswith(wanted):
-        return f"only a {wanted}-* franchise may be driven in place, not {franchise!r}"
-    if wanted == "MU" and tile != norm(_tile(save)):
-        return (f"a managed run may sim in place only the save's own MU-* tile "
-                f"({_tile(save)}), not {franchise!r}")
-    return None
+    return _jobs().franchise_refusal(save, franchise, verb="driven")
 
 
 def _key_name(key):
@@ -631,9 +622,30 @@ class StepGuard:
         """True when the refusal above is the finished-session lock: an Argument, not a stop."""
         return self.state.get("status") == "done" and action not in SAFE_WHEN_STOPPED
 
+    def advance_unverified_refusal(self, action):
+        """Why an in-place `advance` session with no confirmed tile record may not sim/copy.
+
+        T-22 M-5898 MED-1: `step-start --mode advance --franchise` without a persisted tile record
+        writes `franchise_verified: false` and may look, but `jobs.advance` refuses to press on
+        an unconfirmed tile. The stepped engine takes the same rule: `sim-chunk` (week or
+        autosave-copy) is refused before any key or copy until the tile is proved.
+        """
+        if action != "sim-chunk" or self.state.get("mode") != "advance":
+            return None
+        if self.state.get("dry_run") or not self.state.get("loaded_franchise"):
+            return None
+        if self.state.get("franchise_verified"):
+            return None
+        named = norm(self.state.get("loaded_franchise"))
+        return (f"no confirmed tile for {named}: this advance session was started in place on "
+                f"--franchise without a persisted tile record; refusing to sim an unconfirmed "
+                f"franchise (load it with advance --save (no --franchise) or boot-game)")
+
     def precheck(self, action):
-        """Everything checkable without a frame: the lock, the save policy and the watcher."""
-        for why in (self.session_refusal(action), self.save_refusal(), self.watcher_refusal()):
+        """Everything checkable without a frame: the lock, the save policy, the unconfirmed
+        advance tile and the watcher."""
+        for why in (self.session_refusal(action), self.save_refusal(),
+                    self.advance_unverified_refusal(action), self.watcher_refusal()):
             if why:
                 return why
         return None

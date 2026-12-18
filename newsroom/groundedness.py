@@ -2799,85 +2799,215 @@ def _game_winner(game: dict):
 
 
 _SEASON_YEAR_RE = re.compile(r"\b((?:19|20)\d\d)\b")
+_MONTH_YEAR_RE = re.compile(
+    r"\b(?:January|February)\s+((?:19|20)\d\d)\b", re.I)
 _REL_SEASON_RE = re.compile(
     r"\b(?:last\s+season|last\s+year|previous\s+season|prior\s+season|the\s+season\s+before|"
-    r"the\s+previous\s+year|a\s+year\s+ago)\b", re.I)
+    r"the\s+previous\s+year|the\s+year\s+before|a\s+year\s+ago|a\s+season\s+ago|"
+    r"(?:one|two|three|four|five|\d+)\s+(?:years?|seasons?)\s+ago)\b", re.I)
+_THIS_SEASON_RE = re.compile(r"\b(?:this\s+season|this\s+year|current\s+season)\b", re.I)
+# Clause boundaries used to keep a season word from borrowing a claim in another clause.
+_CLAUSE_SEP_RE = re.compile(
+    r"[,;:]|\b(?:and|but|while|whereas|although|though|because|after|before|when|who|which)\b",
+    re.I)
+_TEMPORAL_LEAD_RE = re.compile(
+    r"^(?:(?:in|during|by|since|through|throughout|for)\s+)?(?:the\s+)?$", re.I)
+_EXPLICIT_TEMPORAL_PRE_RE = re.compile(
+    r"\b(?:in|during|through|throughout|of|since|by)\s+(?:the\s+)?$", re.I)
 
 
-def _claim_season(sentence: str, ctx: dict):
-    """(kind, season) for the sentence's season scope: none / explicit / relative / ambiguous.
+def _season_mentions(sentence: str, ctx: dict) -> list:
+    """Every season word in `sentence` with its span and resolved season kind.
 
-    A bare current-season sentence is `("none", None)`; an explicit year is that season; a
-    relative "last season"/"last year" resolves against `ctx["season"]` when known and is
-    ambiguous otherwise. More than one year, or conflicting relative+explicit year, is
-    ambiguous and callers skip the comparison rather than borrow another season's evidence.
+    Handles month-year playoff dates (`January 2036` belongs to the 2035 season), explicit
+    years, relative phrases (`last season`, `two years ago`, `the year before` ...) and
+    `this season` (the context season).
     """
-    years = {int(y) for y in _SEASON_YEAR_RE.findall(sentence or "")}
-    relative = bool(_REL_SEASON_RE.search(sentence or ""))
-    if len(years) > 1:
-        return "ambiguous", None
-    if years:
-        year = years.pop()
-        if relative:
-            return "ambiguous", None
-        return "explicit", year
-    if relative:
+    text = sentence or ""
+    mentions = []
+    month_spans = []
+    for m in _MONTH_YEAR_RE.finditer(text):
+        year = int(m.group(1))
+        mentions.append({"kind": "explicit", "season": year - 1, "start": m.start(),
+                         "end": m.end(), "text": m.group(0)})
+        month_spans.append((m.start(), m.end()))
+    for m in _SEASON_YEAR_RE.finditer(text):
+        if any(s <= m.start() < e for s, e in month_spans):
+            continue
+        mentions.append({"kind": "explicit", "season": int(m.group(1)), "start": m.start(),
+                         "end": m.end(), "text": m.group(0)})
+    for m in _REL_SEASON_RE.finditer(text):
+        mentions.append({"kind": "relative", "season": None, "start": m.start(),
+                         "end": m.end(), "text": m.group(0)})
+    for m in _THIS_SEASON_RE.finditer(text):
         current = _int_or_none(ctx.get("season"))
-        if current is None:
+        mentions.append({"kind": "explicit", "season": current, "start": m.start(),
+                         "end": m.end(), "text": m.group(0)})
+    mentions.sort(key=lambda item: item["start"])
+    return mentions
+
+
+def _opening_temporal_phrase(sentence: str, mention: dict) -> bool:
+    """True when the mention is an opening temporal adverbial like `In 2035,` / `Last season,`."""
+    prefix = sentence[:mention["start"]].strip()
+    if not _TEMPORAL_LEAD_RE.match(prefix):
+        return False
+    after = sentence[mention["end"]:]
+    return bool(re.match(r"^\s*(?:season\s*)?,\s*", after, re.I))
+
+
+def _explicit_temporal(sentence: str, mention: dict) -> bool:
+    """True when an explicit year is used as a time marker (`in 2035`, `of 2035`, `in the 2035
+    season`), not as a modifier of a noun phrase (`from the 2035 draft class`, `behind 2035
+    first-rounder`, `after the 2035 collapse`, `2035 division champs`)."""
+    before = sentence[:mention["start"]]
+    if _EXPLICIT_TEMPORAL_PRE_RE.search(before):
+        return True
+    after = sentence[mention["end"]:]
+    return bool(re.match(r"^\s*season\b", after, re.I)) and bool(
+        re.search(r"\b(?:in|during|of|through|throughout)\b[^.]{0,12}$", before, re.I))
+
+
+def _season_attaches(sentence: str, mention: dict, claim_span) -> bool:
+    """Whether this season mention modifies the claim (same clause / opening adverbial)."""
+    start, end = claim_span
+    ms, me = mention["start"], mention["end"]
+    if me <= start:
+        between = sentence[me:start]
+        before_claim = True
+    elif start <= ms:
+        between = sentence[end:ms] if end <= ms else ""
+        before_claim = False
+    else:
+        # The claim span overlaps the season mention (e.g. "went 10-7 in 2035" with a broad span).
+        return True
+    if _CLAUSE_SEP_RE.search(between):
+        return _opening_temporal_phrase(sentence, mention)
+    if mention["kind"] == "relative":
+        return True
+    if mention["kind"] == "explicit":
+        if mention.get("season") is None:
+            return False
+        if _explicit_temporal(sentence, mention):
+            return True
+        return _opening_temporal_phrase(sentence, mention)
+    return False
+
+
+def _claim_season(sentence: str, ctx: dict, claim_span=None):
+    """(kind, season) for a claim's season scope: none / explicit / relative / unattached /
+    ambiguous.
+
+    A season word attaches to a claim only within its own clause and when it modifies the
+    result (`in 2035`, `last season,` opening the result clause, or a trailing time phrase).
+    A season word in another clause (`After missing the playoffs last season, ...`; `... who
+    added starters from the 2035 draft class, ...`) is `unattached`, and callers then flag only
+    if the claim disagrees with EVERY season's row (M-5898 MED-2).
+    """
+    text = sentence or ""
+    if claim_span is None:
+        claim_span = (0, len(text))
+    mentions = _season_mentions(text, ctx)
+    if not mentions:
+        return "none", None
+    attached = [m for m in mentions if _season_attaches(text, m, claim_span)]
+    if len(attached) > 1:
+        keys = {(m["kind"], m.get("season")) for m in attached}
+        if len(keys) > 1:
             return "ambiguous", None
-        return "relative", current - 1
-    return "none", None
+    if attached:
+        mention = attached[0]
+        if mention["kind"] == "relative":
+            current = _int_or_none(ctx.get("season"))
+            if current is None:
+                return "ambiguous", None
+            return "relative", current - 1
+        if mention["season"] is None:
+            return "ambiguous", None
+        return "explicit", mention["season"]
+    return "unattached", None
+
+
+_RECORD_SCORE_NOUN_RE = re.compile(
+    r"^(?:\s+[A-Z][A-Za-z0-9.'\u2019-]*){0,2}\s+"
+    r"(?:victory|victories|win|wins|loss|losses|defeat|defeats|final|laugher|blowout|"
+    r"demolition|shootout|setback|triumph|upset)\b")
+_MAX_SEASON_GAMES = 22
 
 
 def _is_attributive_record(sentence: str, sm, mentions) -> bool:
     """True when a score-shaped `N-N` token is a team record, not a final score.
 
-    Handles parenthesized records (`Jets (8-8)`) and attributive records directly before a
-    team name (`the 8-8 Jets`). A final score after a team name (`the Jets 24-21`) is never
-    treated as a record.
+    A real W-L(-T) record can never have more than a season's games (so 31-10 or 24-21 is always
+    a score). Handles parenthesized records directly after a team (`Jets (8-8)`) and attributive
+    records directly before a team (`the 8-8 Jets`), but a score noun after the token (`13-7
+    Titans victory`, `31-10 Jets final`) or a score label inside parentheses (`final score
+    31-10`) is a score (M-5898 MED-2).
     """
-    if sentence[max(0, sm.start() - 2):sm.start()].rstrip().endswith("(") \
-            and sentence[sm.end():sm.end() + 2].lstrip().startswith(")"):
-        return True
+    try:
+        w, l = int(sm.group(1)), int(sm.group(2))
+        t = int(sm.group(3) or 0) if (sm.lastindex or 0) >= 3 else 0
+    except (IndexError, TypeError, ValueError):
+        return False
+    if w < 0 or l < 0 or t < 0 or w + l + t > _MAX_SEASON_GAMES:
+        return False
+    after = sentence[sm.end():]
+    if _RECORD_SCORE_NOUN_RE.match(after):
+        return False
+    # A record stated with a linking verb directly after a team name ("the Bears are 9-7").
+    for m in mentions:
+        if m[1] <= sm.start():
+            gap = sentence[m[1]:sm.start()]
+            if re.fullmatch(r"\s+(?:is|are|was|were|went|finished|sits?|sitting|stands?|standing|"
+                            r"moves?|moved|improves?|improved|falls?|fell|drops?|dropped|climbs?|"
+                            r"climbed|slides?|slid)\s+(?:(?:at|to|with|a|an)\s+)?", gap, re.I):
+                return True
+    # Parenthesized record: the group opens right after a team mention and the token starts it.
     open_idx = sentence.rfind("(", 0, sm.start())
     close_idx = sentence.find(")", sm.end())
     if open_idx != -1 and close_idx != -1 \
             and ")" not in sentence[open_idx + 1:sm.start()] \
             and "(" not in sentence[sm.end():close_idx]:
-        return True
-    after = sentence[sm.end():]
+        preceded_by_team = any(m[1] <= open_idx and not sentence[m[1]:open_idx].strip()
+                               for m in mentions)
+        if preceded_by_team and not sentence[open_idx + 1:sm.start()].strip():
+            return True
+        return False
     stripped = after.lstrip()
     after_start = sm.end() + (len(after) - len(stripped))
     if any(m[0] == after_start for m in mentions):
         return True
-    # "the 8-8 Jets" with a punctuation-free adjacency is the same attributive shape.
     return False
 
 
-def _match_evidence_games(ctx: dict, teams, sentence: str):
-    """Evidence games between the two prose teams, narrowed by explicit Week N and season scope."""
+def _match_evidence_games(ctx: dict, teams, sentence: str, claim_span=None):
+    """(games, season_kind) between the two prose teams, narrowed by Week N and season scope."""
     pair = set(teams)
     games = [g for g in ctx["games"] if {g["home"], g["away"]} == pair]
     if not games:
-        return []
-    season_kind, wanted_season = _claim_season(sentence, ctx)
+        return [], "none"
+    season_kind, wanted_season = _claim_season(sentence, ctx, claim_span)
     if season_kind == "ambiguous":
-        return []
+        return [], season_kind
     if season_kind in ("explicit", "relative"):
-        games = [g for g in games if g.get("season") == wanted_season]
+        # A box-score row with no season in evidence that itself names no season is the current
+        # context's game; an explicit season may still check it (M-5898 2b edge case).
+        missing_season = ctx.get("season") is None
+        games = [g for g in games if g.get("season") == wanted_season
+                 or (missing_season and g.get("season") is None)]
         if not games:
-            return []
+            return [], season_kind
     wk = re.search(r"\bWeek\s+(\d+)\b", sentence, re.I)
     if wk:
         wanted = int(wk.group(1))
         with_week = [g for g in games if g["week"] == wanted]
         if not with_week:
-            return []
+            return [], season_kind
         games = with_week
     # A historical "back in Week N" sentence never borrows a different week's game.
     if re.search(r"\b(?:back\s+in|earlier\s+in|in\s+Week\s+\d+)\b", sentence, re.I) and not wk:
-        return []
-    return games
+        return [], season_kind
+    return games, season_kind
 
 
 _GAME_VERB_RE = re.compile(
@@ -2889,33 +3019,59 @@ _GAME_VERB_RE = re.compile(
 )
 
 
+_GAME_WIN_RE = re.compile(
+    r"\b(beat|beats|defeated|defeats|topped|tops|dismantled|dismantles|routed|routs|"
+    r"crushed|edged|edges|outlasted|outlasts|downed|downs|stunned|stuns|rolled\s+past|"
+    r"rolled\s+over|squeaked\s+past|squeaked\s+by|escaped\s+with|won|wins|prevailed|"
+    r"triumphed|survived|blanked|shut\s+out|clipped|upset|upsets|outscored|held\s+off)\b", re.I)
+
+
 def _claim_game_winner(sentence: str, mentions: list):
-    """(winner_abbr, loser_abbr) when the sentence states which of two named teams beat the other."""
+    """(winner_abbr, loser_abbr, start, end) when the sentence states which of two named teams
+    beat the other. A passive `outscored by` is not a win, and a conjugated verb in another
+    clause (`beat nobody, and the Titans won ...`) does not name the other team (M-5898 LOW-5)."""
     if len(mentions) != 2:
         return None
     (s1, e1, t1), (s2, e2, t2) = mentions
     if t1 == t2:
         return None
     text = sentence
-    # Win verbs: Team A beat/dismantled/... Team B
-    win = re.search(r"\b(beat|beats|defeated|defeats|topped|tops|dismantled|dismantles|routed|routs|"
-                    r"crushed|edged|edges|outlasted|outlasts|downed|downs|stunned|stuns|rolled\s+past|"
-                    r"rolled\s+over|squeaked\s+past|squeaked\s+by|escaped\s+with|won|wins|prevailed|"
-                    r"triumphed|survived|blanked|shut\s+out|clipped|upset|upsets|outscored|held\s+off)\b",
-                    text, re.I)
-    if win:
+    for win in _GAME_WIN_RE.finditer(text):
+        if re.match(r"\s+by\b", text[win.end():], re.I):
+            continue
         before_teams = [m for m in mentions if m[1] <= win.start()]
         after_teams = [m for m in mentions if m[0] >= win.end()]
-        if before_teams and after_teams:
-            return before_teams[-1][2], after_teams[0][2]
+        if not (before_teams and after_teams):
+            continue
+        between = text[win.end():after_teams[0][0]]
+        if re.search(r"[,;:.]|\b(?:and|but|nobody|no\s+one|none)\b", between, re.I):
+            continue
+        return before_teams[-1][2], after_teams[0][2], win.start(), win.end()
     loss = re.search(r"\b(?:lost|loses|fell|falls|dropped|drops|succumbed)\b(?P<mid>[^.]{0,60}?)"
                      r"\b(?:to|at|against)\b", text, re.I)
     if loss:
         before_teams = [m for m in mentions if m[1] <= loss.start()]
         after_teams = [m for m in mentions if m[0] >= loss.end()]
         if before_teams and after_teams:
-            return after_teams[0][2], before_teams[-1][2]
+            return after_teams[0][2], before_teams[-1][2], loss.start(), loss.end()
     return None
+
+
+def _game_claim_agrees(game: dict, winner_claim, score_pair) -> bool:
+    """True when this evidence game agrees with the claim's winner (if any) and score (if any)."""
+    actual_winner = _game_winner(game)
+    if winner_claim and actual_winner and winner_claim[0] != actual_winner:
+        return False
+    if score_pair:
+        if winner_claim and actual_winner:
+            expected_pair = ((game["home_score"], game["away_score"])
+                             if actual_winner == game["home"]
+                             else (game["away_score"], game["home_score"]))
+            if tuple(int(v) for v in score_pair) != tuple(int(v) for v in expected_pair):
+                return False
+        elif not _same_signature_score(score_pair, game):
+            return False
+    return True
 
 
 def analyze_games(article: str, ctx: dict) -> list:
@@ -2924,7 +3080,7 @@ def analyze_games(article: str, ctx: dict) -> list:
         return []
     issues, seen = [], set()
     for sentence in _claim_sentences(article or ""):
-        if _is_question_or_prediction(sentence):
+        if "?" in sentence:
             continue
         mentions = _team_mentions(sentence)
         distinct = []
@@ -2933,8 +3089,10 @@ def analyze_games(article: str, ctx: dict) -> list:
                 distinct.append(abbr)
         if len(distinct) != 2:
             continue
-        winner_claim = _claim_game_winner(sentence, mentions)
+        winner_info = _claim_game_winner(sentence, mentions)
+        winner_claim = winner_info[:2] if winner_info else None
         score_pair = None
+        claim_span = None
         for sm in re.finditer(r"(?<![\w$])(\d{1,3})\s*[-\u2013]\s*(\d{1,3})(?![\w%])", sentence):
             if _is_attributive_record(sentence, sm, mentions):
                 continue
@@ -2944,13 +3102,17 @@ def analyze_games(article: str, ctx: dict) -> list:
             if re.search(r"\b(?:record|one-score|in\s+one-score|games?\s+decided|W-L|won-loss)\b",
                          window, re.I):
                 continue
-            if re.search(r"\b(?:led|lead|leads|leading|trailed|trails|trailing|ahead|behind|halftime|"
-                         r"at\s+half|first\s+half|second\s+half|first\s+quarter|second\s+quarter|"
-                         r"third\s+quarter|fourth\s+quarter|opening|early|late\s+in|built|bolted|jumped|"
-                         r"went\s+up|extended|cut\s+to|pulled\s+within|closed\s+to|trimmed|took\s+a|"
-                         r"held\s+a|grabbed|surged|unanswered|dominating\s+the\s+(?:first|second)\s+half|"
-                         r"went\s+to|improved\s+to|moved\s+to|fell\s+to|dropped\s+to|slides\s+to|"
-                         r"climbs\s+to|finished|on\s+a|most\s+fraudulent|lead\s+by)\b", window, re.I):
+            if re.search(r"\b(?:led|lead|leads|leading|trailed|trails|trailing|ahead|behind)\b",
+                         before, re.I):
+                continue
+            if re.search(r"\b(?:halftime|at\s+half|first\s+half|second\s+half|first\s+quarter|"
+                         r"second\s+quarter|third\s+quarter|fourth\s+quarter|opening|early|"
+                         r"late\s+in|built|bolted|jumped|went\s+up|extended|cut\s+to|pulled\s+within|"
+                         r"closed\s+to|trimmed|took\s+a|held\s+a|grabbed|surged|unanswered|"
+                         r"dominating\s+the\s+(?:first|second)\s+half|went\s+to|improved\s+to|"
+                         r"moved\s+to|fell\s+to|dropped\s+to|slides\s+to|climbs\s+to|finished|"
+                         r"on\s+a|most\s+fraudulent|lead\s+by|fell\s+down|down\s+by)\b",
+                         window, re.I):
                 continue
             final_anchor = re.search(
                 r"\b(?:beat|beats|defeated|topped|dismantled|routed|crushed|edged|outlasted|downed|"
@@ -2960,16 +3122,32 @@ def analyze_games(article: str, ctx: dict) -> list:
             if not final_anchor and not winner_claim:
                 continue
             score_pair = (int(sm.group(1)), int(sm.group(2)))
+            claim_span = (sm.start(), sm.end())
             break
         if not score_pair and not winner_claim:
             continue
         if not score_pair and not _GAME_VERB_RE.search(sentence):
             continue
-        games = _match_evidence_games(ctx, distinct, sentence)
-        if len(games) != 1:
-            if not games:
-                continue
-            # Multiple games between the pair: only check if every one agrees on the claimed result.
+        if claim_span is None:
+            claim_span = (winner_info[2], winner_info[3]) if winner_info else (0, len(sentence))
+        # A prediction word in the claim's own clause skips the check; a future aside in another
+        # clause ("beat the Jets 31-10 and will look back ...") does not hide a past result.
+        pred = _PREDICTION_RE.search(sentence)
+        if pred and pred.start() <= claim_span[1]:
+            continue
+        if pred and not _CLAUSE_SEP_RE.search(sentence[claim_span[1]:pred.start()]):
+            continue
+        games, season_kind = _match_evidence_games(ctx, distinct, sentence, claim_span)
+        if not games:
+            continue
+        if season_kind in ("none", "unattached"):
+            if len(games) > 1:
+                # Unscoped or unattached season word: flag only if the claim disagrees with
+                # EVERY season's row for the pair; matching any season stays silent (M-5898 MED-2).
+                if any(_game_claim_agrees(g, winner_claim, score_pair) for g in games):
+                    continue
+        elif len(games) != 1:
+            # Explicit/relative season: multiple same-season games stay fail-open on conflict.
             if winner_claim and len({_game_winner(g) for g in games}) > 1:
                 continue
             if score_pair and len({(g["home_score"], g["away_score"]) for g in games}) > 1:
@@ -3262,9 +3440,6 @@ def analyze_standings(article: str, ctx: dict) -> list:
             continue
         # Ignore a game-result sentence's score numbers; the record patterns need a record context.
         snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
-        season_kind, claim_season = _claim_season(sentence, ctx)
-        if season_kind == "ambiguous":
-            continue
         one_score_context = bool(re.search(r"\bone-score\b|\bin\s+one\s+score\b|\bgames?\s+decided\b|"
                                            r"\b(?:last|past|previous)\s+\d+\s+games\b", sentence, re.I))
         has_game_result = bool(_GAME_VERB_RE.search(sentence)) or bool(
@@ -3282,18 +3457,44 @@ def analyze_standings(article: str, ctx: dict) -> list:
                     continue
                 if len(distinct) > 1 and not before:
                     continue
+                season_kind, claim_season = _claim_season(sentence, ctx, (m.start(), m.end()))
+                if season_kind == "ambiguous":
+                    continue
                 rows = ctx["team_records"].get(team) or []
+                claim = (int(m.group("w")), int(m.group("l")), int(m.group("t") or 0))
                 if season_kind in ("explicit", "relative"):
                     rows = [r for r in rows if r.get("season") == claim_season]
-                if not rows:
-                    continue
-                values = {(r["w"], r["l"], r["t"]) for r in rows}
-                if len(values) != 1:
-                    continue
-                expected = next(iter(values))
-                claim = (int(m.group("w")), int(m.group("l")), int(m.group("t") or 0))
-                if claim == expected:
-                    continue
+                    if not rows:
+                        continue
+                    values = {(r["w"], r["l"], r["t"]) for r in rows}
+                    if len(values) != 1:
+                        continue
+                    expected = next(iter(values))
+                    if claim == expected:
+                        continue
+                elif season_kind == "unattached":
+                    # An unattached season word: flag only when the claim disagrees with EVERY
+                    # season's row; a conflicting season stays fail-open (M-5898 MED-2).
+                    if not rows:
+                        continue
+                    by_season = {}
+                    for r in rows:
+                        by_season.setdefault(r.get("season"), set()).add((r["w"], r["l"], r["t"]))
+                    if claim in {v for vals in by_season.values() for v in vals}:
+                        continue
+                    if any(len(vals) != 1 for vals in by_season.values()):
+                        continue
+                    expected = next(iter(next(iter(by_season.values()))))
+                else:
+                    # No season word: records across conflicting seasons stay fail-open.
+                    if not rows:
+                        continue
+                    values = {(r["w"], r["l"], r["t"]) for r in rows}
+                    if len(values) != 1:
+                        continue
+                    expected = next(iter(values))
+                    if claim == expected:
+                        continue
                 key = ("team_record", team, claim, _norm(sentence))
                 if key in seen:
                     continue
@@ -3322,15 +3523,31 @@ def analyze_standings(article: str, ctx: dict) -> list:
             if len(distinct) != 1:
                 continue
             team = distinct[0]
+            season_kind, claim_season = _claim_season(sentence, ctx, (dm.start(), dm.end()))
+            if season_kind == "ambiguous":
+                continue
             orders = ctx["division_orders"].get(division) or []
             if season_kind in ("explicit", "relative"):
                 orders = [o for o in orders if o.get("season") == claim_season]
-            order_sets = {tuple(o["order"]) for o in orders if o.get("order")}
-            if len(order_sets) != 1:
-                continue
-            leader = next(iter(order_sets))[0]
-            if leader == team:
-                continue
+                order_sets = {tuple(o["order"]) for o in orders if o.get("order")}
+                if len(order_sets) != 1:
+                    continue
+                leader = next(iter(order_sets))[0]
+                if leader == team:
+                    continue
+            else:
+                order_sets = {tuple(o["order"]) for o in orders if o.get("order")}
+                if not order_sets:
+                    continue
+                if any(orders_ and orders_[0] == team for orders_ in order_sets):
+                    continue
+                by_season = {}
+                for o in orders:
+                    if o.get("order"):
+                        by_season.setdefault(o.get("season"), set()).add(tuple(o["order"]))
+                if any(len(vals) != 1 for vals in by_season.values()):
+                    continue
+                leader = next(iter(order_sets))[0]
             key = ("division_leader", division, team, _norm(sentence))
             if key in seen:
                 continue
@@ -3352,14 +3569,27 @@ def analyze_standings(article: str, ctx: dict) -> list:
             prefix = sentence[max(0, team_match[0] - 12):team_match[0]]
             if re.search(r"\b(?:in|at|by|from|of|against|versus|vs\.?|over|for)\s+$", prefix, re.I):
                 continue
+            season_kind, claim_season = _claim_season(sentence, ctx, (dm.start(), dm.end()))
+            if season_kind == "ambiguous":
+                continue
             sign = -1 if (dm.group(1) or "").lower() == "minus" or dm.group(3) == "-" else 1
             claim = sign * int(dm.group(2) or dm.group(4))
             rows = [r for r in ctx["team_records"].get(team) or [] if r.get("diff") is not None]
             if season_kind in ("explicit", "relative"):
                 rows = [r for r in rows if r.get("season") == claim_season]
-            values = {r["diff"] for r in rows}
-            if len(values) != 1 or claim == next(iter(values)):
-                continue
+                values = {r["diff"] for r in rows}
+                if len(values) != 1 or claim == next(iter(values)):
+                    continue
+                expected_diff = next(iter(values))
+            else:
+                by_season = {}
+                for r in rows:
+                    by_season.setdefault(r.get("season"), set()).add(r["diff"])
+                if any(claim in vals for vals in by_season.values()):
+                    continue
+                if not by_season or any(len(vals) != 1 for vals in by_season.values()):
+                    continue
+                expected_diff = next(iter(next(iter(by_season.values()))))
             key = ("point_differential", team, claim, _norm(sentence))
             if key in seen:
                 continue
@@ -3367,7 +3597,7 @@ def analyze_standings(article: str, ctx: dict) -> list:
             issues.append({
                 "claim": f"Wrong point differential: article gives {team} {claim:+d} (line: \"{snippet}\")",
                 "verdict": "CONTRADICTED",
-                "evidence": f"standings: {team} differential {next(iter(values)):+d}",
+                "evidence": f"standings: {team} differential {expected_diff:+d}",
                 "derived": False, "category": "standings", "check": "point_differential",
             })
     return issues

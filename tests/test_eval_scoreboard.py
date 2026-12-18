@@ -281,6 +281,26 @@ class TestBaselines:
         spec = json.loads((FIXTURES / "known_baselines.json").read_text())
         assert len(spec["checks"]) == 51
 
+    def test_typed_comparison_is_recursive_in_containers(self):
+        sb = {"a": {"list": [1, 2], "obj": {"k": 1}, "good_list": [True, 2],
+                    "good_obj": {"k": True}}}
+        bad = ES.check_baselines(sb, {"checks": [
+            {"path": ["a", "list"], "expected": [True, 2]},
+            {"path": ["a", "obj"], "expected": {"k": True}},
+            {"path": ["a", "good_list"], "expected": [True, 2]},
+            {"path": ["a", "good_obj"], "expected": {"k": True}},
+        ]})
+        assert [c["passed"] for c in bad["checks"]] == [False, False, True, True]
+
+    def test_malformed_path_segment_and_tolerance_raise_value_error(self):
+        with pytest.raises(ValueError, match="path segments"):
+            ES.check_baselines({"a": {"x": 10}}, {"checks": [
+                {"path": ["a", ["x"]], "expected": 1}]})
+        for tol in ([1], "x", True, -1, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="tolerance"):
+                ES.check_baselines({"a": {"x": 10}}, {"checks": [
+                    {"path": ["a", "x"], "expected": 9, "tolerance": tol}]})
+
 
 # ----------------------------------------------------------------------------------- scoring
 
@@ -402,6 +422,32 @@ class TestCLI:
         assert ES.main(["--articles", str(run), "--baseline", str(baseline),
                         "--check-baseline", "--quiet"]) == 2
         assert "required 'expected'" in capsys.readouterr().err
+
+    def test_check_baseline_with_zero_checks_exits_2(self, tmp_path, capsys):
+        run = _run(tmp_path)
+        # No --baseline at all, and the three empty/misspelled check-list shapes (LOW-1).
+        assert ES.main(["--articles", str(run), "--check-baseline", "--quiet"]) == 2
+        assert "at least one check" in capsys.readouterr().err
+        for body in ({"checks": []}, {}, {"check": [
+                {"path": ["articles", "models", "m1", "articles"], "expected": 1}]}):
+            path = tmp_path / "empty.json"
+            path.write_text(json.dumps(body))
+            assert ES.main(["--articles", str(run), "--baseline", str(path),
+                            "--check-baseline", "--quiet"]) == 2, body
+            assert "at least one check" in capsys.readouterr().err
+
+    def test_malformed_tolerance_and_path_segment_exit_2(self, tmp_path, capsys):
+        run = _run(tmp_path)
+        for check in (
+            {"path": ["articles", "models", "m1", "articles"], "expected": 1,
+             "tolerance": [1]},
+            {"path": ["articles", ["models"]], "expected": 1},
+        ):
+            path = tmp_path / "bad.json"
+            path.write_text(json.dumps({"checks": [check]}))
+            assert ES.main(["--articles", str(run), "--baseline", str(path),
+                            "--check-baseline", "--quiet"]) == 2, check
+            assert "error:" in capsys.readouterr().err
 
     def test_scoring_makes_no_network_call(self, tmp_path, monkeypatch):
         def boom(*a, **k):

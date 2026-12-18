@@ -130,7 +130,7 @@ The committed `tests/fixtures/press_corpus/` (4 synthetic transcripts, 12 questi
 
 ```
 .venv/bin/python -m pytest -p no:cacheprovider -m "not integration" tests/test_eval_scoreboard.py -q
-# 26 passed
+# 35 passed
 ```
 
 Coverage: structure checks (clean/negative pair, missing H1/excerpt, excerpt > 250, cliché, internal symbol, Madden rating, heading spacing, `1.01 overall pick` not flagged); T-13 synthetic transcript vs invented head-coach quote; blind-read per-item tie rule, aggregate read, refusal of unknown models/empty/multiple reads; split validation, classification by week/account, case conflict; baseline pass/fail/tolerance/missing path; synthetic article run (veracity, T-13, structure, tokens/cache/latency), social capture (parse, guards, metrics, tokens, latency), press eval; deterministic byte-identical JSON/Markdown, exit codes 0/1/2, and a socket-blocked "no network call" test. `test_reproduces_the_known_2026_11_12_baselines` re-runs the real local captures with socket connects blocked and asserts all 51 baseline checks pass; it skips only where those git-ignored artifacts are absent.
