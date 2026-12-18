@@ -1,5 +1,5 @@
 {
-  "_note": "Example shape of the watcher state. The live file is data/mod_update_watch/state.json (git-ignored or overwritten by init/accept-baseline). Baseline moves only through init or accept-baseline.",
+  "_note": "Example shape of the watcher state. The live file is data/mod_update_watch/state.json (git-ignored or overwritten by init/accept-baseline/live --apply). Baseline moves only through init or accept-baseline; web_updates is the Q1 EA official news Title Update baseline; pending_update tracks a posted-but-not-yet-confirmed update across daily runs.",
   "schema": 1,
   "project": "mu_mod_update_watch",
   "baseline": {
@@ -28,7 +28,32 @@
     "recorded_at": "2026-12-17T00:00:00Z",
     "source": "harness_info"
   },
+  "web_updates": {
+    "url": "https://www.ea.com/games/madden-nfl/madden-nfl-27/news",
+    "baseline": {
+      "title": "Madden NFL 27 Title Update - December 18, 2026",
+      "date": "2026-12-18",
+      "date_raw": "2026-12-18",
+      "url": "https://www.ea.com/games/madden-nfl/madden-nfl-27/news/title-update-december-18-2026",
+      "content": "Patch notes summary…",
+      "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": "json",
+      "order": 1,
+      "rank": 0
+    },
+    "latest_posted": null,
+    "last_checked_at": "2026-12-18T14:00:00Z",
+    "last_status": "NO_NEW_UPDATE_POST",
+    "last_error": null,
+    "entry_count": 1,
+    "baseline_initialized_at": "2026-12-18T14:00:00Z",
+    "seen": []
+  },
+  "pending_update": null,
   "last_tick": null,
+  "last_live_run": null,
+  "last_rebuild": null,
   "last_swap": null,
   "history": []
 }

@@ -14,7 +14,8 @@ from tools.mod_update_watch import MODEL_ID, ROOT, WATCHER_LABEL
 DEFAULT_RECIPIENTS = "jr, orchestrator-19"
 
 
-def compose_detection_message(classification, report, *, baseline=None, recipients=DEFAULT_RECIPIENTS):
+def compose_detection_message(classification, report, *, baseline=None, recipients=DEFAULT_RECIPIENTS,
+                              web_update=None):
     """Build a board QUESTION (detection + planned recovery) and an ntfy payload."""
     report = report or {}
     build = report.get("build") or {}
@@ -27,6 +28,14 @@ def compose_detection_message(classification, report, *, baseline=None, recipien
     lines = [
         f"Madden update detected by {WATCHER_LABEL}: build {old} -> {new}.",
         "",
+    ]
+    if web_update:
+        wu_title = web_update.get("title") or "Title Update"
+        wu_date = web_update.get("date") or web_update.get("date_raw") or "date unknown"
+        wu_url = web_update.get("url") or ""
+        lines.append(f"EA news Title Update post: {wu_title} ({wu_date}) {wu_url}".rstrip())
+        lines.append("")
+    lines += [
         "Signals: " + "; ".join(classification.get("reasons") or []),
         f"Target build: {new}; cache_build: {build.get('cache_build')}; "
         f"fingerprint: {build.get('fingerprint')}; ebx_readable: {build.get('ebx_readable')}",
@@ -45,21 +54,24 @@ def compose_detection_message(classification, report, *, baseline=None, recipien
     if inv.get("ok") is not None:
         lines.append(f"Mu Test = Mu Base + one mod invariant: {'OK' if inv.get('ok') else inv.get('reason')}")
     lines.append("")
-    lines.append("Rebuild plan (Mu-owned, dry-run; old .fbmod files never overwritten):")
+    lines.append("Rebuild plan (recipes, dry-run; includes Mu-owned and third-party mods with a readable "
+                 "recipe; old .fbmod files never overwritten):")
     rebuilds = replan.get("rebuilds") or []
     if rebuilds:
         for r in rebuilds:
+            owner = r.get("owner") or ("mu" if str(r.get("mod") or r.get("old_mod") or "").startswith("Mu_")
+                                       else "third_party")
             lines.append(
-                f"- {r.get('mod') or r.get('old_mod')} -> {r.get('new_mod')} "
+                f"- [{owner}] {r.get('mod') or r.get('old_mod')} -> {r.get('new_mod')} "
                 f"(slug {r.get('new_slug')}); commands: {'; '.join(r.get('commands') or [])}"
             )
             if r.get("blocked"):
                 lines.append(f"  blocked: {r['blocked']}")
     else:
-        lines.append("- none planned (no stale/broken Mu-owned mod matched a recipe)")
+        lines.append("- none planned (no stale/broken mod matched a readable recipe)")
     manual = replan.get("manual") or []
     if manual:
-        lines.append("Decisions for JR (third-party / no recipe):")
+        lines.append("Decisions for JR (no readable recipe):")
         for m in manual:
             lines.append(f"- {m.get('mod')} [{m.get('owner')}, {m.get('verdict')}]: "
                          f"{'; '.join(m.get('options') or [])}")
@@ -101,6 +113,54 @@ def compose_detection_message(classification, report, *, baseline=None, recipien
         "message": (f"Build {old} -> {new}; {asum.get('unique_enabled_mods', 0)} mods audited; "
                     f"broken={len(asum.get('broken') or [])}, rebuild_required="
                     f"{len(asum.get('rebuild_required') or [])}. Plan ready; JR/PC steps required."),
+        "priority": "high",
+        "tags": ("warning", "video_game"),
+    }
+    return {"message": message, "ntfy": ntfy}
+
+
+def compose_sdk_blocked_message(classification, *, baseline=None, posted_update=None,
+                                recipients=DEFAULT_RECIPIENTS):
+    """Board QUESTION when the update is confirmed/posted but SDK/cache blocks a rebuild (Q3).
+
+    The watcher never launches Madden or clicks MMC: JR does the vanilla launch + MMC Update Profile
+    SDK click, then the next daily run retries confirmation/rebuild.
+    """
+    status = classification.get("status")
+    baseline = baseline or {}
+    body_lines = [
+        f"Madden update watcher needs JR's MMC SDK/cache step before rebuilding (status {status}).",
+        "",
+        f"Baseline build: {baseline.get('game_build')}; "
+        f"classification: {status}; reasons: {'; '.join(classification.get('reasons') or [])}",
+    ]
+    if posted_update:
+        body_lines.append(
+            f"EA news Title Update post: {posted_update.get('title')} "
+            f"({posted_update.get('date') or posted_update.get('date_raw') or 'date unknown'}) "
+            f"{posted_update.get('url') or ''}".rstrip())
+    body_lines += [
+        "",
+        "No rebuild was run and the watcher did not launch Madden or click MMC.",
+        "JR step: launch Madden 27 once vanilla through EA Desktop, open MMC Mod Manager's "
+        "'Update Profile SDK' window and click Next; then let the next daily watcher run retry "
+        "(or run a tick when the PC is free).",
+        "",
+        "Question: please do the vanilla EA Desktop launch + MMC Update Profile SDK click (or reply "
+        "with how you want to proceed); the watcher will re-check MmcHarness info on its next run.",
+    ]
+    message = {
+        "kind": "QUESTION",
+        "to": recipients,
+        "label": WATCHER_LABEL,
+        "model": MODEL_ID,
+        "body": "\n".join(body_lines),
+        "re": "M-5392",
+    }
+    ntfy = {
+        "title": f"Madden watcher: {status} — JR SDK/cache step needed",
+        "message": (f"Madden update classification {status}; rebuild paused until the MMC Update Profile "
+                    "SDK/cache is refreshed (vanilla launch + Next). No game launch by watcher."),
         "priority": "high",
         "tags": ("warning", "video_game"),
     }

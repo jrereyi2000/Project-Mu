@@ -21,7 +21,11 @@ def empty_state():
         "schema": SCHEMA_VERSION,
         "project": PROJECT,
         "baseline": None,
+        "web_updates": None,
+        "pending_update": None,
         "last_tick": None,
+        "last_live_run": None,
+        "last_rebuild": None,
         "last_swap": None,
         "history": [],
     }

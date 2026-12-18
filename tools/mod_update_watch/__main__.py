@@ -15,6 +15,9 @@
     python3 -m tools.mod_update_watch rollback --record ROLLBACK.json [--apply] [--json]
     python3 -m tools.mod_update_watch check-pc [--coord-db PATH] [--process STR] [--json]
     python3 -m tools.mod_update_watch status [--state PATH] [--json]
+    python3 -m tools.mod_update_watch live [--apply] [--info-json FILE] [--news-url URL]
+        [--coord-db PATH] [--state PATH] [--no-post] [--no-rebuild] [--json]
+    python3 -m tools.mod_update_watch install-scheduler [--dry-run] [--apply] [--json]
 
 Every command is a dry run unless ``--apply`` is passed (tick also needs ``--save-state`` to write
 state and ``--post`` with ``--apply`` to send the composed board/ntfy notice). No command launches
@@ -31,7 +34,8 @@ from tools.mod_update_watch import (
     DEFAULT_BUILDS_DIR, DEFAULT_CONFIG_PATH, DEFAULT_EDITOR_DIR, DEFAULT_EA_LOG_DIR,
     DEFAULT_GAME_DIR, DEFAULT_KNOWN_BUILDS, DEFAULT_MANAGER_DIR, DEFAULT_STATE_PATH,
 )
-from tools.mod_update_watch import compat, coord, planner, signals as sig, state as st, swap, tick
+from tools.mod_update_watch import compat, coord, live, planner, scheduler, signals as sig, state as st, swap, tick
+from tools.mod_update_watch import web_updates as web
 
 
 def _add_metadata_flags(p):
@@ -363,14 +367,128 @@ def cmd_check_pc(args):
     return 1 if result["busy"] else 0
 
 
+def cmd_live(args):
+    info_json = None
+    if args.info_json:
+        try:
+            info_json = _load_harness_receipt(args.info_json)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    listing = compat.load_asset_listing(args.listing) if args.listing else None
+    expected = None
+    if args.expected_collectors:
+        expected = json.loads(Path(args.expected_collectors).read_text(encoding="utf-8"))
+    apply = bool(args.apply) and not bool(args.dry_run)
+    result = live.run_live(
+        news_url=args.news_url, dry_run=not apply, post=not args.no_post,
+        auto_rebuild=not args.no_rebuild, state_path=args.state or DEFAULT_STATE_PATH,
+        report_path=args.report_path, game_dir=args.game_dir, ea_log_dir=args.ea_log_dir,
+        manager_dir=args.manager_dir, editor_dir=args.editor_dir, config_path=args.config_path,
+        mods_dir=args.mods_dir, builds_dir=args.builds_dir, listing=listing,
+        expected_collectors=expected, known_builds_path=args.known_builds,
+        packs_filter=_split_list(args.packs), coord_db=args.coord_db, box=args.box,
+        self_label=args.label, lease_ttl=args.lease_ttl,
+        processes=_cli_processes(args), harness_info=info_json,
+    )
+
+    def text(r):
+        lines = [f"live status: {r.get('status')} (dry_run={r.get('dry_run')})",
+                 f"  web: {r.get('web_status')} candidate={r.get('candidate')} "
+                 f"new_post={r.get('new_post')}"]
+        wc = r.get("web_check") or {}
+        newest = wc.get("newest") or {}
+        if newest:
+            lines.append(f"  newest Title Update: {newest.get('title')} ({newest.get('date')}) "
+                         f"{newest.get('url')}")
+        if wc.get("error"):
+            lines.append(f"  web error: {wc['error']}")
+        if r.get("pending_update"):
+            lines.append(f"  pending: {r['pending_update'].get('status')}")
+        if r.get("pc_busy"):
+            lines.append(f"  pc_busy: {r['pc_busy'].get('busy')} {r['pc_busy'].get('reasons') or ''}")
+        if r.get("defer_reasons"):
+            lines.append("  deferred: " + "; ".join(r["defer_reasons"]))
+        if r.get("lease"):
+            lines.append(f"  lease: claimed={r['lease'].get('claimed')} released={r['lease'].get('released')}")
+        if r.get("classification"):
+            lines.append(f"  classification: {r['classification'].get('status')} "
+                         f"game_build={r['classification'].get('game_build')}")
+        if r.get("action"):
+            lines.append(f"  action: {r['action']}")
+        if r.get("notification"):
+            lines.append("  notification: " + r["notification"]["kind"] + " -> " + r["notification"]["to"] +
+                         (" (sent)" if r.get("notification_sent") else " (preview/not sent)"))
+        ar = r.get("auto_rebuild")
+        if ar:
+            lines.append(f"  auto_rebuild: completed={len(ar.get('completed') or [])} "
+                         f"blocked={len(ar.get('blocked') or [])} receipts={len(ar.get('receipts') or [])}")
+            for blocker in ar.get("blocked") or []:
+                lines.append(f"    blocker: {blocker.get('reason') or blocker}")
+        if r.get("state_written"):
+            lines.append(f"  state written: {r.get('state_path')}")
+        elif r.get("state_write_skipped"):
+            lines.append(f"  state not written: {r['state_write_skipped']}")
+        for step in r.get("next_steps") or []:
+            lines.append(f"  next: {step}")
+        return "\n".join(lines)
+    _dump(result, args.json, text)
+    return 0
+
+
+def cmd_install_scheduler(args):
+    apply = bool(args.apply)
+    result = scheduler.install_scheduler(
+        dry_run=not apply, allow_apply=apply, task_name=args.task_name, daily_time=args.time,
+        repo_dir=args.repo_dir, wsl_repo_dir=args.wsl_repo_dir, distro=args.distro,
+        python=args.python, label=args.label, box=args.box, lease_ttl=args.lease_ttl,
+        news_url=args.news_url, coord_db=args.coord_db, state=args.state,
+        report_path=args.report_path, apply=not args.no_apply_in_task, post=not args.no_post,
+        rebuild=not args.no_rebuild,
+    )
+    if apply:
+        if args.json:
+            print(json.dumps(result, indent=2))
+        else:
+            print(f"error: {result.get('reason')}", file=sys.stderr)
+        return 2
+
+    def text(r):
+        t = r["template"]
+        lines = [
+            f"install-scheduler DRY RUN: created=False dry_run=True writes=[]",
+            f"  task name: {t['task_name']}",
+            f"  schedule: daily at {t['daily_time']} (StartBoundary {t['start_boundary']})",
+            f"  repo placeholder: {t['repo_dir']} -> WSL {t['wsl_repo_dir']} (distro {t['distro']})",
+            f"  working dir: {t['working_dir']}",
+            f"  command: {t['wsl_command']}",
+            "  would create:",
+            "    Windows Task Scheduler task (XML below)",
+            f"    schtasks: {t['install_commands']['schtasks']}",
+            f"    PowerShell: {t['install_commands']['powershell']}",
+            f"    cron alternative: {t['install_commands']['cron']}",
+            "  notes:",
+        ] + [f"    - {n}" for n in t["notes"]] + [
+            "  --- Task Scheduler XML (would be created) ---",
+            t["task_xml"],
+        ]
+        return "\n".join(lines)
+    _dump(result, args.json, text)
+    return 0
+
+
 def cmd_status(args):
     doc = st.load_state(args.state or DEFAULT_STATE_PATH)
     out = {"state_path": args.state or DEFAULT_STATE_PATH, "baseline": doc.get("baseline"),
-           "last_tick": doc.get("last_tick"), "last_swap": doc.get("last_swap"),
+           "web_updates": doc.get("web_updates"), "pending_update": doc.get("pending_update"),
+           "last_tick": doc.get("last_tick"), "last_live_run": doc.get("last_live_run"),
+           "last_rebuild": doc.get("last_rebuild"), "last_swap": doc.get("last_swap"),
            "history_tail": (doc.get("history") or [])[-5:]}
     _dump(out, args.json, lambda d: (
         f"state: {d['state_path']}\n"
         f"baseline: {json.dumps(d['baseline'])}\n"
+        f"web_updates: {json.dumps(d['web_updates'])}\n"
+        f"pending_update: {json.dumps(d['pending_update'])}\n"
         f"last_tick: {json.dumps(d['last_tick'])}\n"
         f"history tail: {len(d['history_tail'])} event(s)"))
     return 0
@@ -486,6 +604,57 @@ def make_parser():
     q.add_argument("--state", default=None)
     q.add_argument("--json", action="store_true")
     q.set_defaults(func=cmd_status)
+
+    q = sub.add_parser("live", help="thin live daily runner (web check -> confirm -> post -> rebuild; dry-run unless --apply)")
+    _add_metadata_flags(q)
+    q.add_argument("--news-url", default=web.DEFAULT_NEWS_URL,
+                   help="EA official Madden 27 news/updates page URL (configurable)")
+    q.add_argument("--mods-dir", default=None)
+    q.add_argument("--builds-dir", default=DEFAULT_BUILDS_DIR)
+    q.add_argument("--state", default=None)
+    q.add_argument("--report-path", default=None)
+    q.add_argument("--listing", default=None)
+    q.add_argument("--expected-collectors", default=None)
+    q.add_argument("--known-builds", default=DEFAULT_KNOWN_BUILDS)
+    q.add_argument("--info-json", default=None,
+                   help="injected MmcHarness info receipt (offline replay; skips live probe/lease)")
+    q.add_argument("--coord-db", default=None)
+    q.add_argument("--process", action="append", default=None)
+    q.add_argument("--label", default="mod-update-watcher")
+    q.add_argument("--box", default="pc1", choices=("pc1", "pc2"))
+    q.add_argument("--lease-ttl", type=int, default=600)
+    q.add_argument("--packs", default=None, help="comma-separated pack filter")
+    q.add_argument("--apply", action="store_true", help="perform live actions (write state, auto-post, auto-rebuild)")
+    q.add_argument("--dry-run", action="store_true", help="explicit dry-run (default; no writes/sends/rebuilds)")
+    q.add_argument("--no-post", action="store_true", help="do not auto-post the board QUESTION/ntfy on confirmed")
+    q.add_argument("--no-rebuild", action="store_true", help="do not auto-run planned rebuild commands")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(func=cmd_live)
+
+    q = sub.add_parser("install-scheduler", help="render reusable new-PC Task Scheduler scaffolding (dry-run; refuses creation)")
+    q.add_argument("--dry-run", action="store_true", default=True,
+                   help="print what would be created; never writes or registers anything (default)")
+    q.add_argument("--apply", action="store_true", help="refused in this build (PC-1 migrating; render only)")
+    q.add_argument("--task-name", default=scheduler.DEFAULT_TASK_NAME)
+    q.add_argument("--time", default=scheduler.DEFAULT_DAILY_TIME, help="daily HH:MM (24-hour)")
+    q.add_argument("--repo-dir", default=scheduler.DEFAULT_REPO_PLACEHOLDER,
+                   help="Windows repo path placeholder for the new PC")
+    q.add_argument("--wsl-repo-dir", default=None, help="WSL repo path placeholder for the new PC")
+    q.add_argument("--distro", default=scheduler.DEFAULT_DISTRO_PLACEHOLDER)
+    q.add_argument("--python", default="python3")
+    q.add_argument("--label", default="mod-update-watcher")
+    q.add_argument("--box", default="pc1", choices=("pc1", "pc2"))
+    q.add_argument("--lease-ttl", type=int, default=600)
+    q.add_argument("--news-url", default=web.DEFAULT_NEWS_URL)
+    q.add_argument("--coord-db", default=scheduler.DEFAULT_COORD_DB_REL)
+    q.add_argument("--state", default=scheduler.DEFAULT_STATE_REL)
+    q.add_argument("--report-path", default=scheduler.DEFAULT_REPORT_REL)
+    q.add_argument("--no-apply-in-task", dest="no_apply_in_task", action="store_true",
+                   help="render the task without --apply in its live command")
+    q.add_argument("--no-post", action="store_true")
+    q.add_argument("--no-rebuild", action="store_true")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(func=cmd_install_scheduler)
     return p
 
 

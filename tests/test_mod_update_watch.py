@@ -21,7 +21,10 @@ import pytest
 from tests.test_fbmod_inspect import build_fbmod, chunk_fields, record
 from tools.fbmod_inspect import ENCRYPTED_MAGIC, parse_fbmod
 from tools.mod_update_watch import __main__ as cli
-from tools.mod_update_watch import compat, coord, notify, planner, signals as sig, state as st, swap, tick
+from tools.mod_update_watch import (
+    compat, coord, live, notify, planner, scheduler, signals as sig, state as st, swap, tick,
+)
+from tools.mod_update_watch import web_updates as web
 
 FP_OLD = "aa" * 20
 FP_NEW = "bb" * 20
@@ -1775,3 +1778,450 @@ def test_scope_pattern_normalised_once_for_leading_slash_space():
     assert rec["target_presence"] == "UNCHECKED"
     assert compat._scope_matches("a", "/   a*") is False
     assert compat._scope_matches("common/ui/x", "/common/ui/*")
+
+
+# ------------------------------------------------------------- M-6260 live/web/auto-rebuild/scheduler
+NEWS_BASE = "https://www.ea.com/games/madden-nfl/madden-nfl-27/news"
+
+
+def make_ea_news_html(title="Madden NFL 27 Title Update - December 18, 2026",
+                      slug="title-update-december-18-2026",
+                      desc="Patch notes: gameplay and stability fixes.",
+                      older_title="Madden NFL 27 Title Update - December 8, 2026",
+                      older_slug="title-update-december-8-2026", embed_json=False):
+    article = (
+        f'<article><a href="/games/madden-nfl/madden-nfl-27/news/{slug}">{title}</a>'
+        f"<p>{desc}</p></article>"
+    )
+    older = (
+        f'<article><a href="/games/madden-nfl/madden-nfl-27/news/{older_slug}">{older_title}</a>'
+        "<p>Earlier patch notes.</p></article>"
+    )
+    script = ""
+    if embed_json:
+        payload = {"props": {"pageProps": {"items": [
+            {"title": title, "publishedDate": "2026-12-18", "url": f"/games/madden-nfl/madden-nfl-27/news/{slug}",
+             "description": desc},
+            {"title": older_title, "publishedDate": "2026-12-08",
+             "url": f"/games/madden-nfl/madden-nfl-27/news/{older_slug}", "description": "Earlier patch notes."},
+        ]}}}
+        script = ('<script id="__NEXT_DATA__" type="application/json">'
+                  + json.dumps(payload) + "</script>")
+    return (
+        "<html><head><title>Madden NFL 27 News</title>" + script + "</head><body>"
+        f'<nav><a href="/games/madden-nfl/madden-nfl-27/news">News &amp; Updates</a></nav>'
+        + article + older + "</body></html>"
+    )
+
+
+def _live_fixture(tmp_path, *, third_party_recipe=False):
+    meta, mods, builds, state_path, new_info = _tick_fixture(tmp_path)
+    coord_db = make_coord_db(tmp_path / "live_coord.db", [])
+    if third_party_recipe:
+        folder = builds / "third_party"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "recipe.json").write_text(json.dumps({
+            "slug": "third_party", "title": "Third Party", "author": "Third Party Author",
+            "version": "1.0", "category": "Cosmetic", "description": "x", "route": "harness",
+            "ops": [{"op": "texture-recolor", "asset": "content/x",
+                     "recolor": {"mode": "tint", "color": "#FFFFFF"}}],
+        }), encoding="utf-8")
+    return {"meta": meta, "mods": mods, "builds": builds, "state_path": state_path,
+            "new_info": new_info, "coord_db": coord_db}
+
+
+def _live_kwargs(fx, html, **overrides):
+    meta = fx["meta"]
+    base = dict(
+        news_url=NEWS_BASE, fetcher=lambda url: html, state_path=fx["state_path"],
+        report_path=Path(fx["state_path"]).parent / "live_report.json",
+        game_dir=meta["game_dir"], ea_log_dir=meta["ea_log_dir"], manager_dir=meta["manager_dir"],
+        editor_dir=meta["editor_dir"], config_path=meta["config_path"],
+        mods_dir=fx["mods"], builds_dir=fx["builds"], coord_db=fx["coord_db"],
+        processes=[], dry_run=False, post=True, auto_rebuild=True,
+    )
+    base.update(overrides)
+    return base
+
+
+def test_web_updates_parse_html_json_and_fail_closed():
+    html = make_ea_news_html()
+    check = web.fetch_news_updates(NEWS_BASE, fetcher=lambda url: html,
+                                   now="2026-12-18T12:00:00Z")
+    assert check["ok"] is True and check["available"] is True
+    newest = check["newest"]
+    assert "Title Update" in newest["title"] and newest["date"] == "2026-12-18"
+    assert newest["url"] == NEWS_BASE + "/title-update-december-18-2026"
+    assert newest["fingerprint"] == web.entry_fingerprint(
+        newest["title"], newest["date"], newest["url"], newest["content"])
+    assert check["entries"][1]["date"] == "2026-12-08"
+    # embedded Next.js JSON entries are also parsed and carry the description content
+    embedded = web.fetch_news_updates(NEWS_BASE, fetcher=lambda url: make_ea_news_html(embed_json=True))
+    assert embedded["ok"] and "gameplay and stability fixes" in embedded["newest"]["content"]
+    # a changed Title Update entry changes the fingerprint
+    changed = web.fetch_news_updates(
+        NEWS_BASE, fetcher=lambda url: make_ea_news_html(
+            title="Madden NFL 27 Title Update 2 - December 19, 2026",
+            slug="title-update-2-december-19-2026", desc="New patch."))
+    assert changed["newest"]["fingerprint"] != newest["fingerprint"]
+    # no Title Update entry -> ok with newest None, no candidate
+    none = web.fetch_news_updates(NEWS_BASE, fetcher=lambda url: (
+        '<html><body><a href="/news/roster-update">Roster update</a></body></html>'))
+    assert none["ok"] and none["newest"] is None
+    decision = web.evaluate_web_update({"baseline": {"game_build": BUILD_OLD}}, none)
+    assert decision["web_status"] == web.WEB_STATUS_NO_ENTRY and decision["candidate"] is False
+    # fetch failure fails closed: no candidate, never a launch trigger
+    def boom(url):
+        raise OSError("offline fixture")
+    failed = web.fetch_news_updates(NEWS_BASE, fetcher=boom)
+    assert failed["ok"] is False and failed["available"] is False and "offline fixture" in failed["error"]
+    decision2 = web.evaluate_web_update(
+        {"baseline": {"game_build": BUILD_OLD},
+         "web_updates": {"baseline": newest}}, failed)
+    assert decision2["web_status"] == web.WEB_STATUS_FAILED and decision2["candidate"] is False
+
+
+def test_live_daily_web_gate_auto_post_auto_rebuild_and_third_party(tmp_path):
+    fx = _live_fixture(tmp_path, third_party_recipe=True)
+    html1 = make_ea_news_html()
+    html2 = make_ea_news_html(
+        title="Madden NFL 27 Title Update - December 19, 2026",
+        slug="title-update-december-19-2026",
+        desc="New title update notes.",
+        older_title="Madden NFL 27 Title Update - December 18, 2026",
+        older_slug="title-update-december-18-2026")
+    probe_calls, board_calls, ntfy_calls, command_calls = [], [], [], []
+
+    def fake_probe():
+        probe_calls.append(True)
+        return fx["new_info"]
+
+    def fake_lease(**_kwargs):
+        raise AssertionError("lease must not be claimed for the web check with no new post")
+
+    # day 1: first successful check seeds the web baseline; no probe/post/rebuild
+    res = live.run_live(**_live_kwargs(
+        fx, html1, harness_runner=fake_probe, lease_claim=fake_lease,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res["status"] == "WEB_BASELINE_INITIALIZED" and res["candidate"] is False
+    assert probe_calls == [] and board_calls == [] and ntfy_calls == [] and command_calls == []
+    saved = st.load_state(fx["state_path"])
+    assert saved["web_updates"]["baseline"]["fingerprint"] == res["web_check"]["newest"]["fingerprint"]
+    assert saved["web_updates"]["baseline"]["title"].startswith("Madden NFL 27 Title Update")
+    # same newest post on day 2 -> no probe/launch/rebuild
+    res2 = live.run_live(**_live_kwargs(
+        fx, html1, harness_runner=fake_probe, lease_claim=fake_lease,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res2["status"] == "NO_NEW_UPDATE_POST" and probe_calls == []
+    assert board_calls == [] and command_calls == []
+    # day 3: a newly posted Title Update triggers the updater; injected MmcHarness receipt confirms
+    cfg_before = Path(fx["meta"]["config_path"]).read_bytes()
+    res3 = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=fx["new_info"],
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res3["status"] == "UPDATE_CONFIRMED_READY"
+    assert res3["web_status"] == "UPDATE_POSTED" and res3["new_post"] is True
+    assert res3["notification_sent"] is True and len(board_calls) == 1 and len(ntfy_calls) == 1
+    assert board_calls[0]["kind"] == "QUESTION" and "jr" in board_calls[0]["to"]
+    # Q3: planned rebuild commands ran for Mu-owned and third-party recipe mods with receipts
+    ar = res3["auto_rebuild"]
+    completed = {c["mod"] for c in ar["completed"]}
+    assert "Mu_FranchiseOnlyB3491796.fbmod" in completed
+    assert "ThirdParty.fbmod" in completed
+    assert ar["gated"] == ["swap_apply", "accept_baseline"]
+    assert len(ar["receipts"]) >= 4 and all(r["ok"] for r in ar["receipts"])
+    assert len(command_calls) == len(ar["receipts"])
+    assert any("tools.mod_builder build" in " ".join(argv) for argv in command_calls)
+    assert ar["blocked"] == []
+    # swap plan is report-only and baseline stays old until JR accepts it
+    assert res3["report"]["swap_plan"]["changes"]
+    assert Path(fx["meta"]["config_path"]).read_bytes() == cfg_before
+    saved3 = st.load_state(fx["state_path"])
+    assert saved3["baseline"]["game_build"] == BUILD_OLD
+    assert saved3["pending_update"]["status"] == "CONFIRMED_HANDLED"
+    assert saved3["pending_update"]["handled_for_build"] == BUILD_NEW
+    assert saved3["last_rebuild"]["completed"] and saved3["last_rebuild"]["receipts"]
+    assert (Path(fx["state_path"]).parent / "live_report.json").is_file()
+    report_doc = json.loads((Path(fx["state_path"]).parent / "live_report.json").read_text())
+    assert report_doc["auto_rebuild"]["receipts"]
+    # day 4: same post, already handled -> no duplicate post/rebuild/probe
+    res4 = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=fx["new_info"],
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res4["status"] == "NO_NEW_UPDATE_POST"
+    assert len(board_calls) == 1 and len(ntfy_calls) == 1 and len(command_calls) == len(ar["receipts"])
+
+
+def test_live_pending_when_game_not_patched_then_retry_confirm(tmp_path):
+    fx = _live_fixture(tmp_path)
+    html1 = make_ea_news_html()
+    html2 = make_ea_news_html(
+        title="Madden NFL 27 Title Update - December 19, 2026",
+        slug="title-update-december-19-2026", desc="New patch.")
+    board_calls, command_calls = [], []
+    old_info = {"ok": True, "game_build": BUILD_OLD, "cache_build": BUILD_OLD,
+                "fingerprint": FP_OLD, "ebx_readable": True}
+    # seed baseline
+    live.run_live(**_live_kwargs(fx, html1, harness_info=old_info, post=False, auto_rebuild=False))
+    # posted update but MmcHarness info still shows old build -> pending, never rebuild/post
+    res = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=old_info,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res["status"] == "UPDATE_POSTED_PENDING_PATCH"
+    assert res["notification"] is None and board_calls == [] and command_calls == []
+    saved = st.load_state(fx["state_path"])
+    assert saved["pending_update"]["status"] == "PENDING_GAME_PATCH"
+    assert saved["pending_update"]["web_update"]["title"].startswith("Madden NFL 27 Title Update - December 19")
+    # next daily run: same post, no new web post, pending retried; now MmcHarness confirms new build
+    res2 = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=fx["new_info"],
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res2["web_status"] == "NO_NEW_UPDATE_POST" and res2["candidate"] is True
+    assert res2["status"] == "UPDATE_CONFIRMED_READY"
+    assert len(board_calls) == 1 and command_calls
+    assert st.load_state(fx["state_path"])["pending_update"]["status"] == "CONFIRMED_HANDLED"
+
+
+def test_live_writer_blocked_posts_sdk_question_once_and_never_launches(tmp_path):
+    fx = _live_fixture(tmp_path)
+    html1 = make_ea_news_html()
+    html2 = make_ea_news_html(
+        title="Madden NFL 27 Title Update - December 19, 2026",
+        slug="title-update-december-19-2026", desc="New patch.")
+    blocked_info = {"ok": True, "game_build": BUILD_NEW, "cache_build": BUILD_NEW,
+                    "fingerprint": FP_NEW, "ebx_readable": False}
+    board_calls, ntfy_calls, command_calls = [], [], []
+    live.run_live(**_live_kwargs(fx, html1, harness_info=blocked_info, post=False, auto_rebuild=False))
+    res = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=blocked_info,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res["status"] == "UPDATE_CONFIRMED_WRITER_BLOCKED"
+    assert res["auto_rebuild"] is None and command_calls == []
+    assert res["notification_sent"] is True and len(board_calls) == 1 and len(ntfy_calls) == 1
+    body = board_calls[0]["body"]
+    assert "Update Profile SDK" in body and "vanilla" in body.lower()
+    saved = st.load_state(fx["state_path"])
+    assert saved["pending_update"]["status"] == "WAITING_SDK_UPDATE"
+    # retry same day/post does not spam the board
+    res2 = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=blocked_info,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        ntfy_runner=lambda p: ntfy_calls.append(p) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res2["status"] == "UPDATE_CONFIRMED_WRITER_BLOCKED"
+    assert len(board_calls) == 1 and len(ntfy_calls) == 1
+    assert res2.get("notification_skipped") == "already_posted_for_this_update"
+    assert command_calls == []
+
+
+def test_live_coord_missing_or_busy_fails_closed_no_probe_post_rebuild(tmp_path):
+    fx = _live_fixture(tmp_path)
+    html1 = make_ea_news_html()
+    html2 = make_ea_news_html(
+        title="Madden NFL 27 Title Update - December 19, 2026",
+        slug="title-update-december-19-2026", desc="New patch.")
+    live.run_live(**_live_kwargs(fx, html1, harness_info=fx["new_info"], post=False, auto_rebuild=False))
+    probe_calls, board_calls, command_calls, lease_calls = [], [], [], []
+
+    def fail_lease(**kwargs):
+        lease_calls.append(kwargs)
+        raise AssertionError("no lease claim while missing coord DB is fail-closed")
+
+    missing_db = tmp_path / "absent_live_coord.db"
+    res = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=fx["new_info"], coord_db=str(missing_db),
+        harness_runner=lambda: probe_calls.append(True) or fx["new_info"],
+        lease_claim=fail_lease,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res["status"] == "DEFERRED_PC_BUSY" and res["deferred"] is True
+    assert res["pc_busy"]["coord_available"] is False
+    assert any("fail closed" in r for r in res["defer_reasons"])
+    assert lease_calls == [] and probe_calls == [] and board_calls == [] and command_calls == []
+    saved = st.load_state(fx["state_path"])
+    assert saved["pending_update"]["status"] == "WAITING_PC_FREE"
+    # foreign lease also defers before any probe/post/rebuild
+    busy_snap = {"available": True, "leases": [{
+        "resource_key": "pc:pc1", "holder_label": "other-session", "lease_kind": "general",
+        "purpose": "Madden launch", "expires_at": "2099-01-01T00:00:00Z"}]}
+    res2 = live.run_live(**_live_kwargs(
+        fx, html2, harness_info=fx["new_info"], coord_snapshot=busy_snap,
+        lease_claim=fail_lease,
+        poster=lambda m: board_calls.append(m) or {"sent": True},
+        command_runner=lambda argv: command_calls.append(argv) or {"ok": True, "returncode": 0}))
+    assert res2["status"] == "DEFERRED_PC_BUSY"
+    assert any("other-session" in r for r in res2["defer_reasons"])
+    assert lease_calls == [] and board_calls == [] and command_calls == []
+    assert res2["report"] is None
+
+
+def test_live_claims_and_releases_short_lease_around_probe(tmp_path):
+    fx = _live_fixture(tmp_path)
+    html1 = make_ea_news_html()
+    html2 = make_ea_news_html(
+        title="Madden NFL 27 Title Update - December 19, 2026",
+        slug="title-update-december-19-2026", desc="New patch.")
+    live.run_live(**_live_kwargs(fx, html1, harness_info=fx["new_info"], post=False, auto_rebuild=False))
+    claims, releases, probe_calls = [], [], []
+
+    def fake_claim(**kwargs):
+        claims.append(kwargs)
+        return {"ok": True, "lease": {"resource_key": kwargs.get("resource"), "fencing_token": 7}}
+
+    def fake_release(**kwargs):
+        releases.append(kwargs)
+        return {"ok": True, "release": {"released": True}}
+
+    def fake_probe():
+        probe_calls.append(True)
+        return fx["new_info"]
+
+    res = live.run_live(**_live_kwargs(
+        fx, html2, harness_runner=fake_probe, lease_claim=fake_claim, lease_release=fake_release,
+        coord_snapshot={"available": True, "leases": []}, post=False, auto_rebuild=False))
+    assert res["status"] == "UPDATE_CONFIRMED_READY"
+    assert len(claims) == 1 and claims[0]["resource"] == "pc:pc1"
+    assert claims[0]["kind"] == "harness" and claims[0]["ttl"] == 600
+    assert probe_calls == [True]
+    assert len(releases) == 1 and releases[0]["resource"] == "pc:pc1"
+    assert res["lease"]["claimed"] is True and res["lease"]["released"] is True
+    saved = st.load_state(fx["state_path"])
+    assert saved["last_live_run"]["lease"]["released"] is True
+    # dry-run candidate never claims a lease or probes the live harness
+    fx_dry = _live_fixture(tmp_path / "dry")
+    live.run_live(**_live_kwargs(fx_dry, html1, harness_info=fx_dry["new_info"],
+                                post=False, auto_rebuild=False))
+    dry_claims, dry_probes = [], []
+    res_dry = live.run_live(**_live_kwargs(
+        fx_dry, html2, dry_run=True,
+        harness_runner=lambda: dry_probes.append(True) or fx_dry["new_info"],
+        lease_claim=lambda **kw: dry_claims.append(kw) or {"ok": True},
+        coord_snapshot={"available": True, "leases": []}))
+    assert res_dry["status"] == "UPDATE_POSTED_DRY_RUN"
+    assert dry_claims == [] and dry_probes == [] and res_dry["state_written"] is False
+    # lease claim failure fails closed before probing
+    fx2 = _live_fixture(tmp_path / "second")
+    live.run_live(**_live_kwargs(fx2, html1, harness_info=fx2["new_info"], post=False, auto_rebuild=False))
+    probe2 = []
+    board2, cmds2 = [], []
+    res2 = live.run_live(**_live_kwargs(
+        fx2, html2, harness_runner=lambda: probe2.append(True) or fx2["new_info"],
+        lease_claim=lambda **kw: {"ok": False, "error": "held by other"},
+        lease_release=fake_release,
+        poster=lambda m: board2.append(m) or {"sent": True},
+        command_runner=lambda argv: cmds2.append(argv) or {"ok": True, "returncode": 0}))
+    assert res2["status"] == "DEFERRED_PC_BUSY" and res2["lease"]["claimed"] is False
+    assert probe2 == [] and board2 == [] and cmds2 == []
+    # a probe exception still releases the lease
+    fx3 = _live_fixture(tmp_path / "third")
+    live.run_live(**_live_kwargs(fx3, html1, harness_info=fx3["new_info"], post=False, auto_rebuild=False))
+    rel3 = []
+
+    def raise_probe():
+        raise RuntimeError("harness crashed")
+
+    def claim3(**kwargs):
+        return {"ok": True, "lease": {"resource_key": "pc:pc1"}}
+
+    res3 = live.run_live(**_live_kwargs(
+        fx3, html2, harness_runner=raise_probe, lease_claim=claim3,
+        lease_release=lambda **kw: rel3.append(kw) or {"ok": True, "release": {"released": True}},
+        coord_snapshot={"available": True, "leases": []}, post=False, auto_rebuild=False))
+    assert res3["status"] == "UPDATE_POSTED_INVALID_RECEIPT"
+    assert len(rel3) == 1 and res3["lease"]["released"] is True
+
+
+def test_third_party_mod_with_recipe_is_planned_for_rebuild(tmp_path):
+    meta = make_metadata(tmp_path)
+    mods = make_mods_dir(tmp_path)
+    builds = make_builds_dir(tmp_path / "mod_builds")
+    folder = builds / "third_party"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "recipe.json").write_text(json.dumps({
+        "slug": "third_party", "title": "Third Party", "author": "Third Party Author",
+        "version": "1.0", "category": "Cosmetic", "description": "x", "route": "harness",
+        "ops": [{"op": "texture-recolor", "asset": "content/x",
+                 "recolor": {"mode": "tint", "color": "#FFFFFF"}}],
+    }), encoding="utf-8")
+    expected = {"ContentShared/global/RtamStorages/Presentation_Common": COLLECTOR_NEW}
+    audit = compat.audit_packs(config_path=meta["config_path"], mods_dir=mods, new_build=BUILD_NEW,
+                               expected_collectors=expected)
+    plan = planner.plan_rebuilds(audit, builds, BUILD_NEW)
+    third = [r for r in plan["rebuilds"] if r.get("mod") == "ThirdParty.fbmod"]
+    assert len(third) == 1 and third[0]["owner"] == "third_party"
+    assert third[0]["new_slug"] == "third_party_b3500000"
+    assert any("tools.mod_builder build third_party_b3500000" in c for c in third[0]["commands"])
+    assert not any(m["mod"] == "ThirdParty.fbmod" for m in plan["manual"])
+    assert plan["summary"]["third_party_rebuilds"] >= 1
+
+
+def test_scheduler_render_dry_run_and_refusal(tmp_path, capsys):
+    sched = scheduler.render_scheduler_template(
+        task_name="Mu-Watch-Test", daily_time="07:30",
+        repo_dir=r"C:\Users\newuser\Project-Mu", distro="Ubuntu")
+    assert sched["schedule"] == "daily" and sched["daily_time"] == "07:30"
+    assert sched["dry_run"] is True and sched["created"] is False and sched["writes"] == []
+    xml = sched["task_xml"]
+    assert "<ScheduleByDay>" in xml and "<DaysInterval>1</DaysInterval>" in xml
+    assert "T07:30:00" in xml and "tools.mod_update_watch" in xml and " live " in xml
+    assert "--apply" in sched["live_args"] and "--coord-db" in sched["live_args"]
+    assert r"C:\Users\newuser\Project-Mu" in sched["working_dir"]
+    assert sched["wsl_repo_dir"] == "/mnt/c/Users/newuser/Project-Mu"
+    assert "wsl.exe" in xml and "Ubuntu" in xml
+    cmds = sched["install_commands"]
+    assert "schtasks /Create" in cmds["schtasks"] and "/SC DAILY /ST 07:30" in cmds["schtasks"]
+    assert "Register-ScheduledTask" in cmds["powershell"] and "-Daily" in cmds["powershell"]
+    assert cmds["cron"].startswith("30 7 * * *")
+    # defaults carry clear new-PC placeholders and never create a task
+    default_tpl = scheduler.render_scheduler_template()
+    assert "<NEW_PC_USER>" in default_tpl["repo_dir"]
+    assert "<WSL_DISTRO>" in default_tpl["distro"]
+    assert default_tpl["created"] is False
+    # CLI dry-run renders and refuses creation (no filesystem writes)
+    before = set(Path(tmp_path).iterdir())
+    with patch.object(subprocess, "run", side_effect=AssertionError("dry-run must not run commands")):
+        rc = cli.main(["install-scheduler", "--dry-run", "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["dry_run"] is True and out["created"] is False and out["writes"] == []
+    assert out["template"]["task_xml"] and out["template"]["install_commands"]["schtasks"]
+    assert set(Path(tmp_path).iterdir()) == before
+    # --apply is refused in this build (no Task Scheduler task on PC-1)
+    with patch.object(subprocess, "run", side_effect=AssertionError("refusal must not run commands")):
+        rc2 = cli.main(["install-scheduler", "--apply", "--json"])
+    captured = capsys.readouterr()
+    assert rc2 == 2
+    out2 = json.loads(captured.out)
+    assert out2["refused"] is True and out2["created"] is False and "PC-1" in out2["reason"]
+
+
+def test_cli_live_dry_run_offline_wiring(tmp_path, capsys):
+    fx = _live_fixture(tmp_path)
+    html = make_ea_news_html()
+    with patch.object(web, "fetch_news_updates", return_value={
+        "ok": True, "available": True, "url": NEWS_BASE, "checked_at": "2026-12-18T12:00:00Z",
+        "entries": [], "entry_count": 0, "newest": None, "error": None,
+    }):
+        rc = cli.main(["live", "--game-dir", fx["meta"]["game_dir"],
+                       "--ea-log-dir", fx["meta"]["ea_log_dir"],
+                       "--manager-dir", fx["meta"]["manager_dir"],
+                       "--editor-dir", fx["meta"]["editor_dir"],
+                       "--config", fx["meta"]["config_path"], "--mods-dir", str(fx["mods"]),
+                       "--builds-dir", str(fx["builds"]), "--state", str(tmp_path / "cli_state.json"),
+                       "--coord-db", str(fx["coord_db"]), "--process", "none", "--dry-run", "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["dry_run"] is True and out["status"] == "NO_TITLE_UPDATE_FOUND"
+    assert out["state_written"] is False

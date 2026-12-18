@@ -4,8 +4,9 @@ Scans ``data/mod_builds/*/recipe.json``, matches a stale/broken Mu-owned mod to 
 and proposes a **new slug** ``..._b<newbuild>`` with a fresh ``Mu_<Name>B<newbuild>.fbmod``
 filename so the old ``.fbmod`` is never overwritten. Legacy-file recipes get a vanilla
 pre-check step first (``export-legacy`` + ``cmp``): a plain rebuild is only valid when the
-vanilla file is unchanged (``MOD_BUILDING.md`` §8). Third-party mods are never planned for
-automatic rebuild; they are listed for JR's call.
+vanilla file is unchanged (``MOD_BUILDING.md`` §8). Q4 (JR 2026-12-18): any stale/broken mod
+with a readable recipe is planned for a rebuild, including third-party mods; only mods without
+a readable recipe go to JR/manual decisions.
 """
 from __future__ import annotations
 
@@ -314,37 +315,33 @@ def plan_rebuilds(audit, builds_dir, new_build):
         if verdict in ("OK", None):
             continue
         mu = bool(rec.get("mu_owned") or str(mod_name).startswith("Mu_"))
+        owner = "mu" if mu else "third_party"
         issues = [i.get("code") for i in rec.get("issues") or []]
-        if not mu:
-            manual.append({
-                "mod": mod_name,
-                "owner": "third_party",
-                "verdict": verdict,
-                "issues": issues,
-                "action": "JR decision",
-                "options": [
-                    "replace with a build-%s release from the author" % int(new_build),
-                    "disable it in affected packs (needs JR's call)",
-                    "leave enabled and test live (not recommended; can crash at apply or boot)",
-                ],
-            })
-            continue
+        # Q4 (JR 2026-12-18): any broken/stale mod with a readable recipe is planned for a
+        # rebuild, including third-party mods; only mods without a readable recipe go manual.
         recipe = _match_recipe(mod_name, recipes)
         if recipe is None:
             manual.append({
                 "mod": mod_name,
-                "owner": "mu",
+                "owner": owner,
                 "verdict": verdict,
                 "issues": issues,
-                "action": "manual",
-                "reason": "no matching recipe in data/mod_builds",
-                "options": ["author a recipe or hand-fix", "disable in packs pending JR's call"],
+                "action": "JR decision" if not mu else "manual",
+                "reason": "no readable matching recipe in data/mod_builds",
+                "options": (
+                    [
+                        "replace with a build-%s release from the author" % int(new_build),
+                        "disable it in affected packs (needs JR's call)",
+                        "leave enabled and test live (not recommended; can crash at apply or boot)",
+                    ] if not mu else
+                    ["author a recipe or hand-fix", "disable in packs pending JR's call"]
+                ),
             })
             continue
         if recipe.get("error"):
             manual.append({
                 "mod": mod_name,
-                "owner": "mu",
+                "owner": owner,
                 "verdict": verdict,
                 "issues": issues,
                 "action": "manual",
@@ -353,7 +350,7 @@ def plan_rebuilds(audit, builds_dir, new_build):
             })
             continue
         plan = plan_recipe_rebuild(recipe, new_build, builds_dir=builds_dir)
-        plan.update(mod=mod_name, verdict=verdict, issues=issues)
+        plan.update(mod=mod_name, verdict=verdict, issues=issues, owner=owner)
         entries.append(plan)
     return {
         "new_build": int(new_build),
@@ -363,6 +360,7 @@ def plan_rebuilds(audit, builds_dir, new_build):
         "manual": manual,
         "summary": {
             "rebuild_builds": len(entries),
+            "third_party_rebuilds": sum(1 for e in entries if e.get("owner") == "third_party"),
             "manual_mu": sum(1 for m in manual if m.get("owner") == "mu"),
             "third_party_decisions": sum(1 for m in manual if m.get("owner") == "third_party"),
         },
