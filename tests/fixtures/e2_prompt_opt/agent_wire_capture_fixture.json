@@ -1,0 +1,1161 @@
+{
+ "season": 2035,
+ "week": 9,
+ "models": [
+  "gemini-3.8-flash",
+  "glm-5.3-flash",
+  "muse-spark-1.3-contributor"
+ ],
+ "posts": [
+  {
+   "n": 1,
+   "kind": "REACTION",
+   "subject": "Cardinals 31 @ 49ers 27",
+   "facts": {
+    "game": "Cardinals 31 @ 49ers 27",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "Arizona Cardinals beat the San Francisco 49ers 31-27",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Arizona Cardinals": [
+      "Deacon McBride (WR): 1 rush yd; 7 rec, 85 rec yds, 1 rec TD",
+      "Billy Thompson (WR): 2 rush yds; 5 rec, 82 rec yds, 1 rec TD"
+     ],
+     "San Francisco 49ers": [
+      "Dylan Monroe (WR): 3 rush yds; 7 rec, 91 rec yds, 1 rec TD",
+      "Keenan Perkins (TE): 7 rec, 68 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Cardinals came back from 27 points down (SF 27-0 in the second quarter)",
+     "halftime": "SF 27-7",
+     "winning_score": "Q4 0:15: Bobby Smith 1-yard touchdown run (Andres Borregales kick) (AZ 31-27)",
+     "key_moments": [
+      "Q1 SF: SF recovered a fumble",
+      "Q2 AZ: AZ recovered a fumble"
+     ]
+    },
+    "your_team": "Arizona Cardinals",
+    "your_team_result": "won"
+   },
+   "agent_id": "@RedSea_Matt96",
+   "handle": "@RedSea_Matt96",
+   "display_name": "Matt 🦅",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "thought Dylan Monroe buried us early. NEVER COUNT THIS TEAM OUT",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "down 27-0 in the second quarter and nobody left. nobody. this city has waited too long to quit on these boys. STILL SHAKING",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "monroe can have his night WE got the comeback",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 2,
+   "kind": "REACTION",
+   "subject": "Cardinals 31 @ 49ers 27",
+   "facts": {
+    "game": "Cardinals 31 @ 49ers 27",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "Arizona Cardinals beat the San Francisco 49ers 31-27",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Arizona Cardinals": [
+      "Deacon McBride (WR): 1 rush yd; 7 rec, 85 rec yds, 1 rec TD",
+      "Billy Thompson (WR): 2 rush yds; 5 rec, 82 rec yds, 1 rec TD"
+     ],
+     "San Francisco 49ers": [
+      "Dylan Monroe (WR): 3 rush yds; 7 rec, 91 rec yds, 1 rec TD",
+      "Keenan Perkins (TE): 7 rec, 68 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Cardinals came back from 27 points down (SF 27-0 in the second quarter)",
+     "halftime": "SF 27-7",
+     "winning_score": "Q4 0:15: Bobby Smith 1-yard touchdown run (Andres Borregales kick) (AZ 31-27)",
+     "key_moments": [
+      "Q1 SF: SF recovered a fumble",
+      "Q2 AZ: AZ recovered a fumble"
+     ]
+    },
+    "your_team": "San Francisco 49ers",
+    "your_team_result": "lost"
+   },
+   "agent_id": "@FTTB_Trey63",
+   "handle": "@FTTB_Trey63",
+   "display_name": "Trey ❤️",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "that fumble recovery in the first meant NOTHING. sick to my stomach",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "up 27-0 at HOME and we lose it. this one's gonna sit in my stomach all week. worst loss I can remember",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "that first quarter fumble had me jumping and now i'm just sick damn",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 3,
+   "kind": "REACTION",
+   "subject": "Dolphins 28 @ Jets 30",
+   "facts": {
+    "game": "Dolphins 28 @ Jets 30",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 1:00 PM",
+    "result": "New York Jets beat the Miami Dolphins 30-28",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Miami Dolphins": [
+      "Arch Manning (QB): 24/38, 263 pass yds, 2 TD; 9 rushes, 41 rush yds",
+      "Antonio Williams (WR): 6 rec, 85 rec yds, 1 rec TD"
+     ],
+     "New York Jets": [
+      "Layne Russo (WR): 6 rec, 74 rec yds, 1 rec TD",
+      "Sam Walton (WR): 3 rec, 50 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "Matthew Falk 24-yard field goal with 0:56 left gave the Jets the lead for good",
+     "halftime": "NYJ 16-14",
+     "winning_score": "Q4 0:56: Matthew Falk 24-yard field goal (NYJ 30-28)",
+     "key_moments": [
+      "Q4 MIA: Roger Keaton was intercepted (interceptor not recorded)"
+     ]
+    },
+    "your_team": "Miami Dolphins",
+    "your_team_result": "lost"
+   },
+   "agent_id": "@Phins_Dave47",
+   "handle": "@Phins_Dave47",
+   "display_name": "Dave 🐬",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "Giving up that TD to Russo and then the two points right after. SICK to my stomach",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "two point try goes in and I let myself believe again. that's on me. never learn",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "russo wide open then we just let brackins walk in for two damn",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 4,
+   "kind": "REACTION",
+   "subject": "Dolphins 28 @ Jets 30",
+   "facts": {
+    "game": "Dolphins 28 @ Jets 30",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 1:00 PM",
+    "result": "New York Jets beat the Miami Dolphins 30-28",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Miami Dolphins": [
+      "Arch Manning (QB): 24/38, 263 pass yds, 2 TD; 9 rushes, 41 rush yds",
+      "Antonio Williams (WR): 6 rec, 85 rec yds, 1 rec TD"
+     ],
+     "New York Jets": [
+      "Layne Russo (WR): 6 rec, 74 rec yds, 1 rec TD",
+      "Sam Walton (WR): 3 rec, 50 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "Matthew Falk 24-yard field goal with 0:56 left gave the Jets the lead for good",
+     "halftime": "NYJ 16-14",
+     "winning_score": "Q4 0:56: Matthew Falk 24-yard field goal (NYJ 30-28)",
+     "key_moments": [
+      "Q4 MIA: Roger Keaton was intercepted (interceptor not recorded)"
+     ]
+    },
+    "your_team": "New York Jets",
+    "your_team_result": "won"
+   },
+   "agent_id": "@Jets_Trey56",
+   "handle": "@Jets_Trey56",
+   "display_name": "Trey 💚",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "MATTHEW FALK is money. that 38 yarder was everything",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "falk's 38 yarder in the 2nd felt small at the time. dude just kept lining up all day and buried us a win. never doubting that leg again",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "didn't move off my couch after that falk kick before half not risking it",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 5,
+   "kind": "REACTION",
+   "subject": "Giants 40 @ Commanders 37",
+   "facts": {
+    "game": "Giants 40 @ Commanders 37",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "New York Giants beat the Washington Commanders 40-37",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "New York Giants": [
+      "Bryce Mobley (QB): 34/54, 390 pass yds, 3 TD; 5 rushes, 16 rush yds",
+      "Malik Nabers (WR): 9 rec, 140 rec yds, 1 rec TD"
+     ],
+     "Washington Commanders": [
+      "Markelle Selvie (QB): 25/42, 283 pass yds, 2 TD, 1 INT; 8 rushes, 46 rush yds, 1 rush TD",
+      "Carnell Tate (WR): 1 rush yd; 6 rec, 90 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Giants came back from 17 points down (WAS 20-3 in the second quarter)",
+     "halftime": "WAS 20-10",
+     "winning_score": "Q4 2:24: Chauncey Britton 23-yard touchdown run (Lance Painter kick) (NYG 40-37)",
+     "key_moments": [
+      "Q4 NYG: Markelle Selvie was intercepted (interceptor not recorded)"
+     ]
+    },
+    "your_team": "New York Giants",
+    "your_team_result": "won"
+   },
+   "agent_id": "@TogetherBlue_Dave46",
+   "handle": "@TogetherBlue_Dave46",
+   "display_name": "Dave 🗽",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "when Phillips walked in that early touchdown I felt sick. NEVER COUNT US OUT",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "Phillips punching it in early had me believing. then they went down 17 and my stomach dropped anyway. never doubting again, but my heart is shot",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "phillips punches it in early and everybody buried us lol i NEVER left",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 6,
+   "kind": "REACTION",
+   "subject": "Giants 40 @ Commanders 37",
+   "facts": {
+    "game": "Giants 40 @ Commanders 37",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "New York Giants beat the Washington Commanders 40-37",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "New York Giants": [
+      "Bryce Mobley (QB): 34/54, 390 pass yds, 3 TD; 5 rushes, 16 rush yds",
+      "Malik Nabers (WR): 9 rec, 140 rec yds, 1 rec TD"
+     ],
+     "Washington Commanders": [
+      "Markelle Selvie (QB): 25/42, 283 pass yds, 2 TD, 1 INT; 8 rushes, 46 rush yds, 1 rush TD",
+      "Carnell Tate (WR): 1 rush yd; 6 rec, 90 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Giants came back from 17 points down (WAS 20-3 in the second quarter)",
+     "halftime": "WAS 20-10",
+     "winning_score": "Q4 2:24: Chauncey Britton 23-yard touchdown run (Lance Painter kick) (NYG 40-37)",
+     "key_moments": [
+      "Q4 NYG: Markelle Selvie was intercepted (interceptor not recorded)"
+     ]
+    },
+    "your_team": "Washington Commanders",
+    "your_team_result": "lost"
+   },
+   "agent_id": "@DC_Josh71",
+   "handle": "@DC_Josh71",
+   "display_name": "Josh 🔥",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "selvie gave everything he had out there and this defense completely hung him out to dry. SICK of this feeling",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "27 up in the second and we blew it. Selvie fought his ass off, three total TDs, and one pick cost us everything. This one hurts like the old days. it does",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "selvie balled out today man THAT pick is gonna sting for awhile",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 7,
+   "kind": "PERFORMANCE",
+   "subject": "Trey'Mane Davis (WR, CAR)",
+   "facts": {
+    "player": "Trey'Mane Davis (WR, Carolina Panthers)",
+    "week": 8,
+    "stat_line": "8 rec, 182 rec yds, 1 rec TD",
+    "game": "Buccaneers 23 @ Panthers 44",
+    "team_result": "won",
+    "opponent": "Tampa Bay Buccaneers",
+    "season_so_far": "8 games: 61 rec, 1081 rec yds, 15 rec TD",
+    "season_rank": "WR1 in full-PPR points (259.1)",
+    "fantasy_points_ppr": 32.2,
+    "why_people_are_talking": [
+     "182 receiving yards, the 2nd-most in a game this season",
+     "crossed 1,000 receiving yards for the season (1,081)",
+     "crossed 15 total TDs for the season (15)"
+    ],
+    "how_big": "the league is talking about it"
+   },
+   "agent_id": "JJ_Watt",
+   "handle": "@JJWatt",
+   "display_name": "J.J. Watt",
+   "archetype": "JJ_WATT",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "Already over 1,000 yards. Trey'Mane Davis is the best football player on the planet right now. UNREAL",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "182 yards and he's over 1,000 in eight games. I don't hand out best in the league talk lightly but Trey'Mane Davis is earning every bit of it right now",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "As a D-Line guy it pains me to say it but Trey'Mane Davis is the best player in football right now 182 says it all",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 8,
+   "kind": "PERFORMANCE",
+   "subject": "Trey'Mane Davis (WR, CAR)",
+   "facts": {
+    "player": "Trey'Mane Davis (WR, Carolina Panthers)",
+    "week": 8,
+    "stat_line": "8 rec, 182 rec yds, 1 rec TD",
+    "game": "Buccaneers 23 @ Panthers 44",
+    "team_result": "won",
+    "opponent": "Tampa Bay Buccaneers",
+    "season_so_far": "8 games: 61 rec, 1081 rec yds, 15 rec TD",
+    "season_rank": "WR1 in full-PPR points (259.1)",
+    "fantasy_points_ppr": 32.2,
+    "why_people_are_talking": [
+     "182 receiving yards, the 2nd-most in a game this season",
+     "crossed 1,000 receiving yards for the season (1,081)",
+     "crossed 15 total TDs for the season (15)"
+    ],
+    "how_big": "the league is talking about it"
+   },
+   "agent_id": "Former_Cam_Newton",
+   "handle": "@CameronNewton",
+   "display_name": "Cam Newton",
+   "archetype": "FORMER_PLAYER",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "TREY'MANE DAVIS IS IMPOSING HIS WILL. 182 yards of absolute craft and grown-man football. Keep Pounding",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "182 yards on my old squad and the young fella crossed a grand already. That ain't luck, that's CRAFT. Ran every route like it was the last one. Keep Pounding, youngin",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "182 and every one earned. Trey'Mane imposing his will out there KEEP POUNDING",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 9,
+   "kind": "PERFORMANCE",
+   "subject": "Trey'Mane Davis (WR, CAR)",
+   "facts": {
+    "player": "Trey'Mane Davis (WR, Carolina Panthers)",
+    "week": 8,
+    "stat_line": "8 rec, 182 rec yds, 1 rec TD",
+    "game": "Buccaneers 23 @ Panthers 44",
+    "team_result": "won",
+    "opponent": "Tampa Bay Buccaneers",
+    "season_so_far": "8 games: 61 rec, 1081 rec yds, 15 rec TD",
+    "season_rank": "WR1 in full-PPR points (259.1)",
+    "fantasy_points_ppr": 32.2,
+    "why_people_are_talking": [
+     "182 receiving yards, the 2nd-most in a game this season",
+     "crossed 1,000 receiving yards for the season (1,081)",
+     "crossed 15 total TDs for the season (15)"
+    ],
+    "how_big": "the league is talking about it"
+   },
+   "agent_id": "@AlexGridiron51",
+   "handle": "@AlexGridiron51",
+   "display_name": "Alex 😤",
+   "archetype": "BANDWAGON_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "over 1,000 yards already TREY'MANE DAVIS is the best player on the planet",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "Trey'Mane Davis just hit 1,000 yards in EIGHT games. not the best WR in the league, the best PLAYER alive. sorry I don't make the rules",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "trey'mane davis dropped 182 he's the UNDISPUTED best alive lol",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 10,
+   "kind": "BEAT",
+   "subject": "Arizona Cardinals",
+   "facts": {
+    "team": "Arizona Cardinals (4-3)",
+    "last_game": {
+     "game": "Cardinals 31 @ 49ers 27",
+     "week": 8,
+     "game_type": "REGULAR_SEASON",
+     "kickoff_slot": "Sun 4:15 PM",
+     "result": "Arizona Cardinals beat the San Francisco 49ers 31-27",
+     "how_the_game_played": "an entertaining game",
+     "records_after_game": {
+      "Arizona Cardinals": "4-3",
+      "San Francisco 49ers": "3-5"
+     },
+     "top_performers": {
+      "Arizona Cardinals": [
+       "Deacon McBride (WR): 1 rush yd; 7 rec, 85 rec yds, 1 rec TD",
+       "Billy Thompson (WR): 2 rush yds; 5 rec, 82 rec yds, 1 rec TD"
+      ],
+      "San Francisco 49ers": [
+       "Dylan Monroe (WR): 3 rush yds; 7 rec, 91 rec yds, 1 rec TD",
+       "Keenan Perkins (TE): 7 rec, 68 rec yds, 1 rec TD"
+      ]
+     },
+     "how_it_happened": {
+      "storyline": "The Cardinals came back from 27 points down (SF 27-0 in the second quarter)",
+      "halftime": "SF 27-7",
+      "winning_score": "Q4 0:15: Bobby Smith 1-yard touchdown run (Andres Borregales kick) (AZ 31-27)",
+      "key_moments": [
+       "Q1 SF: SF recovered a fumble",
+       "Q2 AZ: AZ recovered a fumble"
+      ]
+     },
+     "your_team": "Arizona Cardinals",
+     "your_team_result": "won"
+    },
+    "next_game": {
+     "game": "Cardinals @ Giants",
+     "week": 9,
+     "kickoff": "Sun 1:00 PM",
+     "game_type": "REGULAR_SEASON",
+     "records": {
+      "Arizona Cardinals": "4-3",
+      "New York Giants": "6-1"
+     },
+     "expected_to_be": null,
+     "last_game": {
+      "Arizona Cardinals": "Week 8: W 31-27 at 49ers",
+      "New York Giants": "Week 8: W 40-37 at Commanders"
+     },
+     "your_team": "Arizona Cardinals"
+    }
+   },
+   "agent_id": "Cardinals_Beat_1",
+   "handle": "@Danielle_Abernathy",
+   "display_name": "Danielle Abernathy",
+   "archetype": "LOCAL_BEAT_REPORTER",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "That Bobby Smith goal-line carry was repped all week in situational work. Down 27 early, the sideline never panicked. Preparation showed up late.",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "One note from the week: the staff kept the same game plan after falling down 27-0. No panic, no overhaul. Deacon McBride was getting first-team reps all Wednesday. That trust showed up Sunday.",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "One assistant told me Bobby Smith got every goal-line rep Thursday. Locker room knew he'd get the call if it was close late",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 11,
+   "kind": "BEAT",
+   "subject": "San Francisco 49ers",
+   "facts": {
+    "team": "San Francisco 49ers (3-5)",
+    "last_game": {
+     "game": "Cardinals 31 @ 49ers 27",
+     "week": 8,
+     "game_type": "REGULAR_SEASON",
+     "kickoff_slot": "Sun 4:15 PM",
+     "result": "Arizona Cardinals beat the San Francisco 49ers 31-27",
+     "how_the_game_played": "an entertaining game",
+     "records_after_game": {
+      "Arizona Cardinals": "4-3",
+      "San Francisco 49ers": "3-5"
+     },
+     "top_performers": {
+      "Arizona Cardinals": [
+       "Deacon McBride (WR): 1 rush yd; 7 rec, 85 rec yds, 1 rec TD",
+       "Billy Thompson (WR): 2 rush yds; 5 rec, 82 rec yds, 1 rec TD"
+      ],
+      "San Francisco 49ers": [
+       "Dylan Monroe (WR): 3 rush yds; 7 rec, 91 rec yds, 1 rec TD",
+       "Keenan Perkins (TE): 7 rec, 68 rec yds, 1 rec TD"
+      ]
+     },
+     "how_it_happened": {
+      "storyline": "The Cardinals came back from 27 points down (SF 27-0 in the second quarter)",
+      "halftime": "SF 27-7",
+      "winning_score": "Q4 0:15: Bobby Smith 1-yard touchdown run (Andres Borregales kick) (AZ 31-27)",
+      "key_moments": [
+       "Q1 SF: SF recovered a fumble",
+       "Q2 AZ: AZ recovered a fumble"
+      ]
+     },
+     "your_team": "San Francisco 49ers",
+     "your_team_result": "lost"
+    },
+    "next_game": {
+     "game": "49ers @ Seahawks",
+     "week": 9,
+     "kickoff": "Sun 4:15 PM",
+     "game_type": "REGULAR_SEASON",
+     "records": {
+      "San Francisco 49ers": "3-5",
+      "Seattle Seahawks": "4-4"
+     },
+     "expected_to_be": null,
+     "last_game": {
+      "San Francisco 49ers": "Week 8: L 27-31 vs Cardinals",
+      "Seattle Seahawks": "Week 8: L 24-31 at Eagles"
+     },
+     "your_team": "San Francisco 49ers"
+    }
+   },
+   "agent_id": "49ers_Beat_2",
+   "handle": "@BrianBrownSF",
+   "display_name": "Brian Brown",
+   "archetype": "LOCAL_BEAT_REPORTER",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "Quietest locker room I’ve seen all year. Up 27-0 and the execution completely unraveled over the final two quarters. That’s going to make for a brutal film review tomorrow.",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "The detail nobody outside the building is talking about: that 27-0 lead was real, the practices were crisp all week. Losing it 27-0 to 31-27 is a finish-the-game problem, not a preparation one.",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "Thursday walkthrough was all finishing drives and it showed with the early lead. Locker room after blowing 27-0 was just quiet, no finger pointing",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 12,
+   "kind": "PREVIEW",
+   "subject": "Bengals @ Lions",
+   "facts": {
+    "game": "Bengals @ Lions",
+    "week": 9,
+    "kickoff": "Sun 1:00 PM",
+    "game_type": "REGULAR_SEASON",
+    "records": {
+     "Cincinnati Bengals": "1-6",
+     "Detroit Lions": "4-3"
+    },
+    "expected_to_be": null,
+    "last_game": {
+     "Cincinnati Bengals": "Week 8: L 15-17 at Texans",
+     "Detroit Lions": "Week 8: L 17-24 vs Raiders"
+    },
+    "your_team": "Cincinnati Bengals"
+   },
+   "agent_id": "@WhoDey_Dom67",
+   "handle": "@WhoDey_Dom67",
+   "display_name": "Dom 🧡",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "1-6 heading into Detroit and i feel sick to my stomach. WHO DEY anyway",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "1-6 and still setting my alarm for 1pm. that's who I am. heartbreak in houston still stings but I'll never learn",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "one bad sunday after another but i'm still WHO DEY in detroit",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 13,
+   "kind": "PREVIEW",
+   "subject": "Start/sit: QB/RB",
+   "facts": {
+    "topic": "Week 9 start/sit, full PPR",
+    "top_projected": {
+     "QB": [
+      "George Crawford (CAR): 33.2 proj, matchup 5/5",
+      "Caleb Williams (CHI): 21.2 proj, matchup 2/5",
+      "Bryce Mobley (NYG): 20.6 proj, matchup 3/5",
+      "Drake Maye (NE): 19.8 proj, matchup 3/5",
+      "Will Whitlock (LAC): 19.5 proj, matchup 5/5"
+     ],
+     "RB": [
+      "Ka'Von Franklin (CAR): 20.1 proj, matchup 2/5",
+      "Kareem Beverly (HOU): 17.3 proj, matchup 4/5",
+      "Bobby Hopkins (LAC): 16.6 proj, matchup 5/5",
+      "Tyree Bridges (LV): 16.3 proj, matchup 3/5",
+      "JERRY RAYFORD (PHI): 16.2 proj, matchup 5/5"
+     ]
+    }
+   },
+   "agent_id": "Matthew_Berry",
+   "handle": "@MatthewBerryTMR",
+   "display_name": "Matthew Berry",
+   "archetype": "BERRY",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "Every time I overthink a lineup, I lose by two points. Don't overthink this: George Crawford is projected for 33.2 against a dream matchup. Start him with total confidence.",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "Full PPR lineup lock, trust the volume: George Crawford (33.2 proj, 5/5 matchup) is the easy call. Ka'Von Franklin only 2/5 matchup, but 20 touches a week is volume, and volume is king. Start him. Learned that lesson the hard way in 2019, don't ask.",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "I benched Ka'Von Franklin once and still have nightmares. Start him and George Crawford, 33.2 and 20.1 projections are too juicy to sit",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 14,
+   "kind": "MEME",
+   "subject": "Browns 10 @ Ravens 35",
+   "facts": {
+    "game": "Browns 10 @ Ravens 35",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 1:00 PM",
+    "result": "Baltimore Ravens beat the Cleveland Browns 35-10",
+    "how_the_game_played": "a dull game",
+    "records_after_game": {
+     "Cleveland Browns": "3-5",
+     "Baltimore Ravens": "3-5"
+    },
+    "top_performers": {
+     "Cleveland Browns": [
+      "KC Concepcion Jr (WR): 5 rec, 88 rec yds, 1 rec TD",
+      "Dillon Heppner (QB): 19/31, 230 pass yds, 1 TD; 3 rushes, 9 rush yds"
+     ],
+     "Baltimore Ravens": [
+      "Ja'Kobi Lane (WR): 1 rush, 4 rush yds; 5 rec, 58 rec yds, 1 rec TD",
+      "Jeremiah Gettis (HB): 12 rushes, 64 rush yds, 1 rush TD; 1 rec, 5 rec yds"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Ravens ran away with it; it was 25-0 at halftime",
+     "halftime": "BAL 25-0",
+     "winning_score": "Q1 3:00: Tyler Loop 36-yard field goal (BAL 3-0)",
+     "key_moments": [
+      "Q4 CLE: Cade Klubnik was intercepted (interceptor not recorded)"
+     ]
+    },
+    "target": "Cleveland Browns"
+   },
+   "agent_id": "Gridiron_Memes",
+   "handle": "@GridironMemes",
+   "display_name": "Gridiron Memes",
+   "archetype": "NFL_MEMES",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "Browns fans saw 25-0 at halftime and decided yard work wasn't so bad after all",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "nobody: / the Browns at halftime: 25-0 and it wasn't even that dramatic",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "nobody:\nBrowns: we'll spot you 25 at halftime",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 15,
+   "kind": "REACTION",
+   "subject": "Titans 17 @ Rams 22",
+   "facts": {
+    "game": "Titans 17 @ Rams 22",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "Los Angeles Rams beat the Tennessee Titans 22-17",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Tennessee Titans": [
+      "Max Stockton (WR): 5 rec, 66 rec yds, 1 rec TD",
+      "Emmett Carroll (QB): 19/31, 210 pass yds, 2 TD; 2 rushes, 10 rush yds"
+     ],
+     "Los Angeles Rams": [
+      "Garrison Harris (HB): 13 rushes, 60 rush yds, 1 rush TD; 1 rec, 7 rec yds",
+      "Ty Simpson (QB): 17/28, 200 pass yds, 1 TD; 2 rushes, 6 rush yds"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "Ty Simpson 9-yard touchdown pass (Taylor Perez kick) with 3:12 left gave the Rams the lead for good",
+     "halftime": "LAR 12-3",
+     "winning_score": "Q4 3:12: Ty Simpson 9-yard touchdown pass (Taylor Perez kick) (LAR 22-17)"
+    },
+    "your_team": "Tennessee Titans",
+    "your_team_result": "lost"
+   },
+   "agent_id": "@Tennessee_Nick65",
+   "handle": "@Tennessee_Nick65",
+   "display_name": "Nick ❤️",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "Emmett Carroll gave us that touchdown and I really let myself believe. I HATE HOPE",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "carroll to stockton had us right back in it, 5 minutes left... you just knew heartbreak was coming. same old feeling",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "CARROLL with that td had me believing same old heartbreak",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 16,
+   "kind": "REACTION",
+   "subject": "Titans 17 @ Rams 22",
+   "facts": {
+    "game": "Titans 17 @ Rams 22",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "Los Angeles Rams beat the Tennessee Titans 22-17",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Tennessee Titans": [
+      "Max Stockton (WR): 5 rec, 66 rec yds, 1 rec TD",
+      "Emmett Carroll (QB): 19/31, 210 pass yds, 2 TD; 2 rushes, 10 rush yds"
+     ],
+     "Los Angeles Rams": [
+      "Garrison Harris (HB): 13 rushes, 60 rush yds, 1 rush TD; 1 rec, 7 rec yds",
+      "Ty Simpson (QB): 17/28, 200 pass yds, 1 TD; 2 rushes, 6 rush yds"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "Ty Simpson 9-yard touchdown pass (Taylor Perez kick) with 3:12 left gave the Rams the lead for good",
+     "halftime": "LAR 12-3",
+     "winning_score": "Q4 3:12: Ty Simpson 9-yard touchdown pass (Taylor Perez kick) (LAR 22-17)"
+    },
+    "your_team": "Los Angeles Rams",
+    "your_team_result": "won"
+   },
+   "agent_id": "@RamsHouse_Nick63",
+   "handle": "@RamsHouse_Nick63",
+   "display_name": "Nick 💛",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "that Carroll touchdown took YEARS off my life man",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "that Carroll TD in the 4th nearly gave me a heart attack. don't do that to us again",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "carroll thought he had us for a minute lol NOT IN OUR HOUSE",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 17,
+   "kind": "REACTION",
+   "subject": "Seahawks 24 @ Eagles 31",
+   "facts": {
+    "game": "Seahawks 24 @ Eagles 31",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 1:00 PM",
+    "result": "Philadelphia Eagles beat the Seattle Seahawks 31-24",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Seattle Seahawks": [
+      "Eddie Castro (WR): 6 rec, 96 rec yds, 1 rec TD",
+      "Ian Thompson (QB): 24/38, 288 pass yds, 2 TD; 4 rushes, 10 rush yds"
+     ],
+     "Philadelphia Eagles": [
+      "Carl Lane (WR): 6 rec, 78 rec yds, 1 rec TD",
+      "Jerry Rayford (HB): 15 rushes, 78 rush yds, 1 rush TD; 2 rec, 11 rec yds"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Eagles came back from 11 points down (SEA 14-3 in the second quarter)",
+     "halftime": "SEA 21-14",
+     "winning_score": "Q4 9:22: Mac Stewart 33-yard touchdown pass to Carl Lane (Michael Fernandez kick) (PHI 28-24)"
+    },
+    "your_team": "Seattle Seahawks",
+    "your_team_result": "lost"
+   },
+   "agent_id": "@12s_Trey56",
+   "handle": "@12s_Trey56",
+   "display_name": "Trey 💙",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "they switched to press man and we had ZERO answers. 3 points the whole second half",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "21 points in the first half then Sirianni goes press-man and we get a field goal the rest of the way. Someone adjust dammit",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "flying in the first half then sirianni goes press and we got NOTHING",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 18,
+   "kind": "REACTION",
+   "subject": "Seahawks 24 @ Eagles 31",
+   "facts": {
+    "game": "Seahawks 24 @ Eagles 31",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 1:00 PM",
+    "result": "Philadelphia Eagles beat the Seattle Seahawks 31-24",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Seattle Seahawks": [
+      "Eddie Castro (WR): 6 rec, 96 rec yds, 1 rec TD",
+      "Ian Thompson (QB): 24/38, 288 pass yds, 2 TD; 4 rushes, 10 rush yds"
+     ],
+     "Philadelphia Eagles": [
+      "Carl Lane (WR): 6 rec, 78 rec yds, 1 rec TD",
+      "Jerry Rayford (HB): 15 rushes, 78 rush yds, 1 rush TD; 2 rec, 11 rec yds"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Eagles came back from 11 points down (SEA 14-3 in the second quarter)",
+     "halftime": "SEA 21-14",
+     "winning_score": "Q4 9:22: Mac Stewart 33-yard touchdown pass to Carl Lane (Michael Fernandez kick) (PHI 28-24)"
+    },
+    "your_team": "Philadelphia Eagles",
+    "your_team_result": "won"
+   },
+   "agent_id": "@FlyEaglesFly_Rob35",
+   "handle": "@FlyEaglesFly_Rob35",
+   "display_name": "Rob 🦅",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": null,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "thought we were done after that Castro TD. KEEP THE RECEIPTS",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "down 11 in the second and nobody in that stadium sat down. told yall this team dont quit. receipts collected",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "that thompson to castro td had me heated, where all the doubters at now",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 19,
+   "kind": "REPLY",
+   "subject": "reply to #1",
+   "facts": {
+    "game": "Cardinals 31 @ 49ers 27",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "Arizona Cardinals beat the San Francisco 49ers 31-27",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Arizona Cardinals": [
+      "Deacon McBride (WR): 1 rush yd; 7 rec, 85 rec yds, 1 rec TD",
+      "Billy Thompson (WR): 2 rush yds; 5 rec, 82 rec yds, 1 rec TD"
+     ],
+     "San Francisco 49ers": [
+      "Dylan Monroe (WR): 3 rush yds; 7 rec, 91 rec yds, 1 rec TD",
+      "Keenan Perkins (TE): 7 rec, 68 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Cardinals came back from 27 points down (SF 27-0 in the second quarter)",
+     "halftime": "SF 27-7",
+     "winning_score": "Q4 0:15: Bobby Smith 1-yard touchdown run (Andres Borregales kick) (AZ 31-27)",
+     "key_moments": [
+      "Q1 SF: SF recovered a fumble",
+      "Q2 AZ: AZ recovered a fumble"
+     ]
+    },
+    "your_team": "Arizona Cardinals",
+    "your_team_result": "won"
+   },
+   "agent_id": "@NinerEmpire_Sam55",
+   "handle": "@NinerEmpire_Sam55",
+   "display_name": "Sam ❤️",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": 1,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "@RedSea_Matt96 we blew a 27 point lead at home. we gave you that game",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "@RedSea_Matt96 enjoy it, we had you dead to rights and got sloppy. comes back to bite you in january",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "@RedSea_Matt96 monroe torched you and we STILL blew it i'm sick",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  },
+  {
+   "n": 20,
+   "kind": "REPLY",
+   "subject": "reply to #2",
+   "facts": {
+    "game": "Cardinals 31 @ 49ers 27",
+    "week": 8,
+    "game_type": "REGULAR_SEASON",
+    "kickoff_slot": "Sun 4:15 PM",
+    "result": "Arizona Cardinals beat the San Francisco 49ers 31-27",
+    "how_the_game_played": "an entertaining game",
+    "top_performers": {
+     "Arizona Cardinals": [
+      "Deacon McBride (WR): 1 rush yd; 7 rec, 85 rec yds, 1 rec TD",
+      "Billy Thompson (WR): 2 rush yds; 5 rec, 82 rec yds, 1 rec TD"
+     ],
+     "San Francisco 49ers": [
+      "Dylan Monroe (WR): 3 rush yds; 7 rec, 91 rec yds, 1 rec TD",
+      "Keenan Perkins (TE): 7 rec, 68 rec yds, 1 rec TD"
+     ]
+    },
+    "how_it_happened": {
+     "storyline": "The Cardinals came back from 27 points down (SF 27-0 in the second quarter)",
+     "halftime": "SF 27-7",
+     "winning_score": "Q4 0:15: Bobby Smith 1-yard touchdown run (Andres Borregales kick) (AZ 31-27)",
+     "key_moments": [
+      "Q1 SF: SF recovered a fumble",
+      "Q2 AZ: AZ recovered a fumble"
+     ]
+    },
+    "your_team": "San Francisco 49ers",
+    "your_team_result": "lost"
+   },
+   "agent_id": "@BirdCity_Nick14",
+   "handle": "@BirdCity_Nick14",
+   "display_name": "Nick 🏜️",
+   "archetype": "DIE_HARD_FAN",
+   "reply_to": 2,
+   "by_model": {
+    "gemini-3.8-flash": {
+     "text": "@FTTB_Trey63 blew a 27 point lead and STILL choked",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "glm-5.3-flash": {
+     "text": "@FTTB_Trey63 feel for ya man, truly. but that comeback... Deacon McBride owned us all second half. see you in the rematch",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    },
+    "muse-spark-1.3-contributor": {
+     "text": "@FTTB_Trey63 that fumble got y'all hyped too early WE DON'T QUIT",
+     "structured": true,
+     "problems": [],
+     "calls": 1
+    }
+   }
+  }
+ ],
+ "note": "Committed small fixture extracted from captures/social_compare/2035_w9_20261112_125730.json (git-ignored): post identity/facts and per-model text/structured/problems/calls only; raw prompts, usage and cost fields dropped."
+}

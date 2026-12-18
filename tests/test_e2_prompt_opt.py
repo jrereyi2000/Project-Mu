@@ -49,7 +49,7 @@ class _FakeRunner:
         self.map_calls += len(items)
         return [fn(item) for item in items]
 
-    def can_start_batch(self, n):
+    def can_start_batch(self, n, calls_per_item=1):
         if self.calls_started + n > 1000:
             return "test call ceiling"
         return None
@@ -71,6 +71,7 @@ def test_fact_fixture_is_self_contained_and_split_isolated():
     assert len(cases) == 20
     assert all(c["expected"] in ("SUPPORTED", "CONTRADICTED", "UNSUPPORTED") for c in data["cases"])
     assert {c["expected"] for c in data["cases"]} == {"SUPPORTED", "CONTRADICTED", "UNSUPPORTED"}
+    assert all(isinstance(c.get("key_tokens"), list) and c["key_tokens"] for c in data["cases"])
     # Every held-out case comes from the hand-verified triage document.
     assert all(c["source"].startswith("FACT_GATE_FLAG_TRIAGE_2026-11-13.md")
                for c in data["cases"] if c["split"] == "heldout")
@@ -93,6 +94,11 @@ def test_fact_fixture_rejects_bad_shapes():
     with pytest.raises(ValueError, match="duplicate"):
         e2.validate_fact_fixture(bad3)
 
+    bad4 = json.loads(json.dumps(base))
+    bad4["cases"][0]["key_tokens"] = []
+    with pytest.raises(ValueError, match="key_tokens"):
+        e2.validate_fact_fixture(bad4)
+
 
 def test_wire_split_is_account_disjoint_and_excludes_replies():
     capture = _wire_capture()
@@ -102,6 +108,8 @@ def test_wire_split_is_account_disjoint_and_excludes_replies():
     assert info["account_disjoint"] is True
     posts = {p["n"]: p for p in capture["posts"]}
     assert all(posts[n]["reply_to"] is None for n in split["dev"] + split["heldout"])
+    assert info["shared_heldout_assignments"] == [3, 8, 16, 18]
+    assert info["shared_subjects"]
 
     bad = dict(split, dev=list(split["dev"]) + [3])
     with pytest.raises(ValueError, match="overlap"):
@@ -168,7 +176,8 @@ def test_wire_prompt_rebuild_is_deterministic_and_uses_configs():
 
 
 def test_fact_scoring_matches_target_claim_and_verdict():
-    case = {"id": "x", "claim": "The 49ers beat the Vikings 32-29.", "expected": "CONTRADICTED"}
+    case = {"id": "x", "claim": "The 49ers beat the Vikings 32-29.", "expected": "CONTRADICTED",
+            "key_tokens": ["49ers"]}
     answer = {"claims": [
         {"claim": "The 49ers beat the Vikings 32-29.", "verdict": "CONTRADICTED", "evidence": "Vikings 32 @ 49ers 29"},
         {"claim": "Unrelated line.", "verdict": "SUPPORTED", "evidence": "x"},
@@ -194,14 +203,29 @@ def test_claim_similarity_and_match_claim():
 # ------------------------------------------------------------------------------ budget helpers
 
 
-def test_usage_window_guard_flags_each_window():
-    usage = {"windows": {"rolling": {"percent": 10}, "weekly": {"percent": 85},
-                         "monthly": {"percent": 46}}}
+def test_usage_window_guard_flags_each_window_and_fails_closed():
+    usage = {"status": 0, "windows": {"rolling": {"percent": 10}, "weekly": {"percent": 85},
+                                      "monthly": {"percent": 46}}}
     assert e2.check_usage_windows(usage) is None
     assert "weekly" in e2.check_usage_windows(usage, weekly=85)
     assert "rolling" in e2.check_usage_windows(usage, rolling=10)
     assert "monthly" in e2.check_usage_windows(usage, monthly=40)
-    assert e2.check_usage_windows({"error": "no key"}) is None
+    # Fail closed on error/empty/None/unknown percent/stale/missing window/status 2 (M-5797 F2).
+    refused = [
+        {"error": "no key"},
+        {},
+        None,
+        {"status": 1, "source": "ledger", "stale": False,
+         "windows": {w: {"percent": None} for w in ("rolling", "weekly", "monthly")}},
+        {"status": 0, "source": "ledger", "stale": True,
+         "windows": {w: {"percent": 1.0} for w in ("rolling", "weekly", "monthly")}},
+        {"status": 0, "windows": {"rolling": {"percent": 1}, "monthly": {"percent": 1}}},
+        {"status": 2, "windows": {"weekly": {"percent": 94}}},
+        {"status": 0, "windows": {"rolling": {"percent": 1}, "weekly": {"percent": 97},
+                                  "monthly": {"percent": 1}}},
+    ]
+    for shape in refused:
+        assert e2.check_usage_windows(shape), shape
 
 
 def test_live_runner_ceiling_and_ledger_delta(tmp_path):
@@ -225,9 +249,10 @@ def test_live_runner_ceiling_and_ledger_delta(tmp_path):
     with pytest.raises(e2.BudgetExceeded):
         runner.before_call()
 
-    runner2 = e2.LiveRunner(max_calls=10, max_list_usd=0.005, workers=1, ledger_path=str(ledger))
-    assert runner2.can_start_batch(1) is None  # no new ledger lines after start => $0
-    # simulate cost reached
+    runner2 = e2.LiveRunner(max_calls=10, max_list_usd=0.02, workers=1, ledger_path=str(ledger),
+                            reserve_usd_per_call=0.005)
+    assert runner2.can_start_batch(1) is None  # reserve $0.005 < cap $0.02
+    # simulate cost reached (plus worst-case reserve crosses the cap)
     with open(ledger, "a", encoding="utf-8") as f:
         f.write(json.dumps({"label": "e2_prompt_opt", "model": "m", "list_cost_usd": 0.01,
                             "allowance_usd": 0.005}) + "\n")
@@ -273,11 +298,13 @@ def _fake_fact_answer(case, rubric):
 def test_fact_track_selects_dev_winner_and_reports_heldout(monkeypatch):
     import tools.e2_prompt_opt as mod
 
+    runner = _FakeRunner()
+
     def fake_call(client, model, rubric, case):
+        runner.before_call()
         return _fake_fact_answer(case, rubric)
 
     monkeypatch.setattr(mod, "ask_fact_candidate", fake_call)
-    runner = _FakeRunner()
     result = mod.run_fact_gate_track(live=True, runner=runner, model="fake-go-model")
 
     assert result["no_auto_apply"] is True
@@ -367,12 +394,14 @@ def test_wire_track_selects_dev_winner_and_writes_blind_packet(monkeypatch, tmp_
     assert result["dev"]["format_variety"]["components"]["cliche_score"] > result["dev"]["baseline"]["components"]["cliche_score"]
     # blind packet hides baseline/candidate labels and model ids; key records them
     packet = tmp_path / "agent_wire_heldout_blind.md"
-    key = tmp_path / "agent_wire_heldout_key.json"
     sheet = tmp_path / "agent_wire_heldout_sheet.csv"
+    key = tmp_path.parent / (tmp_path.name + "_key") / "agent_wire_heldout_key.json"
     assert packet.exists() and key.exists() and sheet.exists()
+    assert not (tmp_path / "agent_wire_heldout_key.json").exists()  # key is elsewhere (F9)
     packet_text = packet.read_text(encoding="utf-8")
     assert "fake-go-model" not in packet_text and "baseline" not in packet_text.lower()
     assert "candidate" not in packet_text.lower()
+    assert "- facts:" in packet_text and "```json" in packet_text
     key_data = json.loads(key.read_text(encoding="utf-8"))
     assert key_data["candidate_id"] == "format_variety"
     assert set(key_data["pairs"]) == {str(n) for n in _wire_split()["heldout"]}
@@ -465,3 +494,286 @@ def test_live_run_refuses_when_usage_window_guard_trips(monkeypatch, tmp_path):
     monkeypatch.setattr(e2, "snapshot_go_usage", lambda: usage)
     with pytest.raises(e2.BudgetExceeded, match="weekly"):
         e2.run_live(out_dir=str(tmp_path))
+
+
+# ------------------------------------------------- regression tests for audit M-5797 / M-5758
+
+
+def test_fact_scorer_is_order_independent_and_key_token_guarded():
+    data = _fact_data()
+    for case in data["cases"]:
+        claim = case["claim"]
+        key_phrase = " ".join(case["key_tokens"])
+        target_tokens = e2._norm_tokens(claim)
+        key_set = set(e2._norm_tokens(key_phrase))
+        other = [t for t in target_tokens if t not in key_set]
+        other_claim = " ".join(other) or claim
+        if case["expected"] == "CONTRADICTED":
+            claims = [
+                {"claim": key_phrase, "verdict": "CONTRADICTED", "evidence": "e"},
+                {"claim": other_claim, "verdict": "SUPPORTED", "evidence": "e"},
+            ]
+            for order in (claims, claims[::-1]):
+                row = e2.score_fact_answer(case, {"claims": order}, True)
+                assert row["score"] == 1.0, (case["id"], order, row)
+                assert len(row["normalized_claims"]) == 2
+            all_supported = [{"claim": c["claim"], "verdict": "SUPPORTED", "evidence": "e"} for c in claims]
+            assert e2.score_fact_answer(case, {"claims": all_supported}, True)["score"] == 0.0
+            # A contradiction on a fragment that does not cover the false part must not pass.
+            unrelated = other[0] if other else "unrelated"
+            bad = [
+                {"claim": key_phrase, "verdict": "SUPPORTED", "evidence": "e"},
+                {"claim": unrelated, "verdict": "CONTRADICTED", "evidence": "e"},
+            ]
+            for order in (bad, bad[::-1]):
+                assert e2.score_fact_answer(case, {"claims": order}, True)["score"] == 0.0
+        elif case["expected"] == "SUPPORTED":
+            claims = [
+                {"claim": key_phrase, "verdict": "SUPPORTED", "evidence": "e"},
+                {"claim": other_claim, "verdict": "SUPPORTED", "evidence": "e"},
+            ]
+            for order in (claims, claims[::-1]):
+                assert e2.score_fact_answer(case, {"claims": order}, True)["score"] == 1.0
+            bad = [
+                {"claim": key_phrase, "verdict": "CONTRADICTED", "evidence": "e"},
+                {"claim": other_claim, "verdict": "SUPPORTED", "evidence": "e"},
+            ]
+            assert e2.score_fact_answer(case, {"claims": bad}, True)["score"] == 0.0
+        else:
+            unsupported = [{"claim": claim, "verdict": "UNSUPPORTED", "evidence": "e"}]
+            assert e2.score_fact_answer(case, {"claims": unsupported}, True)["score"] == 1.0
+            bad = [
+                {"claim": claim, "verdict": "CONTRADICTED", "evidence": "e"},
+                {"claim": claim, "verdict": "UNSUPPORTED", "evidence": "e"},
+            ]
+            assert e2.score_fact_answer(case, {"claims": bad}, True)["score"] == 0.0
+
+
+def test_fact_fixture_evidence_has_no_label_commentary():
+    forbidden = ("supported", "contradicted", "unsupported", "won by throwing",
+                 "no isaiah carson appears", "label_basis", "expected verdict")
+    for case in _fact_data()["cases"]:
+        low = case["evidence"].lower()
+        for phrase in forbidden:
+            assert phrase not in low, (case["id"], phrase)
+
+
+def test_candidate_blocks_do_not_restate_heldout_cases():
+    forbidden = ("trench_edge_ovr", "head_coaches", "bears-219", "dan-quinn",
+                 "gb-dal-atl-running", "afc-west-1-0")
+    for table in (e2.FACT_GATE_MUTATIONS, e2.AGENT_WIRE_MUTATIONS):
+        for bid, text in table.items():
+            low = text.lower()
+            for phrase in forbidden:
+                assert phrase not in low, (bid, phrase)
+
+
+def test_fact_track_discloses_checker_fidelity():
+    offline = e2.run_fact_gate_track(live=False)
+    fidelity = offline["checker_fidelity"]
+    assert fidelity["is_full_production_check"] is False
+    joined = " ".join(fidelity["differences"])
+    assert "apply_per_game_guard" in joined and "per_game_keys" in joined
+    assert "groundedness" in joined
+
+
+class _LedgerFakeModels:
+    def __init__(self, calls, ledger_path, cost=0.0001, lock=None):
+        import threading
+        self.calls = calls
+        self.ledger_path = ledger_path
+        self.cost = cost
+        self.lock = lock or threading.Lock()
+
+    def generate_content(self, *args, **kwargs):
+        with self.lock:
+            self.calls[0] += 1
+            if self.ledger_path:
+                with open(self.ledger_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"label": "e2_prompt_opt", "model": "m",
+                                        "list_cost_usd": self.cost,
+                                        "allowance_usd": self.cost}) + "\n")
+        return object()
+
+
+class _LedgerFakeClient:
+    def __init__(self, calls, ledger_path, cost=0.0001):
+        import threading
+        self.calls = calls
+        self.models = _LedgerFakeModels(calls, ledger_path, cost, threading.Lock())
+
+
+def test_budget_ledger_none_cost_is_unknown_and_stops(tmp_path):
+    ledger = tmp_path / "go_allowance.jsonl"
+    for _ in range(5):
+        with open(ledger, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"label": "e2_prompt_opt", "model": "m",
+                                "list_cost_usd": None, "allowance_usd": None}) + "\n")
+    delta = e2.ledger_delta(0, str(ledger))
+    assert delta["list_cost_usd"] is None and delta["list_cost_unknown"] is True
+    runner = e2.LiveRunner(max_calls=100, max_list_usd=3.0, workers=1, ledger_path=str(ledger))
+    runner.start_line = 0
+    assert "unknown" in runner.can_start_batch(1)
+    with pytest.raises(e2.BudgetExceeded, match="unknown"):
+        runner.before_call()
+
+
+def test_live_run_and_main_refuse_every_unknown_usage_shape(monkeypatch, tmp_path):
+    shapes = [
+        {"error": "x"},
+        {},
+        None,
+        {"status": 1, "windows": {w: {"percent": None} for w in ("rolling", "weekly", "monthly")}},
+        {"status": 0, "stale": True,
+         "windows": {w: {"percent": 1.0} for w in ("rolling", "weekly", "monthly")}},
+        {"status": 0, "windows": {"rolling": {"percent": 1}, "monthly": {"percent": 1}}},
+        {"status": 2, "windows": {"weekly": {"percent": 94}}},
+    ]
+    for shape in shapes:
+        monkeypatch.setattr(e2, "snapshot_go_usage", lambda shape=shape: shape)
+        with pytest.raises(e2.BudgetExceeded):
+            e2.run_live(out_dir=str(tmp_path))
+        assert e2.main(["fact-gate", "--live", "--no-write"]) == 2
+
+
+def test_midrun_usage_crossing_stops_before_next_batch(monkeypatch, tmp_path):
+    ledger = tmp_path / "go_allowance.jsonl"
+    monkeypatch.setenv("MU_GO_ALLOWANCE_FILE", str(ledger))
+    calls = [0]
+
+    def snap():
+        if calls[0] == 0:
+            return {"status": 0, "windows": {"rolling": {"percent": 8}, "weekly": {"percent": 85},
+                                             "monthly": {"percent": 46}}}
+        return {"status": 0, "windows": {"rolling": {"percent": 20}, "weekly": {"percent": 90},
+                                         "monthly": {"percent": 60}}}
+
+    def fake_fact(client, model, rubric, case):
+        calls[0] += 1
+        with open(ledger, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"label": "e2_prompt_opt", "model": "m",
+                                "list_cost_usd": 0.0001, "allowance_usd": 0.0001}) + "\n")
+        return {"case_id": case["id"], "score": 1.0, "expected": case["expected"],
+                "verdict": case["expected"], "matched_claim": case["claim"], "similarity": 1.0,
+                "parse_ok": True, "claims": 1, "normalized_claims": [], "evidence_quote": "x"}
+
+    monkeypatch.setattr(e2, "snapshot_go_usage", snap)
+    monkeypatch.setattr(e2, "ask_fact_candidate", fake_fact)
+    monkeypatch.setattr(e2.LiveRunner, "client", lambda self: object())
+    result = e2.run_live(out_dir=str(tmp_path), max_monthly_delta_pct=5.0)
+    assert calls[0] == 12  # only the first dev batch; the next batch was stopped
+    assert "Go usage guard" in (result["fact_gate"].get("stopped_reason") or "")
+    assert result["agent_wire"]["status"] == "stopped-before-dev"
+    assert result["guard"]["monthly_delta_ok"] is False
+    assert result["guard"]["ok"] is False
+
+
+def test_wire_rewrites_are_counted_and_never_exceed_max_calls(monkeypatch, tmp_path):
+    from newsroom import social_writer
+    ledger = tmp_path / "go_allowance.jsonl"
+    calls = [0]
+    lock_holder = {}
+
+    def fake_write(client, model, system, prompt, **kwargs):
+        client.models.generate_content()
+        client.models.generate_content()  # a rewrite
+        return {"text": "short post", "structured": True, "problems": [], "calls": 2}
+
+    def fake_client(self):
+        if self._client is None:
+            self._client = e2._CountedClient(_LedgerFakeClient(calls, str(ledger)), self)
+        return self._client
+
+    monkeypatch.setattr(social_writer, "write_post", fake_write)
+    monkeypatch.setattr(e2.LiveRunner, "client", fake_client)
+    runner = e2.LiveRunner(max_calls=15, max_list_usd=3.0, workers=1, ledger_path=str(ledger))
+    result = e2.run_agent_wire_track(live=True, runner=runner, model="fake-go-model",
+                                     out_dir=str(tmp_path), write_blind=False)
+    assert calls[0] == 15 and runner.calls_started == 15
+    assert calls[0] <= runner.max_calls
+    assert "call ceiling" in (result.get("stopped_reason") or "")
+
+
+def test_finalize_live_result_unknown_after_usage_and_cost_not_ok(tmp_path):
+    ledger = tmp_path / "go_allowance.jsonl"
+    before = {"status": 0, "windows": {"rolling": {"percent": 8}, "weekly": {"percent": 85},
+                                       "monthly": {"percent": 46}}}
+    seq = iter([before, {"error": "api down"}])
+    guard = e2.LiveUsageGuard(snapshot_fn=lambda: next(seq))
+    guard.start()
+    runner = e2.LiveRunner(max_calls=10, max_list_usd=3.0, workers=1, ledger_path=str(ledger))
+    result = e2._finalize_live_result({"guard": {}}, runner, guard, 3.0, 5.0)
+    assert result["guard"]["monthly_delta_pct"] is None
+    assert result["guard"]["monthly_delta_ok"] is False
+    assert result["guard"]["ok"] is False
+    # A None ledger cost makes list_cost_ok false, not $0.
+    seq2 = iter([before, before])
+    guard2 = e2.LiveUsageGuard(snapshot_fn=lambda: next(seq2))
+    guard2.start()
+    runner2 = e2.LiveRunner(max_calls=10, max_list_usd=3.0, workers=1, ledger_path=str(ledger))
+    with open(ledger, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"label": "e2_prompt_opt", "model": "m", "list_cost_usd": None}) + "\n")
+    result2 = e2._finalize_live_result({"guard": {}}, runner2, guard2, 3.0, 5.0)
+    assert result2["guard"]["list_cost_ok"] is False
+    assert result2["budget"]["list_cost_usd"] is None
+
+
+def test_total_outage_marks_program_invalid_and_does_not_select(monkeypatch):
+    runner = _FakeRunner()
+
+    def boom_fact(client, model, rubric, case):
+        runner.before_call()
+        raise RuntimeError("429")
+
+    monkeypatch.setattr(e2, "ask_fact_candidate", boom_fact)
+    fact_res = e2.run_fact_gate_track(live=True, runner=runner, model="fake-go-model")
+    assert fact_res["status"] == "invalid-no-valid-programs"
+    assert "selected_dev_program" not in fact_res
+    assert "heldout_result" not in fact_res
+
+    runner2 = _FakeRunner()
+    from newsroom import social_writer
+
+    def boom_wire(*args, **kwargs):
+        raise RuntimeError("429")
+
+    monkeypatch.setattr(social_writer, "write_post", boom_wire)
+    wire_res = e2.run_agent_wire_track(live=True, runner=runner2, model="fake-go-model",
+                                       out_dir="/tmp/unused-e2-outage", write_blind=False)
+    assert wire_res["status"] == "invalid-no-valid-programs"
+    assert "selected_dev_program" not in wire_res
+
+
+def test_wire_score_reports_instructed_components_and_uninstructed_score():
+    posts = [
+        {"text": "Short take on the game", "structured": True, "problems": []},
+        {"text": "Another brief line here", "structured": True, "problems": []},
+    ]
+    plain = e2.score_wire_posts(posts)
+    assert plain["instructed_components"] == []
+    assert plain["uninstructed_score"] == plain["score"]
+    scored = e2.score_wire_posts(posts, blocks=["fan_numbers"])
+    assert set(scored["instructed_components"]) == {"median_words_score", "number_score", "guard_clean_rate"}
+    assert scored["uninstructed_score"] != scored["score"]
+    offline = e2.run_agent_wire_track(live=False)
+    assert "number_score" in offline["block_instructed_components"]["fan_numbers"]
+    assert "opener_ratio" in offline["block_instructed_components"]["format_variety"]
+
+
+def test_blind_packet_default_seed_is_not_a_constant(tmp_path):
+    prompts = [
+        {"n": 1, "kind": "REACTION", "handle": "@a", "subject": "A @ B",
+         "assignment": {"facts": {"game": "A @ B", "week": 9}}},
+        {"n": 2, "kind": "BEAT", "handle": "@b", "subject": "Team",
+         "assignment": {"facts": {"team": "Team", "week": 9}}},
+    ]
+    posts = [{"n": 1, "text": "a", "kind": "REACTION"}, {"n": 2, "text": "b", "kind": "BEAT"}]
+    out1, out2 = tmp_path / "p1", tmp_path / "p2"
+    e2.write_wire_blind_packet(str(out1), prompts, posts, posts, "cand")
+    e2.write_wire_blind_packet(str(out2), prompts, posts, posts, "cand")
+    k1 = json.loads((tmp_path / "p1_key" / "agent_wire_heldout_key.json").read_text(encoding="utf-8"))
+    k2 = json.loads((tmp_path / "p2_key" / "agent_wire_heldout_key.json").read_text(encoding="utf-8"))
+    assert k1["seed"] != 203509 and k2["seed"] != 203509
+    assert k1["seed"] != k2["seed"]
+    text = (out1 / "agent_wire_heldout_blind.md").read_text(encoding="utf-8")
+    assert '"game": "A @ B"' in text

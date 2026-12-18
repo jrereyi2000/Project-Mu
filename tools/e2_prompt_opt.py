@@ -54,7 +54,10 @@ LABEL = "e2_prompt_opt"
 
 DEFAULT_FACT_FIXTURE = os.path.join(ROOT, "tests", "fixtures", "e2_prompt_opt", "fact_gate_cases.json")
 DEFAULT_WIRE_SPLIT = os.path.join(ROOT, "tests", "fixtures", "e2_prompt_opt", "agent_wire_split.json")
-DEFAULT_WIRE_CAPTURE = os.path.join(ROOT, "captures", "social_compare", "2035_w9_20261112_125730.json")
+# Committed small fixture extracted from the git-ignored 2035-w9 capture (so a clean checkout passes
+# tests and offline validation); pass --wire-benchmark to score the full capture.
+DEFAULT_WIRE_CAPTURE = os.path.join(ROOT, "tests", "fixtures", "e2_prompt_opt", "agent_wire_capture_fixture.json")
+FULL_WIRE_CAPTURE = os.path.join(ROOT, "captures", "social_compare", "2035_w9_20261112_125730.json")
 DEFAULT_E1_MANIFEST = os.path.join(ROOT, "tests", "fixtures", "eval_scoreboard", "benchmark_manifest.json")
 DEFAULT_ACCOUNTS = os.path.join(ROOT, "newsroom", "config", "agent_accounts.json")
 DEFAULT_OUT_DIR = os.path.join(ROOT, "verify_output", "e2_prompt_opt")
@@ -73,8 +76,9 @@ WIRE_MAX_EXTRA_CHARS = 1400
 
 # --------------------------------------------------------------------------------- prompt programs
 
-# Fact-gate clarifications, each derived from a hand-verified triage/evidence class.  Appended to
-# fact_gate.build_rubric(); the deterministic gate and fail-open path are not touched.
+# Fact-gate clarification blocks, authored from general fact-checking classes (not written from the
+# held-out cases; the earlier examples that echoed held-out keys were removed after audit M-5797 F4).
+# Appended to fact_gate.build_rubric(); the deterministic gate and fail-open path are not touched.
 FACT_GATE_MUTATIONS = {
     "record_tied": (
         "7. Records: when a record row in the evidence has result \"tied\", or its value equals "
@@ -86,22 +90,23 @@ FACT_GATE_MUTATIONS = {
     "definition_note": (
         "8. Definitions and scale notes: a tool's note or scale_note explains what a metric or key "
         "means; it is not a recorded value. Judge a claim about a metric against the metric's own "
-        "recorded value in the evidence (for example a positive trench_edge_ovr supports an "
-        "advantage). Never mark a claim CONTRADICTED merely because the definition or scale note "
-        "names a different scale."
+        "recorded value in the evidence (for example a positive differential supports an advantage "
+        "when the evidence records one). Never mark a claim CONTRADICTED merely because the "
+        "definition or scale note names a different scale."
     ),
     "single_game_rate": (
         "9. Single-game totals vs season rates: a claim about ONE game cannot be contradicted by a "
         "season per-game average unless the evidence shows that average is that single game (for "
-        "example a 1-0 record, or a game-level figure for the stat). When the team has played more "
-        "than one game and the evidence carries no game-level figure for that stat, a per-game key "
-        "(a key ending in `_per_game`) leaves the claim UNSUPPORTED, never CONTRADICTED. A claim "
-        "itself stated as an average, or a season total, may still be judged against per-game values."
+        "example the team has played only one game, or a game-level figure exists for the stat). "
+        "When the team has played more than one game and the evidence carries no game-level figure "
+        "for that stat, a per-game key (a key ending in `_per_game`) leaves the claim UNSUPPORTED, "
+        "never CONTRADICTED. A claim itself stated as an average, or a season total, may still be "
+        "judged against per-game values."
     ),
     "invented_person": (
         "10. Known people vs invented people: before marking a person CONTRADICTED for \"not in "
-        "evidence\", check the whole evidence for that person, including a head_coaches list and "
-        "roster/stat lines. If the person appears on the stated team and role, mark SUPPORTED. If "
+        "evidence\", check the whole evidence for that person, including team coach and roster "
+        "lists and stat lines. If the person appears on the stated team and role, mark SUPPORTED. If "
         "the person appears with a different team, role, position or name spelling, quote that line "
         "and mark CONTRADICTED. If the person appears nowhere and the article attaches a statistic, "
         "record, award, status word, team or role to them, mark CONTRADICTED with evidence \"not in "
@@ -145,6 +150,15 @@ AGENT_WIRE_MUTATIONS = {
         "FOCUS or FACTS, write a plain sentence in normal case, no emoji, and no generic summary "
         "line. Only use facts and figures present in FOCUS or FACTS."
     ),
+}
+
+# Which structural-score components each block explicitly instructs (audit M-5797 F3): a block's gain
+# on its instructed components is compliance with its own instruction, not an independent quality win.
+WIRE_BLOCK_COMPONENTS = {
+    "format_variety": ["opener_ratio", "hashtag_score", "multiline_score", "question_score"],
+    "fresh_openers": ["opener_ratio", "cliche_score", "median_words_score"],
+    "fan_numbers": ["median_words_score", "number_score", "guard_clean_rate"],
+    "beat_texture": ["cliche_score"],
 }
 
 # ------------------------------------------------------------------------------------ small utils
@@ -213,14 +227,38 @@ def _window_pct(usage: dict, name: str):
 
 def check_usage_windows(usage: dict, rolling: float = GUARD_ROLLING_PCT,
                         weekly: float = GUARD_WEEKLY_PCT, monthly: float = GUARD_MONTHLY_PCT):
-    """Return a guard reason string when a Go window is at/over its threshold, else None."""
-    if not usage or "windows" not in (usage or {}):
-        return None
+    """Return a guard reason string when the Go usage snapshot is not safe to start or continue.
+
+    Fails closed (audit M-5797 F2): an error/empty/None snapshot, a non-zero go_usage status, stale
+    data, a missing window or a missing/non-numeric percent all refuse; only a fresh snapshot with
+    numeric percents for all three windows under every guard returns None.
+    """
+    if not isinstance(usage, dict) or not usage:
+        return "Go usage unavailable (empty or missing snapshot)"
+    if usage.get("error"):
+        return f"Go usage unavailable ({str(usage.get('error'))[:160]})"
+    status = usage.get("status")
+    if status not in (0, None):
+        return f"Go usage status {status} (not a fresh under-threshold snapshot)"
+    if usage.get("stale"):
+        return "Go usage snapshot is stale"
+    windows = usage.get("windows")
+    if not isinstance(windows, dict):
+        return "Go usage snapshot has no windows"
     reasons = []
     for name, limit in (("rolling", rolling), ("weekly", weekly), ("monthly", monthly)):
+        window = windows.get(name)
+        if not isinstance(window, dict):
+            reasons.append(f"Go {name} window missing from usage")
+            continue
         pct = _window_pct(usage, name)
-        if pct is not None and pct >= limit:
+        if pct is None:
+            reasons.append(f"Go {name} window percent missing/unknown")
+            continue
+        if pct >= limit:
             reasons.append(f"Go {name} window at {pct:.0f}% (guard {limit:.0f}%)")
+        elif window.get("over") is True:
+            reasons.append(f"Go {name} window marked over threshold")
     return "; ".join(reasons) if reasons else None
 
 
@@ -241,7 +279,11 @@ def _ledger_line_count(path: str = None) -> int:
 
 
 def ledger_delta(start_line: int, path: str = None, label_prefix: str = LABEL) -> dict:
-    """Sum the Go ledger lines appended after ``start_line`` for this session's label."""
+    """Sum the Go ledger lines appended after ``start_line`` for this session's label.
+
+    A missing/None cost is unknown spend, never $0 (audit M-5797 F2): if any matching row lacks a
+    numeric list cost, ``list_cost_usd`` is None with ``list_cost_unknown`` true.
+    """
     path = path or _ledger_path()
     rows = []
     try:
@@ -259,29 +301,150 @@ def ledger_delta(start_line: int, path: str = None, label_prefix: str = LABEL) -
             continue
         if str(row.get("label") or "").startswith(label_prefix):
             rows.append(row)
+
     def total(field):
-        return round(sum(float(r.get(field) or 0) for r in rows), 8)
+        known, unknown = 0.0, 0
+        for row in rows:
+            value = row.get(field)
+            if value is None or value == "":
+                unknown += 1
+                continue
+            try:
+                known += float(value)
+            except (TypeError, ValueError):
+                unknown += 1
+        return round(known, 8), unknown
+
+    list_cost, list_unknown = total("list_cost_usd")
+    allowance, allowance_unknown = total("allowance_usd")
+    call_costs = []
+    for row in rows:
+        value = row.get("list_cost_usd")
+        if value is None or value == "":
+            continue
+        try:
+            call_costs.append(float(value))
+        except (TypeError, ValueError):
+            continue
     return {
         "calls": len(rows),
         "models": sorted({r.get("model") for r in rows if r.get("model")}),
-        "input_tokens": int(total("input_tokens")),
-        "cached_tokens": int(total("cached_tokens")),
-        "output_tokens": int(total("output_tokens")),
-        "allowance_usd": total("allowance_usd"),
-        "list_cost_usd": total("list_cost_usd"),
+        "input_tokens": int(total("input_tokens")[0]),
+        "cached_tokens": int(total("cached_tokens")[0]),
+        "output_tokens": int(total("output_tokens")[0]),
+        "allowance_usd": None if allowance_unknown else allowance,
+        "list_cost_usd": None if list_unknown else list_cost,
+        "list_cost_unknown": bool(list_unknown),
+        "allowance_unknown": bool(allowance_unknown),
+        "unknown_cost_rows": list_unknown,
+        "max_list_cost_usd": max(call_costs) if call_costs else None,
     }
+
+
+class LiveUsageGuard:
+    """Go allowance guard shared by both live tracks (before, between every batch, and after).
+
+    Refuses unless all three windows have a fresh numeric percent; re-checks the windows and the
+    max-monthly-delta cap between batches so a mid-run crossing stops before the next batch.
+    """
+
+    def __init__(self, max_monthly_delta_pct: float = DEFAULT_MAX_MONTHLY_DELTA_PCT,
+                 snapshot_fn=None):
+        self.max_monthly_delta_pct = float(max_monthly_delta_pct)
+        self.snapshot_fn = snapshot_fn
+        self.before = None
+        self.monthly_before = None
+
+    def snapshot(self) -> dict:
+        fn = self.snapshot_fn or snapshot_go_usage
+        return fn()
+
+    def start(self) -> dict:
+        before = self.snapshot()
+        reason = check_usage_windows(before)
+        if reason:
+            raise BudgetExceeded(f"refusing live run: {reason}")
+        self.before = before
+        self.monthly_before = _window_pct(before, "monthly")
+        if self.monthly_before is None:
+            raise BudgetExceeded("refusing live run: Go monthly percent missing/unknown")
+        return before
+
+    def check(self):
+        usage = self.snapshot()
+        reason = check_usage_windows(usage)
+        if reason:
+            return reason
+        pct = _window_pct(usage, "monthly")
+        if pct is None:
+            return "Go monthly percent missing/unknown"
+        if self.monthly_before is not None:
+            delta = round(pct - self.monthly_before, 2)
+            if delta > self.max_monthly_delta_pct:
+                return (f"Go monthly delta {delta:.2f} pp exceeds cap "
+                        f"{self.max_monthly_delta_pct:.2f} pp")
+        return None
+
+    def finish(self) -> dict:
+        after = self.snapshot()
+        monthly_after = _window_pct(after, "monthly")
+        delta = (round(monthly_after - self.monthly_before, 2)
+                 if monthly_after is not None and self.monthly_before is not None else None)
+        after_reason = check_usage_windows(after)
+        return {
+            "after": after,
+            "monthly_after": monthly_after,
+            "delta_pct": delta,
+            "delta_ok": bool(delta is not None and delta <= self.max_monthly_delta_pct),
+            "after_guard_reason": after_reason,
+        }
+
+
+class _CountedModels:
+    """Proxy for ``client.models`` that counts every generate_content call (including rewrites)."""
+
+    def __init__(self, models, runner):
+        self._models = models
+        self._runner = runner
+
+    def __getattr__(self, name):
+        return getattr(self._models, name)
+
+    def generate_content(self, *args, **kwargs):
+        self._runner.before_call()
+        return self._models.generate_content(*args, **kwargs)
+
+
+class _CountedClient:
+    """Proxy around the Go client so retries/rewrites are counted at generate_content."""
+
+    def __init__(self, client, runner):
+        self._client = client
+        self._runner = runner
+        self._models = None
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+    @property
+    def models(self):
+        if self._models is None:
+            self._models = _CountedModels(self._client.models, self._runner)
+        return self._models
 
 
 class LiveRunner:
     """Bounded Go call runner shared by both tracks.
 
-    Enforces the call ceiling per call and the list-cost ceiling between batches; a batch stops
-    with BudgetExceeded if the next call would cross max_calls or the ledger already shows the
-    list-cost ceiling reached.  No client is built until .client() is requested (live only).
+    Counts actual generate_content calls at the client proxy (so a rewrite or retry counts too),
+    enforces the call ceiling per call, and checks the list-cost ceiling (with a worst-case batch
+    reserve) and the usage guard between batches.  A None/missing ledger cost is unknown spend and
+    stops the run.  No client is built until .client() is requested (live only).
     """
 
     def __init__(self, max_calls: int = DEFAULT_MAX_CALLS, max_list_usd: float = DEFAULT_MAX_LIST_USD,
-                 workers: int = 4, ledger_path: str = None, label: str = LABEL):
+                 workers: int = 4, ledger_path: str = None, label: str = LABEL,
+                 usage_guard: LiveUsageGuard = None, reserve_usd_per_call: float = 0.005):
         self.max_calls = int(max_calls)
         self.max_list_usd = float(max_list_usd)
         self.workers = max(1, int(workers))
@@ -291,6 +454,8 @@ class LiveRunner:
         self.calls_started = 0
         self._lock = threading.Lock()
         self._client = None
+        self.usage_guard = usage_guard
+        self.reserve_usd_per_call = float(reserve_usd_per_call)
         self.track_calls = []
 
     def ledger(self) -> dict:
@@ -299,19 +464,42 @@ class LiveRunner:
     def client(self):
         if self._client is None:
             from newsroom.tool_loop.go_transport import go_client
-            self._client = go_client(label=self.label)
+            raw = go_client(label=self.label)
+            self._client = _CountedClient(raw, self) if raw is not None else None
         return self._client
 
-    def can_start_batch(self, n: int):
+    def can_start_batch(self, n: int, calls_per_item: int = 1):
+        n = int(n)
         with self._lock:
             if self.calls_started + n > self.max_calls:
                 return f"call ceiling reached ({self.calls_started} + {n} > {self.max_calls})"
-        cost = self.ledger().get("list_cost_usd", 0.0)
-        if cost >= self.max_list_usd:
-            return f"list-cost ceiling reached (${cost:.4f} >= ${self.max_list_usd:.2f})"
+        if self.usage_guard is not None:
+            reason = self.usage_guard.check()
+            if reason:
+                return f"Go usage guard: {reason}"
+        ledger = self.ledger()
+        cost = ledger.get("list_cost_usd")
+        if cost is None:
+            return "list-cost unknown (missing/None cost in ledger; refusing)"
+        per_call = ledger.get("max_list_cost_usd")
+        if per_call is None:
+            per_call = self.reserve_usd_per_call
+        reserve_calls = max(1, int(calls_per_item)) * n
+        reserve = round(max(float(per_call), 0.0) * reserve_calls, 8)
+        if cost + reserve >= self.max_list_usd:
+            return (f"list-cost ceiling would be crossed (${cost:.4f} + reserve ${reserve:.4f} "
+                    f">= ${self.max_list_usd:.2f})")
         return None
 
     def before_call(self):
+        with self._lock:
+            if self.calls_started >= self.max_calls:
+                raise BudgetExceeded(f"call ceiling reached ({self.max_calls})")
+        cost = self.ledger().get("list_cost_usd")
+        if cost is None:
+            raise BudgetExceeded("list-cost unknown (missing/None cost in ledger; refusing)")
+        if cost >= self.max_list_usd:
+            raise BudgetExceeded(f"list-cost ceiling reached (${cost:.4f} >= ${self.max_list_usd:.2f})")
         with self._lock:
             if self.calls_started >= self.max_calls:
                 raise BudgetExceeded(f"call ceiling reached ({self.max_calls})")
@@ -350,6 +538,10 @@ def validate_fact_fixture(data: dict) -> dict:
                 raise ValueError(f"{cid}: missing {field}")
         if case["expected"] not in ("SUPPORTED", "CONTRADICTED", "UNSUPPORTED"):
             raise ValueError(f"{cid}: unsupported expected verdict {case['expected']!r}")
+        key_tokens = case.get("key_tokens")
+        if (not isinstance(key_tokens, list) or not key_tokens
+                or not all(isinstance(t, str) and t.strip() for t in key_tokens)):
+            raise ValueError(f"{cid}: key_tokens must be a non-empty list of strings")
         week = case.get("week") or ""
         split_weeks.setdefault(split, set()).add(week)
         counts[split] = counts.get(split, 0) + 1
@@ -382,7 +574,7 @@ def _norm_tokens(text: str) -> list:
 
 
 def claim_similarity(target: str, claim: str) -> float:
-    """Token overlap in [0,1] (containment against the target, which is the shorter sentence usually)."""
+    """Token overlap in [0,1] (containment; used only to find fragments of the target sentence)."""
     t = set(_norm_tokens(target))
     c = set(_norm_tokens(claim))
     if not t or not c:
@@ -392,6 +584,7 @@ def claim_similarity(target: str, claim: str) -> float:
 
 
 def match_claim(claims: list, target: str, min_similarity: float = 0.45):
+    """Best single claim by similarity (kept for callers/tests; scoring is case-level, not this)."""
     best, best_sim = None, 0.0
     for claim in claims or []:
         sim = claim_similarity(target, str(claim.get("claim") or ""))
@@ -400,27 +593,97 @@ def match_claim(claims: list, target: str, min_similarity: float = 0.45):
     return (best, round(best_sim, 4)) if best is not None and best_sim >= min_similarity else (None, round(best_sim, 4))
 
 
+def _covers_tokens(text: str, key_tokens) -> bool:
+    """True when every normalised key token appears in the claim text (the false part is covered)."""
+    tokens = set(_norm_tokens(text))
+    keys = []
+    if isinstance(key_tokens, (list, tuple)):
+        for item in key_tokens:
+            keys.extend(_norm_tokens(str(item)))
+    else:
+        keys.extend(_norm_tokens(str(key_tokens or "")))
+    return bool(keys) and all(tok in tokens for tok in keys)
+
+
+def _verdict(claim: dict) -> str:
+    return str((claim or {}).get("verdict") or "").upper()
+
+
 def score_fact_answer(case: dict, answer: dict | None, parse_ok: bool) -> dict:
-    """One case's score: the target claim's returned verdict must equal the expected verdict."""
+    """Score one case at sentence level, independent of claim order (audit M-5797 F1).
+
+    The checker may split a sentence into fragments; the old scorer picked one fragment by maximum
+    containment similarity, so a true fragment could hide a contradicted one and the result depended
+    on claim order.  Here all normalised claims are kept and scored together:
+      * CONTRADICTED passes when a claim covering the case's ``key_tokens`` (the false part) is
+        CONTRADICTED;
+      * SUPPORTED passes only when at least one relevant claim exists and every relevant claim is
+        SUPPORTED;
+      * UNSUPPORTED needs a relevant UNSUPPORTED claim and no relevant CONTRADICTED claim.
+    """
     expected = str(case.get("expected") or "").upper()
+    key_tokens = case.get("key_tokens") or []
+    base = {"case_id": case.get("id"), "expected": expected, "key_tokens": key_tokens}
     if not parse_ok or not isinstance(answer, dict):
-        return {"case_id": case.get("id"), "score": 0.0, "expected": expected, "verdict": None,
-                "matched_claim": None, "similarity": 0.0, "parse_ok": False, "claims": 0,
+        return {**base, "score": 0.0, "verdict": None, "matched_claim": None, "similarity": 0.0,
+                "parse_ok": False, "claims": 0, "normalized_claims": [], "key_covered": False,
                 "evidence_quote": ""}
     from newsroom.fact_gate import normalize_claims, MAX_CLAIMS
     claims = normalize_claims(answer, MAX_CLAIMS)
-    matched, sim = match_claim(claims, case.get("claim") or "")
-    verdict = str(matched.get("verdict") or "").upper() if matched else None
+    target = case.get("claim") or ""
+    relevant = []
+    for claim in claims:
+        sim = claim_similarity(target, str(claim.get("claim") or ""))
+        if sim >= 0.45:
+            relevant.append((claim, sim))
+    best_sim = max((sim for _, sim in relevant), default=0.0)
+
+    decisive, key_covered, passed = None, False, False
+    if expected == "CONTRADICTED":
+        contradicted = [c for c, _ in relevant if _verdict(c) == "CONTRADICTED"]
+        if key_tokens:
+            covering = [c for c in contradicted if _covers_tokens(str(c.get("claim") or ""), key_tokens)]
+            key_covered = bool(covering)
+            passed = bool(covering)
+            decisive = covering[0] if covering else (contradicted[0] if contradicted else None)
+        else:
+            covering = [c for c in contradicted
+                        if len(set(_norm_tokens(target)) & set(_norm_tokens(str(c.get("claim") or ""))))
+                        >= 0.75 * max(1, len(set(_norm_tokens(target))))]
+            key_covered = bool(covering)
+            passed = bool(covering)
+            decisive = covering[0] if covering else (contradicted[0] if contradicted else None)
+    elif expected == "SUPPORTED":
+        passed = bool(relevant) and all(_verdict(c) == "SUPPORTED" for c, _ in relevant)
+        covering = [c for c, _ in relevant if _covers_tokens(str(c.get("claim") or ""), key_tokens)]
+        key_covered = bool(covering)
+        decisive = covering[0] if covering else (relevant[0][0] if relevant else None)
+    elif expected == "UNSUPPORTED":
+        verdicts = [_verdict(c) for c, _ in relevant]
+        passed = bool(relevant) and any(v == "UNSUPPORTED" for v in verdicts) and not any(
+            v == "CONTRADICTED" for v in verdicts)
+        covering = [c for c, _ in relevant if _covers_tokens(str(c.get("claim") or ""), key_tokens)]
+        key_covered = bool(covering)
+        decisive = next((c for c, _ in relevant if _verdict(c) == "UNSUPPORTED"),
+                        relevant[0][0] if relevant else None)
+    if decisive is None and relevant:
+        decisive = relevant[0][0]
+    verdict = _verdict(decisive) if decisive else None
     return {
-        "case_id": case.get("id"),
-        "score": 1.0 if verdict == expected else 0.0,
-        "expected": expected,
+        **base,
+        "score": 1.0 if passed else 0.0,
         "verdict": verdict,
-        "matched_claim": (matched or {}).get("claim", "")[:240],
-        "similarity": sim,
+        "matched_claim": (decisive or {}).get("claim", "")[:240],
+        "similarity": round(best_sim, 4),
         "parse_ok": True,
         "claims": len(claims),
-        "evidence_quote": (matched or {}).get("evidence", "")[:240],
+        "normalized_claims": [
+            {"claim": str(c.get("claim") or "")[:240], "verdict": _verdict(c),
+             "evidence": str(c.get("evidence") or "")[:240]}
+            for c in claims
+        ],
+        "key_covered": key_covered,
+        "evidence_quote": (decisive or {}).get("evidence", "")[:240],
     }
 
 
@@ -449,10 +712,15 @@ def ask_fact_candidate(client, model: str, rubric: str, case: dict) -> dict:
 
 def _summarize_case_results(rows: list) -> dict:
     n = len(rows or [])
+    failed_calls = [r for r in (rows or []) if r.get("error")]
     return {
         "cases": n,
         "accuracy": _mean([r.get("score") for r in rows]),
         "correct": sum(1 for r in rows if r.get("score") == 1.0),
+        "valid": bool(n) and not failed_calls,
+        "error_count": len(failed_calls),
+        "case_errors": [{"case_id": r.get("case_id"), "error": r.get("error")}
+                        for r in failed_calls][:20],
         "parse_rate": _mean([1.0 if r.get("parse_ok") else 0.0 for r in rows]),
         "quote_rate": _mean([1.0 if r.get("evidence_quote") else 0.0 for r in rows]),
         "by_expected": {
@@ -470,13 +738,15 @@ def _summarize_case_results(rows: list) -> dict:
 
 
 def _fact_case_runner(runner: LiveRunner, client, model: str, rubric: str, case: dict) -> dict:
-    runner.before_call()
     try:
         return ask_fact_candidate(client, model, rubric, case)
+    except BudgetExceeded:
+        raise
     except Exception as exc:
         return {"case_id": case.get("id"), "score": 0.0, "expected": case.get("expected"),
                 "verdict": None, "matched_claim": None, "similarity": 0.0, "parse_ok": False,
-                "claims": 0, "evidence_quote": "", "error": f"{type(exc).__name__}: {exc}"}
+                "claims": 0, "normalized_claims": [], "evidence_quote": "",
+                "error": f"{type(exc).__name__}: {exc}"}
 
 
 def run_fact_gate_track(fixture_path: str = DEFAULT_FACT_FIXTURE, live: bool = False,
@@ -499,6 +769,15 @@ def run_fact_gate_track(fixture_path: str = DEFAULT_FACT_FIXTURE, live: bool = F
         "fixture": {"path": _rel(fixture_path), "sha256": _sha256_file(fixture_path), **validation},
         "base_rubric_chars": len(base_rubric),
         "prompt_growth_cap_chars": FACT_MAX_EXTRA_CHARS,
+        "checker_fidelity": {
+            "is_full_production_check": False,
+            "differences": [
+                "ask_fact_candidate calls generate_content directly without fact_gate.judge's one retry",
+                "no per_game_keys rubric argument (production rubric differs for bears-219 and dallas-run-first)",
+                "no apply_per_game_guard post-processing",
+                "no deterministic groundedness merge (which alone contradicts dev-vikings-49ers-winner)",
+            ],
+        },
         "candidate_programs": [
             {"id": c["id"], "blocks": c["blocks"], "chars": c["chars"], "extra_chars": c["extra_chars"],
              "sha256": c["sha256"]} for c in candidates
@@ -530,25 +809,38 @@ def run_fact_gate_track(fixture_path: str = DEFAULT_FACT_FIXTURE, live: bool = F
         summary["cases_detail"] = rows
         return summary
 
+    def valid_results(results):
+        return [r for r in results.values() if r.get("valid")]
+
     # Generation 1: baseline + each single clarification on the dev split.
     for program in candidates:
         reason = runner.can_start_batch(len(dev_cases))
         if reason:
             stopped = reason
             break
-        dev_results[program["id"]] = evaluate(program, dev_cases)
-        if runner.ledger().get("list_cost_usd", 0.0) >= runner.max_list_usd:
+        try:
+            dev_results[program["id"]] = evaluate(program, dev_cases)
+        except BudgetExceeded as exc:
+            stopped = str(exc)
+            break
+        if runner.ledger().get("list_cost_usd", 0.0) is None:
+            stopped = "list-cost unknown (missing/None cost in ledger; refusing)"
+            break
+        cost = runner.ledger().get("list_cost_usd", 0.0)
+        if cost is not None and cost >= runner.max_list_usd:
             stopped = "list-cost ceiling reached after " + program["id"]
             break
 
     # Generation 2: one recombination of the best blocks, when the budget and cap allow.
-    if not stopped and dev_results:
-        ranked = sorted(dev_results.values(), key=lambda r: (-(r["accuracy"] if r["accuracy"] is not None else -1),
-                                                               r["program_chars"], r["program_id"]))
+    if not stopped and valid_results(dev_results):
+        ranked = sorted(valid_results(dev_results),
+                        key=lambda r: (-(r["accuracy"] if r["accuracy"] is not None else -1),
+                                       r["program_chars"], r["program_id"]))
         best_blocks = list(next(c["blocks"] for c in candidates if c["id"] == ranked[0]["program_id"]))
         singles = sorted(
             [(r, next(c["blocks"] for c in candidates if c["id"] == r["program_id"]))
-             for r in dev_results.values() if len(next(c["blocks"] for c in candidates if c["id"] == r["program_id"])) == 1],
+             for r in valid_results(dev_results)
+             if len(next(c["blocks"] for c in candidates if c["id"] == r["program_id"])) == 1],
             key=lambda pair: (-(pair[0]["accuracy"] if pair[0]["accuracy"] is not None else -1), pair[1][0]))
         extra = [b[0] for _, b in singles if b[0] not in best_blocks]
         if extra and len(best_blocks) < 2:
@@ -561,7 +853,10 @@ def run_fact_gate_track(fixture_path: str = DEFAULT_FACT_FIXTURE, live: bool = F
                 else:
                     program_map[combo["id"]] = combo
                     candidates.append(combo)
-                    dev_results[combo["id"]] = evaluate(combo, dev_cases)
+                    try:
+                        dev_results[combo["id"]] = evaluate(combo, dev_cases)
+                    except BudgetExceeded as exc:
+                        stopped = str(exc)
 
     out["dev"] = {pid: {k: v for k, v in res.items() if k != "cases_detail"}
                   for pid, res in dev_results.items()}
@@ -571,13 +866,19 @@ def run_fact_gate_track(fixture_path: str = DEFAULT_FACT_FIXTURE, live: bool = F
         out["stopped_reason"] = stopped
         out["ledger_delta"] = runner.ledger()
         return out
+    if not valid_results(dev_results):
+        out["status"] = "invalid-no-valid-programs"
+        out["stopped_reason"] = stopped or "every dev program had case call errors"
+        out["ledger_delta"] = runner.ledger()
+        return out
 
-    ranked = sorted(dev_results.values(), key=lambda r: (-(r["accuracy"] if r["accuracy"] is not None else -1),
-                                                           r["program_chars"], r["program_id"]))
+    ranked = sorted(valid_results(dev_results),
+                    key=lambda r: (-(r["accuracy"] if r["accuracy"] is not None else -1),
+                                   r["program_chars"], r["program_id"]))
     best_id = ranked[0]["program_id"]
     best_program = program_map.get(best_id, base_program)
     out["evaluated_programs"] = [
-        {"id": pid, "blocks": res.get("program_blocks"), "chars": res.get("program_chars")}
+        {"id": pid, "blocks": res.get("program_blocks"), "chars": res.get("program_chars"), "valid": res.get("valid")}
         for pid, res in dev_results.items()
     ]
     out["selected_dev_program"] = {"id": best_id, "blocks": best_program["blocks"],
@@ -592,26 +893,36 @@ def run_fact_gate_track(fixture_path: str = DEFAULT_FACT_FIXTURE, live: bool = F
         if reason:
             stopped = reason
             break
-        heldout_results[program["id"]] = evaluate(program, heldout_cases)
+        try:
+            heldout_results[program["id"]] = evaluate(program, heldout_cases)
+        except BudgetExceeded as exc:
+            stopped = str(exc)
+            break
     out["heldout"] = {pid: {k: v for k, v in res.items() if k != "cases_detail"}
                       for pid, res in heldout_results.items()}
     out["heldout"]["_details"] = {pid: res["cases_detail"] for pid, res in heldout_results.items()}
     if heldout_results:
         base_res = heldout_results.get("baseline")
         best_res = heldout_results.get(best_id, base_res)
+        both_valid = bool(base_res and best_res and base_res.get("valid") and best_res.get("valid"))
         out["heldout_result"] = {
             "baseline_accuracy": base_res.get("accuracy") if base_res else None,
             "selected_id": best_id,
             "selected_accuracy": best_res.get("accuracy") if best_res else None,
             "delta_accuracy": (round((best_res.get("accuracy") or 0.0) - (base_res.get("accuracy") or 0.0), 4)
-                               if base_res and best_res else None),
-            "winner": ("selected" if best_id != "baseline" and base_res and best_res
+                               if both_valid else None),
+            "winner": ("invalid" if not both_valid else
+                       "selected" if best_id != "baseline" and base_res and best_res
                        and (best_res.get("accuracy") or 0.0) > (base_res.get("accuracy") or 0.0)
                        else "baseline" if best_id != "baseline" else "baseline-unchanged"),
         }
     out["stopped_reason"] = stopped
     out["ledger_delta"] = runner.ledger()
-    out["status"] = "ok" if heldout_results else "partial-no-heldout"
+    if heldout_results and out.get("heldout_result", {}).get("winner") == "invalid" \
+            and not any(r.get("valid") for r in heldout_results.values()):
+        out["status"] = "invalid-no-valid-programs"
+    else:
+        out["status"] = "ok" if heldout_results else "partial-no-heldout"
     return out
 
 
@@ -647,10 +958,19 @@ def validate_wire_split(capture: dict, split: dict) -> dict:
     account_overlap = dev_accounts & heldout_accounts
     if account_overlap:
         raise ValueError(f"dev/heldout account overlap: {sorted(account_overlap)}")
+    def subject_of(n):
+        return str(posts[n].get("subject") or "").strip()
+    dev_subjects = {subject_of(n) for n in dev if subject_of(n)}
+    heldout_subjects = {subject_of(n) for n in heldout if subject_of(n)}
+    shared_subjects = sorted(dev_subjects & heldout_subjects)
+    shared_set = set(shared_subjects)
     return {"dev": len(dev), "heldout": len(heldout),
             "dev_assignments": sorted(dev), "heldout_assignments": sorted(heldout),
             "dev_accounts": len(dev_accounts), "heldout_accounts": len(heldout_accounts),
-            "account_disjoint": True}
+            "account_disjoint": True,
+            "shared_subjects": shared_subjects,
+            "shared_dev_assignments": sorted(n for n in dev if subject_of(n) in shared_set),
+            "shared_heldout_assignments": sorted(n for n in heldout if subject_of(n) in shared_set)}
 
 
 def _load_wire_configs(accounts_path: str = DEFAULT_ACCOUNTS):
@@ -743,7 +1063,17 @@ def _cliche_hits(text: str) -> list:
     return [m.group(0).lower() for m in STOCK_RE.finditer(text or "")]
 
 
-def score_wire_posts(posts: list) -> dict:
+def wire_instructed_components(block_ids) -> list:
+    """Ordered score components explicitly instructed by the given prompt blocks."""
+    out = []
+    for bid in block_ids or []:
+        for comp in WIRE_BLOCK_COMPONENTS.get(bid, []):
+            if comp not in out:
+                out.append(comp)
+    return out
+
+
+def score_wire_posts(posts: list, block_ids=None, blocks=None) -> dict:
     """Deterministic structural score for one candidate on one split (no LLM judge).
 
     Components are readable in the report; the scalar is a weighted mean of structured/guard
@@ -751,6 +1081,11 @@ def score_wire_posts(posts: list) -> dict:
     norm, the <=15% 3+ numbers gate, and closeness of hashtag/multiline/question/no-end shares
     to the real-X audit (30% / 51% / 7% / 75%).  A post with no text scores zero in every
     component that needs text.
+
+    Because several components directly reward a block's own instruction (audit M-5797 F3), the
+    result also reports which components the blocks instruct and the weighted score over the
+    remaining uninstructed components (weights renormalised); a gain only on instructed components
+    is instruction-following, not an independent quality win.
     """
     from tools import social_quality_report
     rows = [{"text": p.get("text") or "", "kind": p.get("kind") or ""} for p in posts]
@@ -795,10 +1130,25 @@ def score_wire_posts(posts: list) -> dict:
         "hashtag_score": 0.05, "multiline_score": 0.10, "question_score": 0.05, "no_end_score": 0.10,
     }
     score = round(sum(weights[k] * components[k] for k in weights), 4)
+    if block_ids is None:
+        block_ids = blocks
+    instructed = wire_instructed_components(block_ids)
+    uninstructed = [k for k in weights if k not in instructed]
+    if not instructed:
+        uninstructed_score = score
+    elif uninstructed:
+        total_w = sum(weights[k] for k in uninstructed)
+        uninstructed_score = round(
+            sum(weights[k] * components[k] for k in uninstructed) / total_w, 4) if total_w else None
+    else:
+        uninstructed_score = None
     return {
         "metric": "mu.e2.agent_wire_structural/v1",
         "posts": n,
         "score": score,
+        "blocks": list(block_ids or []),
+        "instructed_components": instructed,
+        "uninstructed_score": uninstructed_score,
         "components": components,
         "raw_metrics": {k: m.get(k) for k in (
             "opener_ratio", "distinct_openers", "words_per_post_median", "share_3plus_numbers",
@@ -817,16 +1167,27 @@ def summarize_wire_run(posts: list) -> dict:
 
 
 def write_wire_blind_packet(out_dir: str, heldout_prompts: list, baseline_posts: list,
-                            candidate_posts: list, candidate_id: str, seed: int = 203509) -> dict:
-    """Write an anonymous A/B blind-read packet + answer key for JR (git-ignored output dir)."""
+                            candidate_posts: list, candidate_id: str, seed: int = None,
+                            key_dir: str = None) -> dict:
+    """Write an anonymous A/B blind-read packet + separate answer key for JR (git-ignored output).
+
+    The packet includes each assignment's facts so JR can judge factual soundness (audit M-5797 F9);
+    the key lives in its own directory outside the packet dir by default, and the shuffle seed is
+    random unless explicitly passed (so the committed code carries no fixed seed).
+    """
     os.makedirs(out_dir, exist_ok=True)
+    key_dir = key_dir or (out_dir.rstrip("/\\") + "_key")
+    os.makedirs(key_dir, exist_ok=True)
+    if seed is None:
+        seed = random.SystemRandom().randrange(1 << 31)
     base_by_n = {p["n"]: p for p in baseline_posts}
     cand_by_n = {p["n"]: p for p in candidate_posts}
     rng = random.Random(seed)
     lines = ["# Agent Wire E2 held-out blind read (2035 Week 9, heldout accounts)", "",
-             "Each assignment has two readings in random order (A/B). Score voice, structure, "
-             "freshness/cliché, and factual soundness; write the winner per assignment in the "
-             "scoring sheet. Model names and metrics are deliberately absent from this packet.", ""]
+             "Each assignment has two readings in random order (A/B) and the assignment's facts. "
+             "Score voice, structure, freshness/cliché, and factual soundness; write the winner per "
+             "assignment in the scoring sheet. Model names and metrics are deliberately absent from "
+             "this packet.", ""]
     key = {"seed": seed, "week": "2035-w9", "candidate_id": candidate_id, "pairs": {}}
     sheet = ["assignment,winner_A_or_B_or_tie,notes"]
     for prompt in heldout_prompts:
@@ -835,15 +1196,17 @@ def write_wire_blind_packet(out_dir: str, heldout_prompts: list, baseline_posts:
         texts = [(a_post.get("text") or "", "baseline"), (b_post.get("text") or "", "candidate")]
         rng.shuffle(texts)
         (text_a, label_a), (text_b, label_b) = texts
+        facts = ((prompt.get("assignment") or {}).get("facts") or {})
         lines += [f"## Assignment {n} — {prompt['kind']} ({prompt.get('handle') or ''})".rstrip(),
                   f"- subject: {prompt.get('subject') or ''}".rstrip(),
-                  "", "**A:**", text_a or "(empty)", "", "**B:**", text_b or "(empty)", ""]
+                  "- facts:", "```json", json.dumps(facts, indent=1, ensure_ascii=False, sort_keys=True),
+                  "```", "", "**A:**", text_a or "(empty)", "", "**B:**", text_b or "(empty)", ""]
         key["pairs"][str(n)] = {"A": label_a, "B": label_b,
                                 "baseline_text": a_post.get("text") or "",
                                 "candidate_text": b_post.get("text") or ""}
         sheet.append(f"{n},,")
     packet_path = os.path.join(out_dir, "agent_wire_heldout_blind.md")
-    key_path = os.path.join(out_dir, "agent_wire_heldout_key.json")
+    key_path = os.path.join(key_dir, "agent_wire_heldout_key.json")
     sheet_path = os.path.join(out_dir, "agent_wire_heldout_sheet.csv")
     with open(packet_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -851,11 +1214,11 @@ def write_wire_blind_packet(out_dir: str, heldout_prompts: list, baseline_posts:
         json.dump(key, f, indent=1, ensure_ascii=False)
     with open(sheet_path, "w", encoding="utf-8") as f:
         f.write("\n".join(sheet) + "\n")
-    return {"packet": _rel(packet_path), "key": _rel(key_path), "sheet": _rel(sheet_path)}
+    return {"packet": _rel(packet_path), "key": _rel(key_path), "sheet": _rel(sheet_path),
+            "key_dir": _rel(key_dir)}
 
 
 def _wire_post_runner(runner: LiveRunner, client, model: str, program: dict, prompt: dict, post: dict) -> dict:
-    runner.before_call()
     from newsroom import social_writer
     try:
         out = social_writer.write_post(
@@ -868,6 +1231,8 @@ def _wire_post_runner(runner: LiveRunner, client, model: str, program: dict, pro
             "problems": list(out.get("problems") or []), "calls": int(out.get("calls") or 1),
             "usage": out.get("usage") or {},
         }
+    except BudgetExceeded:
+        raise
     except Exception as exc:
         return {"n": prompt["n"], "kind": prompt["kind"], "archetype": prompt["archetype"],
                 "text": "", "structured": False, "problems": ["call failed"],
@@ -916,7 +1281,12 @@ def run_agent_wire_track(capture_path: str = DEFAULT_WIRE_CAPTURE, split_path: s
              "extra_sha256": c["sha256_extra"]} for c in programs
         ],
         "scoring": "deterministic structural score (mu.e2.agent_wire_structural/v1): structured/guard/"
-                   "opener/word-count/numbers/cliche/real-X format shares; no LLM judge",
+                   "opener/word-count/numbers/cliche/real-X format shares; no LLM judge; "
+                   "instructed_components lists what each block itself instructs, and "
+                   "uninstructed_score removes those components (audit M-5797 F3)",
+        "block_instructed_components": {
+            bid: list(WIRE_BLOCK_COMPONENTS.get(bid, [])) for bid in AGENT_WIRE_MUTATIONS
+        },
         "dev_prompt_hashes": [_sha256_text(p["system"] + "\n\n" + p["user"]) for p in dev_prompts],
         "heldout_prompt_hashes": [_sha256_text(p["system"] + "\n\n" + p["user"]) for p in heldout_prompts],
     }
@@ -963,6 +1333,12 @@ def run_agent_wire_track(capture_path: str = DEFAULT_WIRE_CAPTURE, split_path: s
             extra = ""
         return base + extra
 
+    def start_batch(n):
+        try:
+            return runner.can_start_batch(n, calls_per_item=2)
+        except TypeError:
+            return runner.can_start_batch(n)
+
     def evaluate(program, prompts, post_bucket):
         # candidate system text is derived from each prompt's own baseline system
         results = runner.map(
@@ -973,43 +1349,62 @@ def run_agent_wire_track(capture_path: str = DEFAULT_WIRE_CAPTURE, split_path: s
             prompts,
         )
         post_bucket[program["id"]] = results
-        summary = {**score_wire_posts(results), "program_id": program["id"]}
+        summary = {**score_wire_posts(results, program["blocks"]), "program_id": program["id"]}
+        failed = [r for r in results if r.get("error")]
+        summary["valid"] = bool(results) and not failed
+        summary["error_count"] = len(failed)
+        summary["case_errors"] = [{"n": r.get("n"), "error": r.get("error")} for r in failed][:20]
         return summary
+
+    def valid_results(results):
+        return [r for r in results.values() if r.get("valid")]
 
     # Generation 1 on the dev split.
     for program in programs:
-        reason = runner.can_start_batch(len(dev_prompts))
+        reason = start_batch(len(dev_prompts))
         if reason:
             stopped = reason
             break
-        dev_results[program["id"]] = evaluate(program, dev_prompts, dev_post_results)
-        if runner.ledger().get("list_cost_usd", 0.0) >= runner.max_list_usd:
+        try:
+            dev_results[program["id"]] = evaluate(program, dev_prompts, dev_post_results)
+        except BudgetExceeded as exc:
+            stopped = str(exc)
+            break
+        cost = runner.ledger().get("list_cost_usd", 0.0)
+        if cost is None:
+            stopped = "list-cost unknown (missing/None cost in ledger; refusing)"
+            break
+        if cost >= runner.max_list_usd:
             stopped = "list-cost ceiling reached after " + program["id"]
             break
 
     # Generation 2: one recombination of the best single block with the best program.
-    if not stopped and dev_results:
-        ranked = sorted(dev_results.values(), key=lambda r: (-(r.get("score") or 0.0), r["program_id"]))
+    if not stopped and valid_results(dev_results):
+        ranked = sorted(valid_results(dev_results),
+                        key=lambda r: (-(r.get("score") or 0.0), r["program_id"]))
         best_id_dev = ranked[0]["program_id"]
         best_blocks = next(c["blocks"] for c in programs if c["id"] == best_id_dev)
         singles = sorted(
             [(r["score"] or 0.0, next(c["blocks"] for c in programs if c["id"] == r["program_id"]))
-             for r in dev_results.values()
+             for r in valid_results(dev_results)
              if len(next(c["blocks"] for c in programs if c["id"] == r["program_id"])) == 1],
             key=lambda pair: (-pair[0], pair[1][0]))
         extra = [b[0] for _, b in singles if b[0] not in best_blocks]
         if extra and len(best_blocks) < 2:
             combo = build_wire_program(base_system, best_blocks + [extra[0]])
             if combo["id"] not in dev_results:
-                reason = runner.can_start_batch(len(dev_prompts))
+                reason = start_batch(len(dev_prompts))
                 if reason:
                     stopped = reason
                 else:
-                    dev_results[combo["id"]] = evaluate(combo, dev_prompts, dev_post_results)
-                    programs.append(combo)
-                    out["candidate_programs"].append(
-                        {"id": combo["id"], "blocks": combo["blocks"], "extra_chars": combo["extra_chars"],
-                         "extra_sha256": combo["sha256_extra"]})
+                    try:
+                        dev_results[combo["id"]] = evaluate(combo, dev_prompts, dev_post_results)
+                        programs.append(combo)
+                        out["candidate_programs"].append(
+                            {"id": combo["id"], "blocks": combo["blocks"], "extra_chars": combo["extra_chars"],
+                             "extra_sha256": combo["sha256_extra"]})
+                    except BudgetExceeded as exc:
+                        stopped = str(exc)
 
     out["dev"] = {pid: res for pid, res in dev_results.items()}
     out["dev_posts"] = {pid: [{k: p.get(k) for k in ("n", "kind", "text", "structured", "problems", "calls")}
@@ -1019,8 +1414,14 @@ def run_agent_wire_track(capture_path: str = DEFAULT_WIRE_CAPTURE, split_path: s
         out["stopped_reason"] = stopped
         out["ledger_delta"] = runner.ledger()
         return out
+    if not valid_results(dev_results):
+        out["status"] = "invalid-no-valid-programs"
+        out["stopped_reason"] = stopped or "every dev program had post call errors"
+        out["ledger_delta"] = runner.ledger()
+        return out
 
-    ranked = sorted(dev_results.values(), key=lambda r: (-(r.get("score") or 0.0), r["program_id"]))
+    ranked = sorted(valid_results(dev_results),
+                    key=lambda r: (-(r.get("score") or 0.0), r["program_id"]))
     best_id = ranked[0]["program_id"]
     best_program = next((c for c in programs if c["id"] == best_id), programs[0])
     out["selected_dev_program"] = {"id": best_id, "blocks": best_program["blocks"],
@@ -1031,29 +1432,35 @@ def run_agent_wire_track(capture_path: str = DEFAULT_WIRE_CAPTURE, split_path: s
     if best_id != "baseline":
         heldout_targets.append(best_program)
     for program in heldout_targets:
-        reason = runner.can_start_batch(len(heldout_prompts))
+        reason = start_batch(len(heldout_prompts))
         if reason:
             stopped = reason
             break
-        heldout_results[program["id"]] = evaluate(program, heldout_prompts, heldout_post_results)
+        try:
+            heldout_results[program["id"]] = evaluate(program, heldout_prompts, heldout_post_results)
+        except BudgetExceeded as exc:
+            stopped = str(exc)
+            break
     out["heldout"] = {pid: res for pid, res in heldout_results.items()}
     out["heldout_posts"] = {pid: [{k: p.get(k) for k in ("n", "kind", "text", "structured", "problems", "calls")}
                                    for p in posts] for pid, posts in heldout_post_results.items()}
     if heldout_results:
         base_res = heldout_results.get("baseline")
         best_res = heldout_results.get(best_id, base_res)
+        both_valid = bool(base_res and best_res and base_res.get("valid") and best_res.get("valid"))
         out["heldout_result"] = {
             "baseline_score": base_res.get("score") if base_res else None,
             "selected_id": best_id,
             "selected_score": best_res.get("score") if best_res else None,
             "delta_score": (round((best_res.get("score") or 0.0) - (base_res.get("score") or 0.0), 4)
-                            if base_res and best_res else None),
-            "winner": ("selected" if best_id != "baseline" and base_res and best_res
+                            if both_valid else None),
+            "winner": ("invalid" if not both_valid else
+                       "selected" if best_id != "baseline" and base_res and best_res
                        and (best_res.get("score") or 0.0) > (base_res.get("score") or 0.0)
                        else "baseline" if best_id != "baseline" else "baseline-unchanged"),
             "note": "automated structural score only; JR's held-out blind read is still required",
         }
-        if write_blind and base_res and best_res and best_id != "baseline":
+        if write_blind and base_res and best_res and best_id != "baseline" and both_valid:
             try:
                 out["blind_read"] = write_wire_blind_packet(
                     out_dir or DEFAULT_OUT_DIR, heldout_prompts,
@@ -1063,7 +1470,11 @@ def run_agent_wire_track(capture_path: str = DEFAULT_WIRE_CAPTURE, split_path: s
                 out["blind_read_error"] = f"{type(exc).__name__}: {exc}"
     out["stopped_reason"] = stopped
     out["ledger_delta"] = runner.ledger()
-    out["status"] = "ok" if heldout_results else "partial-no-heldout"
+    if heldout_results and out.get("heldout_result", {}).get("winner") == "invalid" \
+            and not any(r.get("valid") for r in heldout_results.values()):
+        out["status"] = "invalid-no-valid-programs"
+    else:
+        out["status"] = "ok" if heldout_results else "partial-no-heldout"
     return out
 
 
@@ -1085,6 +1496,38 @@ def run_offline(fact_fixture: str = DEFAULT_FACT_FIXTURE, wire_capture: str = DE
     }
 
 
+def _finalize_live_result(result: dict, runner: LiveRunner, guard: LiveUsageGuard,
+                          max_list_usd: float, max_monthly_delta_pct: float) -> dict:
+    """Shared after-run bookkeeping for run_live and the single-track live path."""
+    fin = guard.finish()
+    after = fin["after"]
+    delta_pct = fin["delta_pct"]
+    ledger = runner.ledger()
+    list_cost = ledger.get("list_cost_usd")
+    list_cost_ok = bool(list_cost is not None and list_cost <= max_list_usd)
+    monthly_delta_ok = bool(delta_pct is not None and delta_pct <= max_monthly_delta_pct)
+    result.setdefault("guard", {}).update({
+        "go_usage_after": after,
+        "monthly_delta_pct": delta_pct,
+        "monthly_delta_ok": monthly_delta_ok,
+        "after_guard_reason": fin.get("after_guard_reason"),
+        "ledger_delta": ledger,
+        "list_cost_ok": list_cost_ok,
+        "calls_started": runner.calls_started,
+        "ok": bool(list_cost_ok and monthly_delta_ok and not fin.get("after_guard_reason")),
+    })
+    result["budget"] = {
+        "calls_started": runner.calls_started,
+        "ledger": ledger,
+        "list_cost_usd": list_cost,
+        "allowance_usd": ledger.get("allowance_usd"),
+        "max_list_usd": max_list_usd,
+        "monthly_delta_pct": delta_pct,
+        "max_monthly_delta_pct": max_monthly_delta_pct,
+    }
+    return result
+
+
 def run_live(fact_fixture: str = DEFAULT_FACT_FIXTURE, wire_capture: str = DEFAULT_WIRE_CAPTURE,
              wire_split: str = DEFAULT_WIRE_SPLIT, accounts_path: str = DEFAULT_ACCOUNTS,
              e1_manifest_path: str = DEFAULT_E1_MANIFEST,
@@ -1098,12 +1541,10 @@ def run_live(fact_fixture: str = DEFAULT_FACT_FIXTURE, wire_capture: str = DEFAU
     for model in (advice_fact_model, wire_model):
         if not is_go_model(model):
             raise ValueError(f"not an OpenCode Go model: {model!r}")
-    before = snapshot_go_usage()
-    guard = check_usage_windows(before)
-    if guard:
-        raise BudgetExceeded(f"refusing live run: {guard}")
-    monthly_before = _window_pct(before, "monthly")
-    runner = LiveRunner(max_calls=max_calls, max_list_usd=max_list_usd, workers=workers)
+    guard = LiveUsageGuard(max_monthly_delta_pct=max_monthly_delta_pct)
+    before = guard.start()
+    runner = LiveRunner(max_calls=max_calls, max_list_usd=max_list_usd, workers=workers,
+                        usage_guard=guard)
     result = {
         "schema": SCHEMA, "version": VERSION, "mode": "live", "created": _now(),
         "no_auto_apply": True,
@@ -1119,28 +1560,7 @@ def run_live(fact_fixture: str = DEFAULT_FACT_FIXTURE, wire_capture: str = DEFAU
     result["agent_wire"] = run_agent_wire_track(
         wire_capture, wire_split, accounts_path, live=True, runner=runner,
         model=wire_model, e1_manifest_path=e1_manifest_path, out_dir=out_dir)
-    after = snapshot_go_usage()
-    monthly_after = _window_pct(after, "monthly")
-    delta_pct = (round(monthly_after - monthly_before, 2)
-                 if monthly_after is not None and monthly_before is not None else None)
-    ledger = runner.ledger()
-    result["guard"].update({
-        "go_usage_after": after,
-        "monthly_delta_pct": delta_pct,
-        "monthly_delta_ok": (delta_pct is None or delta_pct <= max_monthly_delta_pct),
-        "ledger_delta": ledger,
-        "list_cost_ok": ledger.get("list_cost_usd", 0.0) <= max_list_usd,
-        "calls_started": runner.calls_started,
-    })
-    result["budget"] = {
-        "calls_started": runner.calls_started,
-        "ledger": ledger,
-        "list_cost_usd": ledger.get("list_cost_usd", 0.0),
-        "allowance_usd": ledger.get("allowance_usd", 0.0),
-        "max_list_usd": max_list_usd,
-        "monthly_delta_pct": delta_pct,
-        "max_monthly_delta_pct": max_monthly_delta_pct,
-    }
+    _finalize_live_result(result, runner, guard, max_list_usd, max_monthly_delta_pct)
     return result
 
 
@@ -1173,13 +1593,10 @@ def main(argv=None):
             model = args.fact_model if args.track == "fact-gate" else args.wire_model
             if not is_go_model(model):
                 raise ValueError(f"not an OpenCode Go model: {model!r}")
-            before = snapshot_go_usage()
-            guard = check_usage_windows(before)
-            if guard:
-                raise BudgetExceeded(f"refusing live run: {guard}")
-            monthly_before = _window_pct(before, "monthly")
+            usage_guard = LiveUsageGuard(max_monthly_delta_pct=args.max_monthly_delta_pct)
+            before = usage_guard.start()
             runner = LiveRunner(max_calls=args.max_calls, max_list_usd=args.max_list_usd,
-                                workers=args.workers)
+                                workers=args.workers, usage_guard=usage_guard)
             if args.track == "fact-gate":
                 result = run_fact_gate_track(args.fact_fixture, live=True, runner=runner,
                                              model=model, e1_manifest_path=args.e1_manifest)
@@ -1187,26 +1604,13 @@ def main(argv=None):
                 result = run_agent_wire_track(args.wire_benchmark, args.wire_split, args.accounts,
                                               live=True, runner=runner, model=model,
                                               e1_manifest_path=args.e1_manifest, out_dir=args.out_dir)
-            after = snapshot_go_usage()
-            monthly_after = _window_pct(after, "monthly")
-            delta_pct = (round(monthly_after - monthly_before, 2)
-                         if monthly_after is not None and monthly_before is not None else None)
-            ledger = runner.ledger()
             result["mode"] = "live"
             result["created"] = _now()
-            result["guard"] = {"go_usage_before": before, "go_usage_after": after,
-                               "monthly_delta_pct": delta_pct,
+            result["guard"] = {"go_usage_before": before,
                                "max_list_usd": args.max_list_usd,
-                               "max_monthly_delta_pct": args.max_monthly_delta_pct,
-                               "list_cost_ok": ledger.get("list_cost_usd", 0.0) <= args.max_list_usd,
-                               "monthly_delta_ok": (delta_pct is None or
-                                                    delta_pct <= args.max_monthly_delta_pct)}
-            result["budget"] = {"calls_started": runner.calls_started, "ledger": ledger,
-                                "list_cost_usd": ledger.get("list_cost_usd", 0.0),
-                                "allowance_usd": ledger.get("allowance_usd", 0.0),
-                                "max_list_usd": args.max_list_usd,
-                                "monthly_delta_pct": delta_pct,
-                                "max_monthly_delta_pct": args.max_monthly_delta_pct}
+                               "max_monthly_delta_pct": args.max_monthly_delta_pct}
+            _finalize_live_result(result, runner, usage_guard, args.max_list_usd,
+                                  args.max_monthly_delta_pct)
         elif args.track == "fact-gate":
             result = run_fact_gate_track(args.fact_fixture, live=False,
                                          e1_manifest_path=args.e1_manifest)
