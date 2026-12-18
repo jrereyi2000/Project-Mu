@@ -26,6 +26,9 @@ class Spike5OfflineReplayTests(unittest.TestCase):
         self.assertGreater(result["selective_plans"], 60)
         self.assertEqual(result["required_tools_covered"].split("/")[0],
                          result["required_tools_covered"].split("/")[1])
+        self.assertIn("by construction", result["required_tools_coverage_note"])
+        self.assertGreater(result["playoff_override_scans"]["cases"], 0)
+        self.assertGreater(result["playoff_override_scans"]["selective_plans"], 0)
         self.assertIn("FRANCHISE_STATE_OF_THE_UNION", result["fallback_types"])
         self.assertLess(result["selective_tool_count_max"], result["full_national_tool_count"])
         trade = result["sample_types"]["TRADE_GRADES"]

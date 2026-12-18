@@ -98,7 +98,9 @@ class SelectiveExposureTests(unittest.TestCase):
         core = [n for n in self.cfg["core_tools"] if n in plan.tool_names]
         self.assertEqual(plan.tool_names[:len(core)], core)
         self.assertEqual(plan.tool_names[-1], te.TOOL_SEARCH_TOOL_NAME)
-        required_segment = plan.tool_names[len(core):-1]
+        self.assertEqual(plan.tool_names[-2], te.CALL_RESEARCH_TOOL_NAME)
+        self.assertEqual(plan.call_tool_name, te.CALL_RESEARCH_TOOL_NAME)
+        required_segment = plan.tool_names[len(core):-2]
         self.assertEqual(required_segment, sorted(required_segment))
         again = te.select_tools(self.pool, info, config=self.cfg, mode="selective")
         self.assertEqual(plan.tool_names, again.tool_names)
@@ -301,6 +303,189 @@ class DiscoveryAndSearchTests(unittest.TestCase):
     def test_search_without_registered_catalog_is_explicit_error(self):
         payload = json.loads(te.search_tool_result("anything"))
         self.assertEqual(payload["error"], "no_tool_catalog_registered")
+
+
+class AuditFixRegressionTests(unittest.TestCase):
+    """Regressions for audit M-5795 (MED-6, MED-7, LOW-1, LOW-4)."""
+
+    def test_playoff_override_tools_are_scanned(self):
+        cfg = te.load_exposure_config()
+        base, fantasy, bundles = _catalog()
+        pool = base + bundles
+        overrides = te.load_playoff_overrides()
+        article_types = _article_types()
+        slate = te.select_tools(
+            pool, {"id": "SLATE_LOOKAHEAD_PREDICTIONS", **article_types["SLATE_LOOKAHEAD_PREDICTIONS"]},
+            config=cfg, mode="selective", week=19, playoff_overrides=overrides,
+        )
+        self.assertEqual(slate.mode, "selective")
+        self.assertIn("get_defense_special_teams_leaders", slate.required_names)
+        self.assertIn("get_player_season_stats", slate.required_names)
+        super_bowl = te.select_tools(
+            pool, {"id": "SUPER_BOWL_CONTENDER_BLUEPRINT", **article_types["SUPER_BOWL_CONTENDER_BLUEPRINT"]},
+            config=cfg, mode="selective", week=20, playoff_overrides=overrides,
+        )
+        self.assertIn("get_team_season_schedule", super_bowl.required_names)
+        self.assertIn("get_weekly_slate", super_bowl.required_names)
+
+    def test_compiled_prompts_name_only_exposed_or_explicitly_marked_tools(self):
+        import glob
+        from unittest import mock
+        from newsroom.swarm_dispatcher import SwarmDispatcher
+        from newsroom import db_tools, personas as persona_lib
+
+        cfg = te.load_exposure_config()
+        base, fantasy, bundles = _catalog()
+        all_known = base + fantasy + bundles
+        article_types = _article_types()
+        config_dir = os.path.join(ROOT, "newsroom", "config")
+
+        dispatcher = object.__new__(SwarmDispatcher)
+        dispatcher.db = type("OfflineDB", (), {"db_conn_info": "offline"})()
+        dispatcher.debug_mode = False
+        dispatcher.personas_data = persona_lib.load_personas(os.path.join(config_dir, "agent_personas.json"))
+        dispatcher.article_structure_directives = json.load(
+            open(os.path.join(config_dir, "article_structure_directives.json")))
+        dispatcher.fantasy_writers = json.load(
+            open(os.path.join(config_dir, "fantasy_writers.json"))).get("writers", {})
+        dispatcher.curatorial_autonomy_directives = json.load(
+            open(os.path.join(config_dir, "curatorial_autonomy_directives.json")))
+        dispatcher.article_types_data = article_types
+        dispatcher.playoff_overrides = json.load(
+            open(os.path.join(config_dir, "playoff_overrides.json")))["playoff_overrides"]
+        dispatcher.tools = base
+
+        def check_type(tid, info, week):
+            pool = list(base + bundles)
+            if str(tid).upper().startswith("FANTASY_"):
+                pool += fantasy
+            plan = te.select_tools(
+                pool, {"id": tid, **info}, config=cfg, mode="selective",
+                week=week, playoff_overrides=dispatcher.playoff_overrides,
+            )
+            selected_tools = te.make_selective_toolset(plan, pool)
+            dispatcher.tools_for = lambda article_type=None, mode="full", _sel=selected_tools: list(_sel)
+            archetype = ("LOCAL_BEAT_REPORTER"
+                         if "LOCAL_BEAT_REPORTER" in [w.upper() for w in info.get("allowed_writers", [])]
+                         else "BARNWELL")
+            with mock.patch("psycopg.connect", side_effect=RuntimeError("offline")):
+                compiled = dispatcher.compile_agent_prompt(
+                    "offline-agent", archetype, "memory", "@off", "Offline", 17 if archetype == "LOCAL_BEAT_REPORTER" else None,
+                    {}, 2036, week, "ARTICLE", tid,
+                )
+            annotated = te.annotate_compiled_prompt(compiled, plan, all_known)
+            combined = annotated["system_instruction"] + "\n" + annotated["task_instruction"]
+            marker_part = ""
+            if te.PROMPT_UNAVAILABLE_MARKER in combined:
+                marker_part = combined.split(te.PROMPT_UNAVAILABLE_MARKER, 1)[1]
+            exposed = set(plan.tool_names)
+            for name in te.prompt_tool_names(combined, all_known):
+                if name in exposed:
+                    continue
+                self.assertIn(name, marker_part,
+                              f"{tid} week {week}: prompt names {name} which is neither exposed nor marked unavailable")
+            return plan, annotated, marker_part
+
+        for tid, info in article_types.items():
+            check_type(tid, info, 11)
+        override_weeks = [
+            ("SLATE_LOOKAHEAD_PREDICTIONS", 19),
+            ("SINGLE_GAME_SCHEMATIC_AUTOPSY", 20),
+            ("AWARDS_TRACKER", 21),
+            ("SUPER_BOWL_CONTENDER_BLUEPRINT", 20),
+        ]
+        for tid, week in override_weeks:
+            plan, annotated, marker_part = check_type(tid, article_types[tid], week)
+            self.assertIn(plan.mode, ("selective", "full"))
+            # A beat-writer prompt names tools selective mode hides; they must be marked.
+        local_plan, _local_prompt, local_marker = check_type(
+            "LOCAL_POSTGAME_REPORT_CARD", article_types["LOCAL_POSTGAME_REPORT_CARD"], 11)
+        self.assertEqual(local_plan.mode, "selective")
+        self.assertTrue(local_marker)
+        self.assertIn("get_press_conference", local_marker)
+
+    def test_search_then_call_found_tool_through_the_selective_toolset(self):
+        from langchain_core.tools import StructuredTool
+
+        def make_tool(name, text):
+            def inner(team_identifier: str = "") -> str:
+                return json.dumps({"tool": name, "team": team_identifier, "value": text})
+            return StructuredTool.from_function(func=inner, name=name, description=f"{name} alpha value tool")
+
+        core = make_tool("core_tool", "CORE")
+        found = make_tool("get_alpha_value", "ALPHA-RESULT-42")
+        other = make_tool("get_beta_value", "BETA")
+        all_tools = [core, found, other]
+        cfg = _minimal_config(
+            core_tools=["core_tool"], max_tools_default=10,
+            search_mechanism={"enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME,
+                              "call_tool": te.CALL_RESEARCH_TOOL_NAME, "max_results": 8},
+        )
+        plan = te.select_tools(all_tools, {"id": "CUSTOM", "directive": "Use core_tool."},
+                               config=cfg, mode="selective")
+        self.assertEqual(plan.mode, "selective")
+        self.assertNotIn("get_alpha_value", plan.tool_names)
+        self.assertIn(te.CALL_RESEARCH_TOOL_NAME, plan.tool_names)
+        evidence_blocks = []
+        capture = {}
+        tools = te.make_selective_toolset(plan, all_tools, evidence_blocks=evidence_blocks, capture=capture)
+        chat_tools = {t.name: t for t in tools}
+        self.assertIn(te.TOOL_SEARCH_TOOL_NAME, chat_tools)
+        self.assertIn(te.CALL_RESEARCH_TOOL_NAME, chat_tools)
+
+        class ScriptedChat:
+            def __init__(self, tool_map):
+                self.tool_map = tool_map
+                self.received = None
+
+            def send_message(self, _prompt):
+                search_raw = self.tool_map[te.TOOL_SEARCH_TOOL_NAME].func("alpha value", 5)
+                payload = json.loads(search_raw)
+                found_name = payload["matches"][0]["name"]
+                self.received = self.tool_map[te.CALL_RESEARCH_TOOL_NAME].func(
+                    found_name, json.dumps({"team_identifier": "Patriots"}))
+                return type("Resp", (), {"text": f"Found: {self.received}", "candidates": []})()
+
+        chat = ScriptedChat(chat_tools)
+        response = chat.send_message("task")
+        self.assertEqual(json.loads(chat.received)["value"], "ALPHA-RESULT-42")
+        self.assertIn("ALPHA-RESULT-42", response.text)
+        self.assertTrue(any("get_alpha_value" in b and "ALPHA-RESULT-42" in b for b in evidence_blocks))
+        self.assertEqual(capture["tool_calls"][0]["name"], "get_alpha_value")
+        # unknown tool and bad args are explicit errors, never unhandled exceptions
+        proxy = chat_tools[te.CALL_RESEARCH_TOOL_NAME].func
+        self.assertEqual(json.loads(proxy("get_missing", "{}"))["error"], "unknown_tool")
+        self.assertEqual(json.loads(proxy("get_alpha_value", "[1,2]"))["error"], "invalid_args")
+
+    def test_per_article_catalogs_are_isolated(self):
+        t1 = te.ToolCatalog([FakeTool("get_alpha_special", "alpha only")])
+        t2 = te.ToolCatalog([FakeTool("get_beta_special", "beta only")])
+        search1 = t1.make_search_tool()
+        search2 = t2.make_search_tool()
+        r1 = json.loads(search1.func("special", 5))
+        r2 = json.loads(search2.func("special", 5))
+        self.assertEqual([m["name"] for m in r1["matches"]], ["get_alpha_special"])
+        self.assertEqual(r1["total_available"], 1)
+        self.assertEqual([m["name"] for m in r2["matches"]], ["get_beta_special"])
+        self.assertEqual(r2["total_available"], 1)
+        # Both catalogs stay alive at once and neither leaks into the other or the global.
+        self.assertEqual([m["name"] for m in json.loads(search1.func("special", 5))["matches"]],
+                         ["get_alpha_special"])
+        self.assertNotIn("get_alpha_special", t2.names())
+
+    def test_validate_config_checks_call_tool(self):
+        base, fantasy, bundles = _catalog()
+        known = [te.tool_name(t) for t in base + fantasy + bundles]
+        bad = _minimal_config(search_mechanism={
+            "enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME, "call_tool": "no_such_call", "max_results": 8,
+        })
+        errors = te.validate_exposure_config(bad, known)
+        self.assertTrue(any("call_tool" in e and "no_such_call" in e for e in errors), errors)
+        good = _minimal_config(core_tools=[known[0]], search_mechanism={
+            "enabled": True, "tool": te.TOOL_SEARCH_TOOL_NAME, "call_tool": te.CALL_RESEARCH_TOOL_NAME,
+            "max_results": 8,
+        })
+        self.assertEqual(te.validate_exposure_config(good, known), [])
 
 
 if __name__ == "__main__":

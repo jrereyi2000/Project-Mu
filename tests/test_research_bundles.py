@@ -1,6 +1,7 @@
 """Offline tests for A1 composite research bundles (Spike 5, M-5736)."""
 import json
 import unittest
+from unittest import mock
 
 from newsroom.tool_loop import research_bundles as rb
 
@@ -161,6 +162,174 @@ class BundleToolContractTests(unittest.TestCase):
             self.assertTrue(name.startswith("get_"), name)
         with self.assertRaises(ValueError):
             rb._run_query({}, [], {}, "x", "not_a_tool")
+
+
+class FailedQueryTests(unittest.TestCase):
+    """Audit M-5795 MED-1: real db_tools return 'Error: ...' strings instead of raising."""
+
+    def test_error_strings_and_error_json_are_errors_not_executed_text(self):
+        cases = [
+            ("Error: connection refused", "connection refused"),
+            ("Tool Error: database is down", "database is down"),
+            ('{"error":"boom"}', "boom"),
+        ]
+        for raw, reason_part in cases:
+            queries = {name: (lambda *a, _raw=raw, **k: _raw) for name in rb.ALLOWED_BUNDLE_QUERIES}
+            payload = json.loads(rb.build_team_week_bundle("DAL", queries=queries))
+            self.assertEqual(payload["query_count"], 0, raw)
+            for source in payload["sources"]:
+                self.assertEqual(source["status"], "error", raw)
+                self.assertIn(reason_part, source["reason"])
+        # JSON error with a real registry-style team bundle
+        queries = {name: (lambda *a, **k: {"error": "boom"}) for name in rb.ALLOWED_BUNDLE_QUERIES}
+        payload = json.loads(rb.build_team_week_bundle("DAL", queries=queries))
+        self.assertEqual(payload["query_count"], 0)
+        self.assertTrue(all(s["status"] == "error" for s in payload["sources"]))
+
+    def test_not_found_and_not_played_text_stays_text_with_reason(self):
+        queries = {
+            "get_game_box_score": lambda game_id: "Game ID 5 not found.",
+            "get_advanced_game_analytics": lambda game_id: "Game ID 5 has not been played yet as of this article.",
+            "get_weekly_slate": lambda week, season=0: "No games found for Season 2026, Week 1.",
+            "get_season_standings": lambda season=0: _pretty({"season": season}),
+        }
+        payload = json.loads(rb.build_game_recap_bundle(5, season=2026, queries=queries))
+        by_key = {s["key"]: s for s in payload["sources"]}
+        self.assertEqual(by_key["box_score"]["status"], "text")
+        self.assertIn("not found", by_key["box_score"]["reason"])
+        self.assertEqual(by_key["advanced_game_analytics"]["status"], "text")
+        self.assertEqual(by_key["week_slate"]["status"], "skipped")  # no week from either payload
+        self.assertEqual(by_key["standings"]["status"], "ok")
+        self.assertEqual(payload["query_count"], 3)  # two text returns + standings; skip excluded
+
+    def test_real_registry_db_down_reports_five_errors_and_zero_queries(self):
+        # The real db_tools functions catch connection failures and RETURN "Error: ..."; the
+        # bundle must mark all five as errors, not as executed text results.
+        with mock.patch("newsroom.db_tools.psycopg.connect", side_effect=RuntimeError("connection refused")):
+            raw = rb.build_team_week_bundle("5")  # real default_query_registry(), no injected fakes
+        payload = json.loads(raw)
+        self.assertEqual(payload["query_count"], 0)
+        self.assertEqual(len(payload["sources"]), 5)
+        self.assertTrue(all(s["status"] == "error" for s in payload["sources"]), payload["sources"])
+        self.assertTrue(all("connection refused" in s.get("reason", "") for s in payload["sources"]))
+
+
+class BundleSeasonAndCutoffTests(unittest.TestCase):
+    """Audit M-5795 MED-2/MED-3: season resolution and same-cutoff guarantees."""
+
+    def _game_queries(self, calls):
+        def box(game_id):
+            calls.append(("get_game_box_score", (game_id,), {}))
+            # Real box score has week but NO season key.
+            return _pretty({"matchup": "Away 10 @ Home 24", "week": 10, "key_performances": []})
+
+        def adv(game_id):
+            calls.append(("get_advanced_game_analytics", (game_id,), {}))
+            return _pretty({"game_id": game_id, "week": 10, "status": "COMPLETED"})
+
+        def slate(week, season=0):
+            calls.append(("get_weekly_slate", (week, season), {}))
+            game_id = 473 if season == 2035 else 999
+            return _pretty({"season": season, "week": week, "games": [{"game_id": game_id}]})
+
+        def standings(season=0):
+            calls.append(("get_season_standings", (season,), {}))
+            return _pretty({"season": season, "divisions": []})
+
+        return {
+            "get_game_box_score": box,
+            "get_advanced_game_analytics": adv,
+            "get_weekly_slate": slate,
+            "get_season_standings": standings,
+        }
+
+    def test_game_bundle_uses_game_season_not_context_season(self):
+        from newsroom.run_context import article_run_context
+
+        for requested, expect_note in ((0, False), (2035, False), (2036, True)):
+            calls = []
+            queries = self._game_queries(calls)
+            with article_run_context(2036, 11):
+                raw = rb.build_game_recap_bundle(
+                    473, season=requested, queries=queries, game_lookup=lambda gid: 2035,
+                )
+            payload = json.loads(raw)
+            self.assertEqual(payload["season"], 2035)
+            self.assertEqual(calls[2][1], (10, 2035))
+            self.assertEqual(calls[3][1], (2035,))
+            self.assertIn(473, [g["game_id"] for g in payload["data"]["week_slate"]["games"]])
+            self.assertEqual(payload["data"]["standings"]["season"], 2035)
+            if expect_note:
+                self.assertIn("disagrees with game season 2035", payload["season_note"])
+                by_key = {s["key"]: s for s in payload["sources"]}
+                self.assertEqual(by_key["week_slate"]["requested_season"], 2036)
+                self.assertIn("using game season 2035", by_key["standings"]["season_note"])
+            else:
+                self.assertNotIn("season_note", payload)
+
+    def _team_queries(self, calls, *, stored_record="6-11", schedule_record="5-5"):
+        def make(name, payload_fn):
+            def fn(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                return _pretty(payload_fn(*args, **kwargs))
+            return fn
+
+        return {
+            "get_team_context": make("get_team_context", lambda team: {"team": "Patriots", "record": stored_record}),
+            "get_team_season_schedule": make(
+                "get_team_season_schedule",
+                lambda team, season=0: {"season": season, "record": schedule_record, "season_schedule": []},
+            ),
+            "get_team_injury_report": make(
+                "get_team_injury_report",
+                lambda team, week=0, season=0: {
+                    "season": season, "week": week,
+                    "injuries": ([{"player_name": "Future Leak"}] if week >= 15 else []),
+                },
+            ),
+            "get_team_efficiency_profile": make(
+                "get_team_efficiency_profile", lambda team, season=0: {"season": season, "record": schedule_record},
+            ),
+            "get_team_roster_depth_chart": make(
+                "get_team_roster_depth_chart", lambda team, season=0: {"season": season, "roster": []},
+            ),
+        }
+
+    def test_team_bundle_skips_team_context_for_a_different_season(self):
+        from newsroom.run_context import article_run_context
+
+        calls = []
+        queries = self._team_queries(calls)
+        with article_run_context(2036, 11):
+            payload = json.loads(rb.build_team_week_bundle("Patriots", season=2035, queries=queries))
+        by_key = {s["key"]: s for s in payload["sources"]}
+        self.assertEqual(by_key["team_context"]["status"], "skipped")
+        self.assertIn("has no season selector", by_key["team_context"]["reason"])
+        self.assertTrue(payload["data"]["team_context"]["skipped"])
+        self.assertEqual(payload["query_count"], 4)
+        self.assertEqual(payload["data"]["season_schedule"]["season"], 2035)
+        self.assertNotIn("get_team_context", [c[0] for c in calls])
+
+    def test_team_bundle_cutoff_replaces_stored_record_and_clamps_injury_week(self):
+        from newsroom.run_context import article_run_context
+
+        calls = []
+        queries = self._team_queries(calls)
+        with article_run_context(2036, 11):
+            raw = rb.build_team_week_bundle("Patriots", week=15, queries=queries)
+        payload = json.loads(raw)
+        self.assertNotIn("6-11", raw)
+        self.assertEqual(payload["data"]["team_context"]["record"], "5-5")
+        self.assertIn("publication cutoff week 11", payload["data"]["team_context"]["record_source"])
+        injury = payload["data"]["injury_report"]
+        self.assertEqual(injury["week"], 11)
+        self.assertNotIn("Future Leak", raw)
+        injury_call = [c for c in calls if c[0] == "get_team_injury_report"][0]
+        self.assertEqual(injury_call[1], ("Patriots", 11, 2036))
+        by_key = {s["key"]: s for s in payload["sources"]}
+        self.assertIn("clamped to publication cutoff week 11", by_key["injury_report"]["note"])
+        self.assertEqual(by_key["injury_report"]["requested_week"], 15)
+        self.assertIn("replaced by visible season_schedule record", by_key["team_context"]["note"])
 
 
 if __name__ == "__main__":

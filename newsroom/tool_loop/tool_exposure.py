@@ -33,18 +33,34 @@ import json
 import os
 import re
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from langchain_core.tools import tool
+from langchain_core.tools import StructuredTool, tool
 
 EXPOSURE_SCHEMA_VERSION = "mu.tool_exposure/v1"
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tool_exposure_sets.json")
+PLAYOFF_OVERRIDES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "playoff_overrides.json")
 TOOL_SEARCH_TOOL_NAME = "search_research_tools"
+CALL_RESEARCH_TOOL_NAME = "call_research_tool"
 DEFAULT_MODE = "full"
 VALID_MODES = ("full", "selective")
+PROMPT_UNAVAILABLE_MARKER = "TOOLS NOT DIRECTLY EXPOSED FOR THIS ARTICLE"
 
 # Matches the tool-callable shapes used by newsroom.db_tools / fantasy_tools / bundles.
 _TOOL_TOKEN_RE = re.compile(r"\b(?:get_[a-z0-9_]+|check_[a-z0-9_]+|search_[a-z0-9_]+)\b")
+SEARCH_TOOL_DESCRIPTION = (
+    "Search the full research tool catalog (C3 find mechanism) by keywords over tool names and "
+    "descriptions. Returns compact JSON with matching tool names, short descriptions and "
+    "total_available. Use it when none of the currently available tools covers a gap; call a "
+    f"discovered tool through {CALL_RESEARCH_TOOL_NAME}(name=..., args='{{...}}') (it runs in "
+    "this article's context and logs to evidence), without needing a new direct tool."
+)
+CALL_TOOL_DESCRIPTION = (
+    "Call any tool in this article's full research catalog by name through one fixed proxy (C3 "
+    "discovery). Use it after search_research_tools names a tool, passing its arguments as a JSON "
+    "object string in args (for example args='{\"team_identifier\": \"Patriots\"}'). The call runs "
+    "in this article's run context and its result is logged to evidence like a direct tool call."
+)
 
 # Canonical field order for deterministic directive scanning and extraction.
 _ARTICLE_TEXT_FIELDS = (
@@ -82,6 +98,65 @@ def load_exposure_config(path: Optional[str] = None) -> Dict[str, Any]:
         return json.load(fh)
 
 
+def load_playoff_overrides(path: Optional[str] = None) -> Dict[str, Any]:
+    """Load ``playoff_overrides.json`` (article type -> list of week-targeted overrides)."""
+    try:
+        with open(path or PLAYOFF_OVERRIDES_PATH, "r", encoding="utf-8") as fh:
+            return json.load(fh).get("playoff_overrides", {}) or {}
+    except Exception:
+        return {}
+
+
+def _active_override(
+    playoff_overrides: Optional[Mapping[str, Any]], at_id: Optional[str], week: Optional[int]
+) -> Optional[Mapping[str, Any]]:
+    if week is None or not at_id or not playoff_overrides:
+        return None
+    if isinstance(playoff_overrides, Mapping):
+        if "target_weeks" in playoff_overrides:
+            entries: Any = [playoff_overrides]
+        else:
+            entries = playoff_overrides.get(at_id) or []
+    else:
+        entries = playoff_overrides
+    for ov in entries or []:
+        if isinstance(ov, Mapping) and int(week) in list(ov.get("target_weeks") or []):
+            return ov
+    return None
+
+
+def effective_article_type_info(
+    article_type_info: Mapping[str, Any],
+    *,
+    week: Optional[int] = None,
+    playoff_overrides: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Article type info with the active playoff override merged in before tool-name scanning.
+
+    In playoff weeks the dispatcher replaces the directive/curatorial/structure text with the
+    override's text, so scanning the regular directive alone missed tools that only the override
+    names (for example ``get_defense_special_teams_leaders`` in the Slate Lookahead override).
+    """
+    merged = dict(article_type_info or {})
+    at_id = merged.get("id") or merged.get("article_type")
+    if week is None or not at_id:
+        return merged
+    ovs = playoff_overrides
+    if ovs is None:
+        ovs = load_playoff_overrides()
+    override = _active_override(ovs, str(at_id), int(week))
+    if not override:
+        return merged
+    if override.get("directive_override"):
+        merged["directive"] = override["directive_override"]
+    if override.get("curatorial_autonomy_override"):
+        merged["curatorial_autonomy"] = override["curatorial_autonomy_override"]
+    if override.get("structure_directive_override"):
+        merged["structure_directive"] = override["structure_directive_override"]
+    merged["playoff_override"] = override.get("override_name")
+    return merged
+
+
 def validate_exposure_config(
     config: Mapping[str, Any],
     known_names: Iterable[str],
@@ -91,7 +166,7 @@ def validate_exposure_config(
     """Return configuration errors (unknown tool names, bad budgets, unknown type ids)."""
     known = set(known_names)
     errors: List[str] = []
-    allowed_search = {TOOL_SEARCH_TOOL_NAME}
+    allowed_search = {TOOL_SEARCH_TOOL_NAME, CALL_RESEARCH_TOOL_NAME}
     max_tools = config.get("max_tools_default")
     if not isinstance(max_tools, int) or isinstance(max_tools, bool) or max_tools <= 0:
         errors.append("max_tools_default must be a positive integer")
@@ -111,6 +186,11 @@ def validate_exposure_config(
         mr = search.get("max_results", 8)
         if not isinstance(mr, int) or isinstance(mr, bool) or mr <= 0:
             errors.append("search_mechanism.max_results must be a positive integer")
+        call_tool = search.get("call_tool", CALL_RESEARCH_TOOL_NAME)
+        if not isinstance(call_tool, str) or not call_tool:
+            errors.append("search_mechanism.call_tool must be a non-empty string when enabled")
+        elif call_tool not in known and call_tool not in allowed_search:
+            errors.append(f"search_mechanism.call_tool names unknown tool {call_tool!r}")
     for type_id, names in (config.get("type_fallbacks") or {}).items():
         for name in names or []:
             if name not in known:
@@ -202,6 +282,7 @@ class ExposurePlan:
     required_names: List[str] = field(default_factory=list)
     core_names: List[str] = field(default_factory=list)
     search_tool_name: Optional[str] = None
+    call_tool_name: Optional[str] = None
     declared_names: List[str] = field(default_factory=list)
     prose_names: List[str] = field(default_factory=list)
     unrecognized_mentions: List[str] = field(default_factory=list)
@@ -224,6 +305,7 @@ def _fallback_full(
     required_names: Sequence[str] = (),
     core_names: Sequence[str] = (),
     search_tool_name: Optional[str] = None,
+    call_tool_name: Optional[str] = None,
     declared_names: Sequence[str] = (),
     prose_names: Sequence[str] = (),
     unrecognized_mentions: Sequence[str] = (),
@@ -239,6 +321,7 @@ def _fallback_full(
         required_names=list(required_names),
         core_names=list(core_names),
         search_tool_name=search_tool_name,
+        call_tool_name=call_tool_name,
         declared_names=list(declared_names),
         prose_names=list(prose_names),
         unrecognized_mentions=list(unrecognized_mentions),
@@ -257,6 +340,8 @@ def select_tools(
     config: Optional[Mapping[str, Any]] = None,
     mode: Optional[str] = None,
     extra_tools: Optional[Sequence[str]] = None,
+    week: Optional[int] = None,
+    playoff_overrides: Optional[Mapping[str, Any]] = None,
 ) -> ExposurePlan:
     """Select the tools to expose for one article type.
 
@@ -298,6 +383,10 @@ def select_tools(
     # none we cannot derive required tools safely -> fall back to full.
     has_definition = any(k in at_info for k in ("directive", "data_queried", "curatorial_autonomy",
                                                 "structure_directive", "focus"))
+    # In playoff weeks the dispatcher replaces the directive/curatorial/structure text, so scan
+    # the effective (override-merged) definition, not only the regular one.
+    if week is not None and at_info:
+        at_info = effective_article_type_info(at_info, week=week, playoff_overrides=playoff_overrides)
     extraction = extract_article_tool_names(at_info, available_set)
     declared = extraction["declared"]
     prose = extraction["prose"]
@@ -337,6 +426,7 @@ def select_tools(
 
     search_cfg = cfg.get("search_mechanism") or {}
     search_name: Optional[str] = None
+    call_name: Optional[str] = None
     if search_cfg.get("enabled", True):
         candidate = search_cfg.get("tool") or TOOL_SEARCH_TOOL_NAME
         if candidate in available_set or candidate == TOOL_SEARCH_TOOL_NAME:
@@ -351,6 +441,21 @@ def select_tools(
                 unrecognized_mentions=unrecognized,
                 reason=f"search_tool_unavailable: {candidate}",
             )
+        call_candidate = search_cfg.get("call_tool", CALL_RESEARCH_TOOL_NAME)
+        if call_candidate:
+            if call_candidate in available_set or call_candidate == CALL_RESEARCH_TOOL_NAME:
+                call_name = call_candidate
+            else:
+                return _fallback_full(
+                    all_names, at_id,
+                    required_names=required_available,
+                    core_names=core,
+                    search_tool_name=search_name,
+                    declared_names=declared,
+                    prose_names=prose,
+                    unrecognized_mentions=unrecognized,
+                    reason=f"call_tool_unavailable: {call_candidate}",
+                )
 
     budget = int(cfg.get("max_tools_default", 12))
     type_budgets = cfg.get("type_budgets") or {}
@@ -358,7 +463,8 @@ def select_tools(
         budget = int(type_budgets[at_id])
 
     ordered: List[str] = []
-    for name in core + [n for n in required_available if n not in core] + ([search_name] if search_name else []):
+    for name in (core + [n for n in required_available if n not in core]
+                 + ([call_name] if call_name else []) + ([search_name] if search_name else [])):
         if name and name not in ordered:
             ordered.append(name)
 
@@ -370,6 +476,7 @@ def select_tools(
                 required_names=required_available,
                 core_names=core,
                 search_tool_name=search_name,
+                call_tool_name=call_name,
                 declared_names=declared,
                 prose_names=prose,
                 unrecognized_mentions=unrecognized,
@@ -386,6 +493,7 @@ def select_tools(
         required_names=required_available,
         core_names=core,
         search_tool_name=search_name,
+        call_tool_name=call_name,
         declared_names=declared,
         prose_names=prose,
         unrecognized_mentions=unrecognized,
@@ -401,19 +509,24 @@ def resolve_selected_tools(
     all_tools: Sequence[Any],
     *,
     search_tool: Any = None,
+    call_tool: Any = None,
 ) -> List[Any]:
     """Map an ExposurePlan's tool names back to tool objects, injecting the search mechanism.
 
-    Raises ``KeyError`` if a selected name is neither in ``all_tools`` nor the search tool name,
-    so a prompt can never list a tool the writer loop cannot call.
+    Raises ``KeyError`` if a selected name is neither in ``all_tools`` nor the search/call
+    mechanism names, so a prompt can never list a tool the writer loop cannot call.
     """
     mapping = {tool_name(t): t for t in all_tools}
     out: List[Any] = []
     for name in plan.tool_names:
         if name in mapping:
             out.append(mapping[name])
-        elif name == TOOL_SEARCH_TOOL_NAME and (plan.search_tool_name == TOOL_SEARCH_TOOL_NAME or search_tool is not None):
+        elif name == (plan.search_tool_name or TOOL_SEARCH_TOOL_NAME) and (
+            name == TOOL_SEARCH_TOOL_NAME or search_tool is not None
+        ):
             out.append(search_tool if search_tool is not None else SEARCH_MECHANISM_TOOL)
+        elif plan.call_tool_name and name == plan.call_tool_name:
+            out.append(call_tool if call_tool is not None else make_call_research_tool(all_tools))
         else:
             raise KeyError(f"selected tool {name!r} is not available in the tool catalog")
     return out
@@ -449,6 +562,7 @@ def grant_discovered_tools(
             required_names=plan.required_names,
             core_names=plan.core_names,
             search_tool_name=plan.search_tool_name,
+            call_tool_name=plan.call_tool_name,
             declared_names=plan.declared_names,
             prose_names=plan.prose_names,
             unrecognized_mentions=plan.unrecognized_mentions,
@@ -469,11 +583,26 @@ def grant_discovered_tools(
 _CATALOG: List[Dict[str, str]] = []
 
 
-def register_tool_catalog(tools: Sequence[Any]) -> None:
-    """Register the full available tool catalog for ``search_research_tools``."""
+def build_catalog_entries(tools: Sequence[Any]) -> List[Dict[str, str]]:
     entries = [{"name": tool_name(t), "description": tool_description(t)} for t in tools]
     entries.sort(key=lambda e: e["name"])
-    _CATALOG[:] = entries
+    return entries
+
+
+def _entries_from(catalog: Optional[Sequence[Any]]) -> List[Dict[str, str]]:
+    entries = list(catalog or [])
+    if entries and not isinstance(entries[0], Mapping):
+        return build_catalog_entries(entries)
+    return [dict(e) for e in entries]
+
+
+def register_tool_catalog(tools: Sequence[Any]) -> None:
+    """Register the process-wide catalog for the legacy global ``search_research_tools``.
+
+    Prefer per-article ``ToolCatalog`` / ``make_selective_toolset`` so concurrent articles never
+    see each other's tools (the process-wide list is shared by every article).
+    """
+    _CATALOG[:] = build_catalog_entries(tools)
 
 
 def reset_tool_catalog() -> None:
@@ -486,11 +615,11 @@ def get_tool_catalog() -> List[Dict[str, str]]:
 
 def search_catalog_entries(
     query: str,
-    catalog: Optional[Sequence[Mapping[str, Any]]] = None,
+    catalog: Optional[Sequence[Any]] = None,
     limit: int = 8,
 ) -> List[Dict[str, str]]:
     """Rank registered tools by a simple deterministic name/description match."""
-    entries = list(_CATALOG if catalog is None else catalog)
+    entries = _entries_from(_CATALOG) if catalog is None else _entries_from(catalog)
     try:
         limit_i = max(1, min(int(limit), 50))
     except (TypeError, ValueError):
@@ -528,15 +657,15 @@ def search_catalog_entries(
     return out
 
 
-def search_tool_result(query: str, limit: int = 8, *, catalog: Optional[Sequence[Mapping[str, Any]]] = None) -> str:
+def search_tool_result(query: str, limit: int = 8, *, catalog: Optional[Sequence[Any]] = None) -> str:
     """Pure JSON-string search result over the registered or supplied catalog."""
-    entries = list(_CATALOG if catalog is None else catalog)
+    entries = _entries_from(_CATALOG) if catalog is None else _entries_from(catalog)
     if not entries:
         return json.dumps({
             "tool": TOOL_SEARCH_TOOL_NAME,
             "query": query,
             "error": "no_tool_catalog_registered",
-            "hint": "The dispatcher must call register_tool_catalog(all_tools) before exposing search_research_tools.",
+            "hint": "Use a per-article ToolCatalog/make_selective_toolset or call register_tool_catalog(all_tools) before exposing search_research_tools.",
         }, separators=(",", ":"))
     cfg = load_exposure_config()
     max_results = int((cfg.get("search_mechanism") or {}).get("max_results", 8))
@@ -547,18 +676,228 @@ def search_tool_result(query: str, limit: int = 8, *, catalog: Optional[Sequence
     matches = search_catalog_entries(query, entries, limit=limit_i)
     payload = {
         "tool": TOOL_SEARCH_TOOL_NAME,
+        "call_tool": CALL_RESEARCH_TOOL_NAME,
         "query": query,
         "total_available": len(entries),
         "matches": matches,
-        "hint": "These tools exist in the full catalog; ask for one only if it fills a specific gap. The dispatcher may grant a discovered tool within the article tool budget.",
+        "hint": (
+            "These tools exist in the full catalog; ask for one only if it fills a specific gap. "
+            f"Call a matching tool through {CALL_RESEARCH_TOOL_NAME}(name=\"<tool>\", args='{{...}}'); "
+            "it runs in this article's context and logs to evidence."
+        ),
     }
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
 @tool
 def search_research_tools(query: str, limit: int = 8) -> str:
-    """Search the full research tool catalog (C3 find mechanism) by keywords over tool names and descriptions. Returns compact JSON with matching tool names, short descriptions and total_available. Use it when none of the currently available tools covers a gap; discovered tools can be granted within the article's tool budget, otherwise call the matching tool with narrower arguments."""
+    """Search the full research tool catalog (C3 find mechanism) by keywords over tool names and descriptions. Returns compact JSON with matching tool names, short descriptions and total_available. Use it when none of the currently available tools covers a gap; call a discovered tool through call_research_tool(name=..., args='{...}'), which runs in this article's context and logs to evidence."""
     return search_tool_result(query, limit=limit)
 
 
 SEARCH_MECHANISM_TOOL = search_research_tools
+
+
+class ToolCatalog:
+    """Per-article tool catalog: its own search index and callable map, never the process global."""
+
+    def __init__(self, tools: Sequence[Any]):
+        self.tools = list(tools)
+        self.entries = build_catalog_entries(self.tools)
+        self._by_name = {tool_name(t): t for t in self.tools}
+
+    def names(self) -> List[str]:
+        return [e["name"] for e in self.entries]
+
+    def get(self, name: str) -> Any:
+        return self._by_name.get(name)
+
+    def search_result(self, query: str, limit: int = 8) -> str:
+        return search_tool_result(query, limit=limit, catalog=self.entries)
+
+    def make_search_tool(self):
+        return make_search_tool(self.entries)
+
+    def make_call_tool(self, **kwargs: Any):
+        return make_call_research_tool(self.tools, catalog=self.entries, **kwargs)
+
+
+def make_search_tool(catalog: Sequence[Any]):
+    """Return a per-article ``search_research_tools`` tool bound to ``catalog``."""
+    entries = _entries_from(catalog)
+
+    def _search(query: str, limit: int = 8) -> str:
+        return search_tool_result(query, limit=limit, catalog=entries)
+
+    return StructuredTool.from_function(
+        func=_search,
+        name=TOOL_SEARCH_TOOL_NAME,
+        description=SEARCH_TOOL_DESCRIPTION,
+    )
+
+
+def _parse_call_args(raw: Any) -> Dict[str, Any]:
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return {}
+        loaded = json.loads(stripped)
+        if loaded is None:
+            return {}
+        if not isinstance(loaded, dict):
+            raise ValueError("args must be a JSON object string")
+        return loaded
+    raise ValueError("args must be a JSON object string")
+
+
+def make_call_research_tool(
+    all_tools: Any,
+    *,
+    catalog: Optional[Sequence[Any]] = None,
+    evidence_blocks: Optional[List[str]] = None,
+    capture: Optional[Dict[str, Any]] = None,
+    store: Any = None,
+    on_call: Optional[Callable[[Dict[str, Any]], None]] = None,
+):
+    """Fixed ``call_research_tool(name, args)`` proxy bound to one article's catalog (C3).
+
+    The chat's tool list is fixed when it is created, so a tool discovered by
+    ``search_research_tools`` is not callable directly. This proxy is a fixed tool in the
+    selective plan: it calls the named tool from the full catalog in the same thread/run context
+    as direct tools, returns its text to the model, and appends the same evidence entry the
+    dispatcher's direct-tool wrapper records (``evidence_blocks`` / ``capture["tool_calls"]``).
+    """
+    if isinstance(all_tools, Mapping):
+        mapping = {str(k): v for k, v in all_tools.items()}
+    else:
+        mapping = {tool_name(t): t for t in (all_tools or [])}
+
+    def _call(name: str, args: str = "{}") -> str:
+        try:
+            arg_dict = _parse_call_args(args)
+        except Exception as exc:
+            return json.dumps({
+                "error": "invalid_args", "tool": name, "reason": str(exc),
+                "hint": "pass args as a JSON object string, e.g. args='{\"team_identifier\": \"Patriots\"}'",
+            }, separators=(",", ":"), ensure_ascii=False)
+        tool_obj = mapping.get(str(name))
+        if tool_obj is None:
+            return json.dumps({
+                "error": "unknown_tool", "tool": name,
+                "hint": "search_research_tools lists the tools in this article's catalog",
+            }, separators=(",", ":"), ensure_ascii=False)
+        entry: Dict[str, Any] = {"name": str(name), "args": arg_dict, "result": None, "error": None}
+        inner = getattr(tool_obj, "func", tool_obj)
+        try:
+            result = inner(**arg_dict)
+            res_text = str(result)
+        except Exception as exc:
+            res_text = f"Tool Error: {exc}"
+            entry["error"] = str(exc)
+        if store is not None and entry["error"] is None:
+            try:
+                from . import tool_result_budget as _tb
+                res_text, _meta = _tb.compact_tool_result(str(name), res_text, args=arg_dict, store=store)
+            except Exception:
+                pass
+        entry["result"] = res_text[:12000]
+        if evidence_blocks is not None:
+            args_repr = json.dumps(arg_dict, sort_keys=True, ensure_ascii=False)
+            evidence_blocks.append(f"TOOL {name}({args_repr}):\n{res_text}")
+        if isinstance(capture, dict):
+            capture.setdefault("tool_calls", []).append(entry)
+        if on_call is not None:
+            try:
+                on_call(entry)
+            except Exception:
+                pass
+        return res_text
+
+    return StructuredTool.from_function(
+        func=_call,
+        name=CALL_RESEARCH_TOOL_NAME,
+        description=CALL_TOOL_DESCRIPTION,
+    )
+
+
+def make_selective_toolset(
+    plan: ExposurePlan,
+    all_tools: Sequence[Any],
+    *,
+    store: Any = None,
+    evidence_blocks: Optional[List[str]] = None,
+    capture: Optional[Dict[str, Any]] = None,
+    on_call: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> List[Any]:
+    """Resolve a plan to real tool objects with this article's own search/call catalogue.
+
+    Returns the tools to pass to the chat (same list as the prompt's description block), with
+    ``search_research_tools`` and ``call_research_tool`` bound to a private catalog of
+    ``all_tools`` and evidence logging, so a discovered tool is callable and one article never
+    sees another article's catalog.
+    """
+    catalog = ToolCatalog(all_tools)
+    search_tool = catalog.make_search_tool()
+    call_tool = make_call_research_tool(
+        all_tools, catalog=catalog.entries, evidence_blocks=evidence_blocks,
+        capture=capture, store=store, on_call=on_call,
+    )
+    return resolve_selected_tools(plan, all_tools, search_tool=search_tool, call_tool=call_tool)
+
+
+def prompt_tool_names(prompt_text: str, all_tools: Sequence[Any]) -> List[str]:
+    """Tool names from the known catalog that appear in compiled prompt text."""
+    known = {tool_name(t) for t in all_tools}
+    return sorted(set(_TOOL_TOKEN_RE.findall(prompt_text or "")) & known)
+
+
+def annotate_prompt_tool_availability(
+    prompt_text: str,
+    plan: ExposurePlan,
+    all_tools: Sequence[Any],
+) -> str:
+    """Mark every prompt-named tool that selective exposure hides as explicitly unavailable.
+
+    Compiled prompts contain hard-coded research-guideline lines naming tools; selective mode
+    cannot remove them without rewriting shared dispatcher templates, so the final prompt marks
+    each unexposed tool and tells the model how (through the fixed call proxy) or that it cannot
+    be called. Full-mode plans return the text unchanged.
+    """
+    if not prompt_text or plan.mode == "full":
+        return prompt_text
+    if PROMPT_UNAVAILABLE_MARKER in prompt_text:
+        return prompt_text
+    named = set(prompt_tool_names(prompt_text, all_tools))
+    exposed = set(plan.tool_names)
+    hidden = sorted(named - exposed)
+    if not hidden:
+        return prompt_text
+    call_name = plan.call_tool_name or CALL_RESEARCH_TOOL_NAME
+    lines = ["", "", f"{PROMPT_UNAVAILABLE_MARKER} (selective exposure; do not call these directly):"]
+    for name in hidden:
+        if plan.call_tool_name:
+            lines.append(
+                f"- `{name}` — call through `{call_name}(name=\"{name}\", args='{{...}}')` "
+                "or use an exposed tool / search_research_tools."
+            )
+        else:
+            lines.append(f"- `{name}` — not available in this article's selective tool set.")
+    lines.append("Every other tool name in this prompt is exposed above.")
+    return prompt_text.rstrip() + "\n" + "\n".join(lines) + "\n"
+
+
+def annotate_compiled_prompt(
+    compiled_prompt: Mapping[str, Any],
+    plan: ExposurePlan,
+    all_tools: Sequence[Any],
+) -> Dict[str, Any]:
+    """Return a copy of a compiled prompt with both prompt texts availability-annotated."""
+    out = dict(compiled_prompt)
+    for key in ("system_instruction", "task_instruction"):
+        if isinstance(out.get(key), str):
+            out[key] = annotate_prompt_tool_availability(out[key], plan, all_tools)
+    return out

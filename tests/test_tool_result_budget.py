@@ -1,8 +1,10 @@
 """Offline tests for A2 tool-result compaction budget + expand path (Spike 5, M-5736)."""
 import json
+import re
 import unittest
 from unittest import mock
 
+from newsroom.tool_loop import research_bundles as rb
 from newsroom.tool_loop import tool_result_budget as tb
 
 
@@ -174,6 +176,122 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(wrapped.name, "sample_tool")
         self.assertEqual(wrapped.description, "Sample doc.")
         self.assertIn(tb.TRUNCATION_MARKER_PREFIX, wrapped(1))
+
+
+class AuditFixRegressionTests(unittest.TestCase):
+    """Regressions for audit M-5795 (MED-4, MED-5, LOW-2, LOW-5)."""
+
+    def test_private_store_expand_tool_reads_only_its_own_store(self):
+        store = tb.ToolResultStore()
+        original = "PRIVATE-" + "".join(chr(33 + (i % 90)) for i in range(9000))
+        wrapped = tb.wrap_tool_with_budget(
+            lambda game_id: original, tool_name="get_x", store=store)
+        text = wrapped(1)
+        match = re.search(r'call_id="([^"]+)"', text)
+        self.assertIsNotNone(match)
+        cid = match.group(1)
+        expand_tool = tb.make_expand_tool(store)
+        self.assertEqual(expand_tool.name, tb.EXPAND_TOOL_NAME)
+        chunks, offset = [], 0
+        for _ in range(20):
+            page = json.loads(expand_tool.func(cid, offset=offset, limit=2000))
+            self.assertNotIn("error", page)
+            chunks.append(page["text"])
+            if not page["has_more"]:
+                break
+            offset = page["next_offset"]
+        self.assertEqual("".join(chunks), original)
+        # Another article's private store must not resolve this article's call_id.
+        other = tb.make_expand_tool(tb.ToolResultStore())
+        self.assertEqual(json.loads(other.func(cid))["error"], "unknown_call_id")
+
+    def _real_shaped_bundle(self):
+        perf = [f"Player {i} (QB, Team): {200 + i} pass yds, 2 TD" for i in range(40)]
+        script = [f"Q{(i % 4) + 1} 0{(i + 1) % 10}:{(50 - i) % 60:02d} - scoring play {i}" for i in range(50)]
+        box = {"matchup": "Away 10 @ Home 24", "week": 11, "excitement_index": "70.0",
+               "key_performances": perf, "game_script": script}
+        advanced = {"game_id": 3964, "matchup": "Away @ Home", "week": 11, "status": "COMPLETED",
+                    "final": "Away 10 @ Home 24", "notes": "x" * 2500}
+        slate = {"season": 2036, "week": 11, "total_games": 16,
+                 "games": [{"game_id": 3900 + i, "matchup": f"A {i} @ H {i}", "status": "COMPLETED",
+                            "away_score": 17, "home_score": 24, "margin": 7} for i in range(30)]}
+        standings = {"season": 2036, "standings": {
+            f"Division {i}": [{"team": f"Team {i}-{j}", "record": "7-3", "win_pct": 0.7,
+                               "points_for": 300, "points_against": 250, "point_differential": "+50"}
+                              for j in range(4)] for i in range(8)}}
+        queries = {
+            "get_game_box_score": lambda game_id: json.dumps(box, indent=2),
+            "get_advanced_game_analytics": lambda game_id: json.dumps(advanced, indent=2),
+            "get_weekly_slate": lambda week, season=0: json.dumps(slate, indent=2),
+            "get_season_standings": lambda season=0: json.dumps(standings, indent=2),
+        }
+        raw = rb.build_game_recap_bundle(3964, season=2036, queries=queries)
+        return raw, json.loads(raw)
+
+    def test_bundle_at_default_budget_stays_valid_json_with_every_section_marked(self):
+        raw, original = self._real_shaped_bundle()
+        self.assertGreater(len(raw), tb.DEFAULT_TOOL_BUDGET_CHARS)
+        store = tb.ToolResultStore()
+        text, meta = tb.compact_tool_result(rb.GAME_RECAP_BUNDLE_NAME, raw, store=store)
+        self.assertTrue(meta["truncated"])
+        self.assertLessEqual(len(text), tb.DEFAULT_TOOL_BUDGET_CHARS)
+        payload = json.loads(text)
+        self.assertEqual(set(payload["data"]), set(original["data"]))
+        self.assertTrue(meta["truncated_sections"])
+        expand_tool = tb.make_expand_tool(store)
+        for key, section in payload["data"].items():
+            if isinstance(section, dict) and section.get("__truncated__"):
+                self.assertIn(key, meta["truncated_sections"])
+                self.assertIn(tb.TRUNCATION_MARKER_PREFIX, section["marker"])
+                self.assertTrue(section["call_id"])
+                page = json.loads(expand_tool.func(section["call_id"], offset=0, limit=tb.MAX_EXPAND_LIMIT))
+                self.assertEqual(json.loads(page["text"]), original["data"][key])
+            else:
+                self.assertEqual(section, original["data"][key])
+        self.assertEqual(meta["section_truncation"].keys(), original["data"].keys())
+        report = tb.budget_report([meta])
+        self.assertEqual(report["sections_truncated"], meta["sections_truncated_count"])
+
+    def test_bundle_without_store_still_parses_and_marks_sections(self):
+        raw, original = self._real_shaped_bundle()
+        text, meta = tb.compact_tool_result("get_game_recap_bundle", raw)
+        payload = json.loads(text)
+        self.assertEqual(set(payload["data"]), set(original["data"]))
+        self.assertTrue(meta["truncated_sections"])
+        for key in meta["truncated_sections"]:
+            self.assertTrue(payload["data"][key]["__truncated__"])
+            self.assertIn(tb.TRUNCATION_MARKER_PREFIX, payload["data"][key]["marker"])
+
+    def test_compacted_text_never_longer_than_original_and_args_are_capped(self):
+        original = "x" * 68
+        text, meta = tb.compact_tool_result("t", original, budget_chars=64)
+        self.assertEqual(text, original)
+        self.assertFalse(meta["truncated"])
+        self.assertEqual(meta["omitted_chars"], 0)
+        huge_args = {"query": "q" * 5000}
+        long_original = "y" * 5000
+        text2, meta2 = tb.compact_tool_result("t", long_original, args=huge_args, budget_chars=800)
+        self.assertLess(len(text2), len(long_original))
+        self.assertNotIn("q" * 1000, meta2["marker"])
+        self.assertLess(len(meta2["marker"]), 700)
+
+    def test_store_rejects_non_positive_size_with_value_error(self):
+        for bad in (-1, 0):
+            with self.assertRaises(ValueError):
+                tb.ToolResultStore(bad)
+
+    def test_exact_head_tail_slices_and_marker_counts(self):
+        original = "HEAD-" + ("a" * 997) + "-TAIL"
+        text, meta = tb.compact_tool_result("verbose_tool", original, budget_chars=500, args={"k": 1})
+        kept = meta["kept_chars"]
+        marker = meta["marker"]
+        self.assertEqual(len(text), kept + len(marker))
+        head_len = max(1, (kept * 2) // 3)
+        tail_len = kept - head_len
+        expected = original[:head_len] + marker + (original[-tail_len:] if tail_len else "")
+        self.assertEqual(text, expected)
+        self.assertEqual(meta["sent_chars"], len(expected))
+        self.assertEqual(meta["omitted_chars"], len(original) - kept)
 
 
 if __name__ == "__main__":

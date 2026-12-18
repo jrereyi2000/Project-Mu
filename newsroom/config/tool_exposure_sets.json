@@ -1,7 +1,7 @@
 {
   "version": "v1",
   "default_mode": "full",
-  "max_tools_default": 12,
+  "max_tools_default": 13,
   "fallback_policy": "full_on_over_budget",
   "core_tools": [
     "search_league_memory",
@@ -11,6 +11,7 @@
   "search_mechanism": {
     "enabled": true,
     "tool": "search_research_tools",
+    "call_tool": "call_research_tool",
     "max_results": 8
   },
   "type_fallbacks": {

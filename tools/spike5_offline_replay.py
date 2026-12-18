@@ -39,6 +39,14 @@ def _load_article_types() -> Dict[str, Any]:
         return json.load(fh)["article_types"]
 
 
+def _load_playoff_overrides() -> Dict[str, Any]:
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(root, "newsroom", "config", "playoff_overrides.json")
+    with open(path, "r", encoding="utf-8") as fh:
+        return json.load(fh).get("playoff_overrides", {}) or {}
+
+
 def _full_tool_catalog() -> Dict[str, List[Any]]:
     """Build the current tool catalog from the real modules without opening any DB connection."""
     from newsroom import db_tools, fantasy_tools
@@ -149,6 +157,31 @@ def _replay_c3(catalog: Dict[str, List[Any]], article_types: Dict[str, Any]) -> 
                 "definition_chars_saved": _definition_chars(pool) - _definition_chars(selected_objs),
             }
 
+    # Playoff override weeks: scan the override-merged article definition too.
+    playoff_overrides = _load_playoff_overrides()
+    override_cases = override_selective = override_fallback = 0
+    for tid, entries in playoff_overrides.items():
+        info = article_types.get(tid)
+        if not info:
+            continue
+        for ov_entry in entries or []:
+            for week in ov_entry.get("target_weeks") or []:
+                pool = list(base_and_bundles)
+                if str(tid).upper().startswith("FANTASY_"):
+                    pool += catalog["fantasy"]
+                plan = te.select_tools(
+                    pool, {"id": tid, **info}, config=cfg, mode="selective",
+                    week=week, playoff_overrides=playoff_overrides,
+                )
+                override_cases += 1
+                if plan.fallback_reason:
+                    override_fallback += 1
+                else:
+                    override_selective += 1
+                    missing = [r for r in plan.required_names if r not in plan.tool_names]
+                    if missing:
+                        raise RuntimeError(f"{tid} week {week}: override required tools missing: {missing}")
+
     # Search/find mechanism check: registered full catalog returns a known tool for a query.
     te.register_tool_catalog(all_known)
     try:
@@ -164,6 +197,15 @@ def _replay_c3(catalog: Dict[str, List[Any]], article_types: Dict[str, Any]) -> 
         "fallback_to_full_plans": fallback_count,
         "fallback_types": fallback_types,
         "required_tools_covered": f"{required_covered}/{required_total}",
+        "required_tools_coverage_note": (
+            "by construction: select_tools inserts every scanned required tool name into the "
+            "selective plan, or returns the explicit full fallback list (not an independent check)"
+        ),
+        "playoff_override_scans": {
+            "cases": override_cases,
+            "selective_plans": override_selective,
+            "fallback_to_full_plans": override_fallback,
+        },
         "selective_tool_count_min": min(selective_sizes) if selective_sizes else None,
         "selective_tool_count_max": max(selective_sizes) if selective_sizes else None,
         "full_national_tool_count": len(catalog["base"]) + len(catalog["bundles"]),

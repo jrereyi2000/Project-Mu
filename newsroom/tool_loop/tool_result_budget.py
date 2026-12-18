@@ -31,12 +31,13 @@ import threading
 from collections import OrderedDict
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
-from langchain_core.tools import tool
+from langchain_core.tools import StructuredTool, tool
 
 DEFAULT_TOOL_BUDGET_CHARS = 8000
 MIN_BUDGET_CHARS = 64
 DEFAULT_EXPAND_LIMIT = 4000
 MAX_EXPAND_LIMIT = 20000
+MAX_MARKER_ARGS_CHARS = 200
 DEFAULT_TOOL_BUDGETS: Dict[str, int] = {}
 TRUNCATION_MARKER_PREFIX = "[RESULT TRUNCATED"
 TOOL_RESULT_BUDGET_SCHEMA_VERSION = "mu.tool_budget/v1"
@@ -63,7 +64,13 @@ class ToolResultStore:
     """
 
     def __init__(self, max_entries: int = 512):
-        self.max_entries = int(max_entries) if max_entries else 512
+        try:
+            value = int(max_entries)
+        except (TypeError, ValueError):
+            raise ValueError("max_entries must be a positive integer")
+        if value <= 0:
+            raise ValueError("max_entries must be a positive integer")
+        self.max_entries = value
         self._entries: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._lock = threading.Lock()
 
@@ -155,6 +162,8 @@ def _marker_text(
         )
     else:
         args_repr = _canonical_json(args) if args is not None else "{}"
+        if len(args_repr) > MAX_MARKER_ARGS_CHARS:
+            args_repr = args_repr[:MAX_MARKER_ARGS_CHARS - 3] + "..."
         expand_hint = (
             f"Re-call {tool_name} with narrower filters to retrieve the rest (args={args_repr})"
         )
@@ -163,6 +172,191 @@ def _marker_text(
         f"showing {kept_chars}, omitting {omitted_chars}. {expand_hint}. "
         f"Do not infer omitted facts or contradictions.]\n"
     )
+
+
+def _is_bundle_payload(original: str) -> Optional[Dict[str, Any]]:
+    """Parse a ``mu.research_bundle/v1`` JSON result, or return None."""
+    if not original.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(original)
+    except Exception:
+        return None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("data"), dict):
+        return None
+    if not str(parsed.get("version") or "").startswith("mu.research_bundle/"):
+        return None
+    return parsed
+
+
+def _section_marker_text(
+    tool_name: str, key: str, *, original_chars: int, kept_chars: int, omitted_chars: int,
+    section_id: str, store: Optional[ToolResultStore],
+) -> str:
+    if store is not None:
+        hint = f'Expand with expand_tool_result(call_id="{section_id}", offset=0, limit={DEFAULT_EXPAND_LIMIT})'
+    else:
+        hint = f'Re-call {tool_name} with narrower arguments (section="{key}", call_id={section_id})'
+    return (
+        f"{TRUNCATION_MARKER_PREFIX} — PARTIAL RESULT: {tool_name}[{key}] returned {original_chars} chars; "
+        f"showing {kept_chars}, omitting {omitted_chars}. {hint}. "
+        f"Do not infer omitted facts or contradictions.]"
+    )
+
+
+def _render_bundle_section(
+    tool_name: str,
+    key: str,
+    value: Any,
+    section_text: str,
+    share: int,
+    *,
+    args: Any,
+    store: Optional[ToolResultStore],
+) -> Tuple[Any, Dict[str, Any]]:
+    original_chars = len(section_text)
+    if original_chars <= share:
+        return value, {
+            "original_chars": original_chars, "kept_chars": original_chars,
+            "omitted_chars": 0, "call_id": None, "truncated": False,
+        }
+    section_id = make_call_id(f"{tool_name}#{key}", args, section_text)
+    kept = max(0, min(original_chars - 1, share - 300))
+    marker = ""
+    for _ in range(6):
+        omitted = original_chars - kept
+        marker = _section_marker_text(
+            tool_name, key, original_chars=original_chars, kept_chars=kept,
+            omitted_chars=omitted, section_id=section_id, store=store,
+        )
+        total = kept + len(marker)
+        if total <= share:
+            break
+        new_kept = kept - (total - share)
+        if new_kept < 0:
+            kept = 0
+            marker = _section_marker_text(
+                tool_name, key, original_chars=original_chars, kept_chars=0,
+                omitted_chars=original_chars, section_id=section_id, store=store,
+            )
+            break
+        kept = new_kept
+    obj: Dict[str, Any] = {
+        "__truncated__": True,
+        "call_id": section_id,
+        "original_chars": original_chars,
+        "kept_chars": kept,
+        "omitted_chars": original_chars - kept,
+        "marker": marker,
+    }
+    if kept:
+        head_len = max(1, (kept * 2) // 3)
+        tail_len = kept - head_len
+        preview = section_text[:head_len] + (section_text[-tail_len:] if tail_len else "")
+        obj["text"] = preview
+    if store is not None:
+        store.put(section_id, f"{tool_name}:{key}", section_text, args={"section": key})
+    return obj, {
+        "original_chars": original_chars, "kept_chars": kept,
+        "omitted_chars": original_chars - kept, "call_id": section_id, "truncated": True,
+    }
+
+
+def _compact_bundle_result(
+    tool_name: str,
+    original: str,
+    parsed: Dict[str, Any],
+    budget: int,
+    *,
+    cid: str,
+    args: Any,
+    store: Optional[ToolResultStore],
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """Section-wise compaction of an A1 research bundle: valid JSON, every data key kept.
+
+    A bundle is one tool result holding 4-5 payloads. Generic head/tail cutting removes whole
+    sections and leaves invalid JSON at the default 8,000-char budget, so each over-budget section
+    is replaced by an explicit marker object with its own call_id (expandable from the store) while
+    the bundle stays parseable and every data key remains present.
+    """
+    original_chars = len(original)
+    data = parsed["data"]
+    section_texts = {
+        key: json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+        for key, value in data.items()
+    }
+    envelope = {k: v for k, v in parsed.items() if k != "data"}
+    max_section = max((len(t) for t in section_texts.values()), default=0)
+
+    def build(share: int) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
+        new_data: Dict[str, Any] = {}
+        infos: Dict[str, Dict[str, Any]] = {}
+        for key, value in data.items():
+            rendered, info = _render_bundle_section(
+                tool_name, key, value, section_texts[key], share, args=args, store=store,
+            )
+            new_data[key] = rendered
+            infos[key] = info
+        payload = dict(envelope)
+        payload["data"] = new_data
+        return payload, infos
+
+    def serialise(payload: Dict[str, Any]) -> str:
+        return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+
+    # Without storing sections during the binary search (store.set default overwrites same ids).
+    lo, hi = 0, max_section
+    best_payload = None
+    best_infos = None
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        payload, infos = build(mid)
+        if len(serialise(payload)) <= budget:
+            best_payload, best_infos = payload, infos
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best_payload is None:
+        payload, infos = build(0)
+        if len(serialise(payload)) > budget:
+            return None
+        best_payload, best_infos = payload, infos
+    text = serialise(best_payload)
+    if len(text) >= original_chars:
+        return None
+    if store is not None:
+        store.put(cid, tool_name, original, args)
+    truncated_keys = [k for k, info in best_infos.items() if info["truncated"]]
+    omitted = sum(info["omitted_chars"] for info in best_infos.values())
+    summary_marker = (
+        f"\n{TRUNCATION_MARKER_PREFIX} — PARTIAL RESULT: {tool_name} bundle returned {original_chars} chars; "
+        f"{len(truncated_keys)} of {len(best_infos)} sections truncated ({', '.join(truncated_keys) or 'none'}); "
+        f"sent {len(text)} chars, omitting {omitted}. Each marked section carries its own call_id. "
+        f"Do not infer omitted facts or contradictions.]\n"
+    )
+    meta = {
+        "schema_version": TOOL_RESULT_BUDGET_SCHEMA_VERSION,
+        "tool": tool_name,
+        "args": args if args is not None else {},
+        "original_chars": original_chars,
+        "sent_chars": len(text),
+        "kept_chars": original_chars - omitted,
+        "omitted_chars": omitted,
+        "budget_chars": budget,
+        "truncated": True,
+        "shortened": True,
+        "marker": summary_marker,
+        "call_id": cid,
+        "expand": (
+            {"kind": "store", "call_id": cid, "tool": tool_name, "args": args if args is not None else {}}
+            if store is not None else
+            {"kind": "recall", "call_id": cid, "tool": tool_name, "args": args if args is not None else {}}
+        ),
+        "truncated_sections": truncated_keys,
+        "sections_truncated_count": len(truncated_keys),
+        "section_truncation": best_infos,
+    }
+    return text, meta
 
 
 def compact_tool_result(
@@ -211,6 +405,17 @@ def compact_tool_result(
             "expand": None,
         }
 
+    # A research bundle is one result holding 4-5 payloads: budget it section by section so it
+    # stays valid JSON with every data key present (or explicitly marked with its own call_id),
+    # instead of head/tail-cutting whole sections away.
+    parsed_bundle = _is_bundle_payload(original)
+    if parsed_bundle is not None:
+        bundle_result = _compact_bundle_result(
+            tool_name, original, parsed_bundle, budget, cid=cid, args=args, store=store,
+        )
+        if bundle_result is not None:
+            return bundle_result
+
     # Solve for how many content chars to keep so the kept text + marker fit the budget when
     # possible. The marker is mandatory even at tiny budgets: never silently cut.
     kept = max(budget - 1, 32)
@@ -246,6 +451,16 @@ def compact_tool_result(
             break
         kept = new_kept
 
+    omitted = original_chars - kept
+    marker = _marker_text(
+        tool_name,
+        kept_chars=kept,
+        original_chars=original_chars,
+        omitted_chars=omitted,
+        call_id=cid,
+        store=store,
+        args=args,
+    )
     head_len = max(1, (kept * 2) // 3)
     tail_len = max(0, kept - head_len)
     if tail_len:
@@ -254,6 +469,25 @@ def compact_tool_result(
         text = original[:head_len] + marker
     kept_actual = head_len + tail_len
     omitted = original_chars - kept_actual
+
+    # Never send a "compacted" text that is longer than the original (tiny result, verbose
+    # no-store recall hint): return the original byte-identical instead.
+    if len(text) >= original_chars:
+        return original, {
+            "schema_version": TOOL_RESULT_BUDGET_SCHEMA_VERSION,
+            "tool": tool_name,
+            "args": args if args is not None else {},
+            "original_chars": original_chars,
+            "sent_chars": original_chars,
+            "kept_chars": original_chars,
+            "omitted_chars": 0,
+            "budget_chars": budget,
+            "truncated": False,
+            "shortened": False,
+            "marker": None,
+            "call_id": cid,
+            "expand": None,
+        }
 
     if store is not None:
         store.put(cid, tool_name, original, args)
@@ -333,6 +567,27 @@ EXPAND_TOOL_NAME = "expand_tool_result"
 EXPAND_TOOL = expand_tool_result
 
 
+def make_expand_tool(store: ToolResultStore):
+    """Return an ``expand_tool_result`` tool bound to one article's private ``store``.
+
+    Wiring a per-article store (``wrap_tool_with_budget(..., store=store)``) requires exposing an
+    expand tool that reads THAT store; the process-wide ``expand_tool_result`` only reads the
+    shared default store and would answer ``unknown_call_id`` for the marker's call_id.
+    """
+    def _expand(call_id: str, offset: int = 0, limit: int = DEFAULT_EXPAND_LIMIT) -> str:
+        """Expand a truncated tool result (A2) from this article's store. Given the call_id printed in a [RESULT TRUNCATED ...] marker, returns compact JSON with the requested text slice, total_chars, returned_chars, has_more and next_offset; call again with next_offset to read the rest. Returns a JSON error if the call_id is unknown (re-call the original tool with narrower filters instead)."""
+        return json.dumps(
+            expand_from_store(store, call_id, offset=offset, limit=limit),
+            separators=(",", ":"), ensure_ascii=False,
+        )
+
+    return StructuredTool.from_function(
+        func=_expand,
+        name=EXPAND_TOOL_NAME,
+        description=_expand.__doc__,
+    )
+
+
 def _bind_args(inner: Callable, args: Tuple[Any, ...], kwargs: Mapping[str, Any]) -> Dict[str, Any]:
     try:
         bound = inspect.signature(inner).bind_partial(*args, **kwargs)
@@ -395,10 +650,15 @@ def budget_report(metas: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     original = sum(int(m.get("original_chars") or 0) for m in metas)
     sent = sum(int(m.get("sent_chars") or 0) for m in metas)
     omitted = sum(int(m.get("omitted_chars") or 0) for m in metas)
+    sections_truncated = sum(
+        int(m.get("sections_truncated_count") or len(m.get("truncated_sections") or []))
+        for m in metas
+    )
     return {
         "schema_version": TOOL_RESULT_BUDGET_SCHEMA_VERSION,
         "calls": calls,
         "truncated_calls": truncated_calls,
+        "sections_truncated": sections_truncated,
         "original_chars": original,
         "sent_chars": sent,
         "omitted_chars": omitted,
