@@ -83,6 +83,12 @@ pyproject.toml
 - **W2.7 `swapforge-body-scale`** (launched 2026-12-18, Codex because the Go 5-hour
   allowance is out): alpha preservation, real hair matte/fallback, scale cap,
   body-resolution composite and QA, three full-body fixtures.
+- **W2.7 `swapforge-body-scale`** — DONE `7952493e`: alpha, hair fallback, head-scale
+  cap and body-scale QA pass on three full-body fixtures. Body/feed scale is good;
+  close-up is still blurred/patched.
+- **W2.8 `swapforge-portrait`** (launched 2026-12-18): GFPGAN local restoration,
+  aligned 512 crop, fidelity blend, sharpness + identity gates, close-up fixtures
+  and a body-scale regression.
 - **W3** video: shot split, tracking, temporal pass, occlusion repair.
 - **W4** Mu adapter: profile/phone mapping and repository hooks.
 
