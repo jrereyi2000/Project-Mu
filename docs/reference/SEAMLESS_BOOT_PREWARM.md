@@ -18,6 +18,8 @@ himself. The finished feature is: **the pipeline knows the next game, starts the
 clicks Play, and the click reveals an already-loaded pregame** — no launch wait, no menu, no keys
 after the click. The click is a reveal, not a start.
 
+Focus-free menu driving (the gated ladder and its PC verdict): see [`FOCUS_FREE_MENU_DRIVING_BRIEF.md`](FOCUS_FREE_MENU_DRIVING_BRIEF.md) — Gate 0 fails (Madden auto-pauses on focus loss), `PostMessage` fails on title/landing/list/hub, WGC reads occluded but not minimised.
+
 ## 1. Design
 
 ### 1.1 What the pipeline already knows (the prewarm key)
