@@ -1,0 +1,344 @@
+{
+  "schema": "audit-routing-rules/v1",
+  "description": "Repo-wide path-pattern taxonomy for tools/audit_routing.py. Rules are matched first-match in list order; docs and config patterns are ordered before broad catch-alls. Auditor classes: glm53 (GLM-5.3), minimax (MiniMax M4 max reasoning), kimi (Kimi K3.1 Pro), elite (Opus 5.5 / Codex / Gemini 4 Hydrogen / Neon / Argon escalation only). Unknown paths fail closed to Kimi K3.1 Pro.",
+  "risk_order": ["glm53", "minimax", "kimi", "elite"],
+  "large_change": {
+    "max_paths": 20,
+    "max_surfaces": 5
+  },
+  "surfaces": [
+    {
+      "type": "ui_frontend",
+      "auditor": "minimax",
+      "description": "Mu Network, static UI assets, MuPhone UI, Studio front end, UI layout/front-end tooling and UI tests. MiniMax M4 (max reasoning) specialist; findings go to a builder, then Qwen4 Max strict recheck.",
+      "patterns": [
+        "Mu_Network/**",
+        "static/**",
+        "MuPhone",
+        "MuPhone/**",
+        "Studio/**",
+        "tools/ui_layout_check.mjs",
+        "tools/press_archive_walk.mjs",
+        "tests/test_ui_*",
+        "tests/test_press_history_entry.py"
+      ],
+      "evidence": [
+        "existing UI smoke/golden check named in the HANDOFF (for example tests/test_ui_* and/or tools/ui_layout_check.mjs --selftest or a recorded layout check) with expected result",
+        "routes resolve, pages render, documented endpoint/JSON shapes hold; visual/layout/UX judgment is MiniMax M4 max-reasoning scope"
+      ]
+    },
+    {
+      "type": "agent_policy_docs",
+      "auditor": "kimi",
+      "description": "Agent session rules, skills, decisions and audit/process policy documents (AGENTS.md, CLAUDE.md, .claude/**, .agents/**, .opencode/**, .mcp.json, OPEN_DECISIONS.md, AGENTS.md reference, AUDIT_ROUTING.md, COMMIT_AUDIT.md, ACCEPTANCE_CHECKS.md). Policy/behavior judgment: Kimi K3.1 Pro, never GLM.",
+      "patterns": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".mcp.json",
+        ".claude/**",
+        ".agents/**",
+        ".opencode/**",
+        "docs/reference/AGENTS.md",
+        "docs/reference/OPEN_DECISIONS.md",
+        "docs/reference/AUDIT_ROUTING.md",
+        "docs/reference/COMMIT_AUDIT.md",
+        "docs/reference/ACCEPTANCE_CHECKS.md"
+      ],
+      "evidence": [
+        "doc/policy invariant tests and board/skill checks that cover the rule change; routing-table tests where relevant"
+      ]
+    },
+    {
+      "type": "model_routing_quota",
+      "auditor": "kimi",
+      "description": "Model selection, provider/pricing tables, Go allowance/quota accounting and agent launcher routes (engines/llm_provider.py, engines/llm_config.py, newsroom/model_default.py, tools/go_usage.py, tools/musage.py, usage tools, model comparison tools, spawn_agent.sh/opencode_session.sh and sibling launchers). Cost/policy/routing judgment: Kimi K3.1 Pro, never GLM.",
+      "patterns": [
+        "engines/llm_provider.py",
+        "engines/llm_config.py",
+        "newsroom/model_default.py",
+        "tools/go_usage.py",
+        "tools/musage.py",
+        "tools/usage_check.py",
+        "tools/usage_statusline.py",
+        "tools/usage_statusline_personal.sh",
+        "tools/antigravity_usage.py",
+        "tools/claude_account.py",
+        "tools/article_model_compare.py",
+        "tools/llm_compare.py",
+        "tools/social_model_compare.py",
+        "tools/cache_usage_report.py",
+        "tools/spawn_agent.sh",
+        "tools/opencode_session.sh",
+        "tools/muse_session.sh",
+        "tools/venice_session.sh",
+        "tools/claude_personal.sh"
+      ],
+      "evidence": [
+        "matching offline tests (tests/test_go_usage.py, tests/test_musage.py, tests/test_usage_check.py, tests/test_llm_provider.py, tests/test_article_model_compare.py or the route/price/limit invariant test) with expected values; no paid API call"
+      ]
+    },
+    {
+      "type": "audit_tooling",
+      "auditor": "kimi",
+      "description": "Commit audit, commit hunk claims, audit routing and git hooks (tools/commit_audit.py, tools/commit_paths.py, tools/audit_routing.py, tools/audit_routing_rules.json, tools/git-hooks/**). Changes the audit/commit guardrails themselves: Kimi K3.1 Pro, never GLM.",
+      "patterns": [
+        "tools/commit_audit.py",
+        "tools/commit_paths.py",
+        "tools/audit_routing.py",
+        "tools/audit_routing_rules.json",
+        "tools/git-hooks/**"
+      ],
+      "evidence": [
+        "tests/test_commit_audit.py / tests/test_commit_paths.py / tests/test_audit_routing.py and the routing matrix golden cases"
+      ]
+    },
+    {
+      "type": "coordination_tooling",
+      "auditor": "kimi",
+      "description": "Coordination plane, agent board, context check and agent harness helpers (tools/mu_coord/**, tools/agent_board_*.py|sh, tools/context_check.py, tools/coord_daemon.sh, tools/agy_batch.sh, tools/liveliness_experiment/**). Process/agent tooling: Kimi K3.1 Pro.",
+      "patterns": [
+        "tools/mu_coord/**",
+        "tools/agent_board_*.py",
+        "tools/agent_board_*.sh",
+        "tools/context_check.py",
+        "tools/coord_daemon.sh",
+        "tools/agy_batch.sh",
+        "tools/liveliness_experiment/**"
+      ],
+      "evidence": [
+        "offline tests/test_mu_coord_* / test_agent_board_* / test_context_check / board-tool fixture tests with expected results; no live coordination DB write in audit"
+      ]
+    },
+    {
+      "type": "newsroom_editorial",
+      "auditor": "kimi",
+      "description": "Newsroom editors/writers, prompts and personas, tool loop, fact gate, groundedness, quote ledger/desk, Opinion Desk, social desk/publish, press room/agents, fantasy desk, article jobs/saving, writer docs (newsroom/** and docs/writers/**). Prompt/model/fact-gate/quote/Opinion Desk policy and editorial judgment: Kimi K3.1 Pro, never GLM.",
+      "patterns": [
+        "newsroom/**",
+        "docs/writers/**"
+      ],
+      "evidence": [
+        "prompt compile -> writer/tool-loop path (fixture/stub/test model, never a live paid model call) -> fact-gate/T-13 wiring -> store/publish -> site/API read, with expected fields/provenance/receipts and the golden test/fixture named in the HANDOFF (for example tests/test_article_factcheck.py and the matching newsroom writer test)"
+      ]
+    },
+    {
+      "type": "database_migration",
+      "auditor": "kimi",
+      "description": "Database migrations under db/migrations/**. Fail closed to Kimi K3.1 Pro; a strictly additive migration may be routed to GLM-5.3 only when the caller confirms --additive-migration and names db.migrate status + init_db parity/readback golden checks. Complex, semantic, provenance or non-additive migrations stay Kimi.",
+      "patterns": [
+        "db/migrations/**"
+      ],
+      "evidence": [
+        "python3 -m db.migrate status clean",
+        "init_db mirror parity/readback golden check",
+        "migration apply/readback expected rows/types and idempotency check; destructive/non-additive or semantic changes are Kimi, not GLM"
+      ]
+    },
+    {
+      "type": "database_core",
+      "auditor": "kimi",
+      "description": "Database core handlers, migration runner, schema mirror, seeds and backup/restore scripts (db/db_handler.py, db/migrate.py, db/init_db.sql, db/seed_clean_db.py, db/franchises.py, db/llm_usage.py, db/run_sql.py, db/*.sh). Semantic/schema/behavioral DB logic: Kimi K3.1 Pro.",
+      "patterns": [
+        "db/**"
+      ],
+      "evidence": [
+        "DB/query/CRUD/import fixture or golden test with expected rows/types; init_db parity when schema changes; scratch/in-memory DB only, never a live database"
+      ]
+    },
+    {
+      "type": "tuning_sim",
+      "auditor": "kimi",
+      "description": "Tuning logic, progression/sim formulas, constants, target bands and tuning ledgers (engines/tuning/**, progression*, game_stat_generator, team_box_estimator, form/clutch/excitement/twi/matchup/ovr_weights/market_constants/game_script_engine, tools/tuning_ledger.py, data/tuning/**). Tuning judgment and sim realism/balance are above GLM-5.3's pay grade: Kimi K3.1 Pro (elite only if a tuning redesign meets escalation triggers).",
+      "patterns": [
+        "engines/tuning/**",
+        "engines/progression*.py",
+        "engines/game_stat_generator.py",
+        "engines/team_box_estimator.py",
+        "engines/form_engine.py",
+        "engines/clutch_engine.py",
+        "engines/excitement_projection.py",
+        "engines/twi_engine.py",
+        "engines/matchup_edges.py",
+        "engines/ovr_weights.py",
+        "engines/market_constants.py",
+        "engines/game_script_engine.py",
+        "engines/advanced_metrics.py",
+        "tools/tuning_ledger.py",
+        "data/tuning/**"
+      ],
+      "evidence": [
+        "existing engine fixture/golden test, expected rows/order/contracts receipts, and for a tuning change the named target band/golden fixture plus before/after measurement (tuning judgment is Kimi scope)"
+      ]
+    },
+    {
+      "type": "engine_core",
+      "auditor": "kimi",
+      "description": "Core franchise/simulation engines (engines/** other than tuning_sim/model routing): awards, career, contracts, caps, draft, fantasy/napper, free agency, GM/trade, history/nfl mirror, inbox, personality engines, records, report card, retirement, scouting, season, staff, team vision, tendency, transactions, etc. Behavioral multi-file logic: Kimi K3.1 Pro.",
+      "patterns": [
+        "engines/**"
+      ],
+      "evidence": [
+        "existing engine fixture/golden test or expected table/row/order/contract receipt named in the HANDOFF; save-write touches also need the full integration recheck rules from the audit skill"
+      ]
+    },
+    {
+      "type": "personality_social_sim",
+      "auditor": "kimi",
+      "description": "Personality layer: traits, evolution, features, contract/coaching policy context, relationships, memory provenance and persona state (personality/**). Behavior/policy semantics: Kimi K3.1 Pro.",
+      "patterns": [
+        "personality/**"
+      ],
+      "evidence": [
+        "personality contract/evolution/feature golden tests and fixture receipts with expected values; no live model call"
+      ]
+    },
+    {
+      "type": "pipeline_ingest_save",
+      "auditor": "kimi",
+      "description": "Save ingestion, load_save/load_* passes, weekly engines/watch/freeze, league office, contracts, coach link, draft board/results, save_reader, game launch, mod packs, retirement window/edits, snapshot/ingest helpers, GPU queue (pipeline/**). Core data/save-write behavior: Kimi K3.1 Pro; save-write changes require full integration rechecks.",
+      "patterns": [
+        "pipeline/**"
+      ],
+      "evidence": [
+        "offline fixture/golden test or snapshot-smoke check named in the HANDOFF with expected tables/rows/receipts (save-write changes: tools.offseason_check tables where applicable); never run against a live PC/database in audit"
+      ]
+    },
+    {
+      "type": "api_backend",
+      "auditor": "kimi",
+      "description": "FastAPI backend endpoints and routers (server/api.py, social_api.py, debug_api.py, napper_api.py, franchise_api.py, inbox_api.py, front_office_api.py, draft_api.py, history_api.py, personality_api.py, press_api.py). API behavior/payload semantics: Kimi K3.1 Pro; a UI-only route payload commit may add the MiniMax M4 UI specialist via --ui-scope.",
+      "patterns": [
+        "server/**"
+      ],
+      "evidence": [
+        "endpoint/JSON-shape tests and the relevant route smoke/golden check with expected payloads; if the change is UI-only payload wiring, name the UI check and route MiniMax M4 (or declare --ui-scope)"
+      ]
+    },
+    {
+      "type": "image_generation",
+      "auditor": "kimi",
+      "description": "ForgeCore/FaceForge/SwapForge/headshots image generation, identity gate, QA, portrait and likeness tools (forgecore/**, faceforge/**, swapforge/**, headshots/**, tools/portrait_*.py, tools/headshot_*.py, tools/body_*.py, tools/likeness.py, tools/appearance_*.py, tools/character_sheets.py, tools/coach_portrait_pack.py, tools/build_coach_donor_library.py). Behavioral image/QA logic: Kimi K3.1 Pro.",
+      "patterns": [
+        "forgecore/**",
+        "faceforge/**",
+        "swapforge/**",
+        "headshots/**",
+        "tools/portrait_*.py",
+        "tools/headshot_*.py",
+        "tools/body_*.py",
+        "tools/likeness.py",
+        "tools/appearance_*.py",
+        "tools/character_sheets.py",
+        "tools/coach_portrait_pack.py",
+        "tools/build_coach_donor_library.py"
+      ],
+      "evidence": [
+        "offline fixture/golden test and recorded JSON summary (for example docs/reference/SWAPFORGE_*_SUMMARY.json) with expected values; no image rendering or network call in audit"
+      ]
+    },
+    {
+      "type": "config_wiring_simple",
+      "auditor": "glm53",
+      "description": "Small, self-contained config tweaks and wiring in existing config files (pyproject.toml, requirements.txt, pytest.ini, .env.example, .gitignore, .gitmodules, tools/phone_sim/package.json, tools/phone_sim/config.json). GLM-5.3 single-pass only when the builder names the existing golden-path test/fixture/smoke + expected result and no behavior-policy/tuning judgment is involved; fail closed to Kimi otherwise.",
+      "patterns": [
+        "pyproject.toml",
+        "requirements.txt",
+        "pytest.ini",
+        ".env.example",
+        ".gitignore",
+        ".gitmodules",
+        "tools/phone_sim/package.json",
+        "tools/phone_sim/config.json"
+      ],
+      "evidence": [
+        "existing golden-path test/fixture/smoke named in the builder HANDOFF with expected result (config load/defaults/env precedence test, CLI flag smoke, or golden fixture); if no existing golden-path coverage exists, fail closed to Kimi K3.1 Pro"
+      ]
+    },
+    {
+      "type": "pc_madden_harness",
+      "auditor": "kimi",
+      "description": "PC/Madden gameplay pilot, spike, screen catalog/corpus, OCR/vision, MMC harness and mod tooling, presentation builder, offseason safety checks, phone sim server, training/pilot scripts, PC mod assets (tools/madden_pilot/**, tools/mmc_harness/**, tools/mod_builder/**, tools/mod_check/**, tools/mod_update_watch/**, tools/presentation_builder/**, tools/offseason_check/**, tools/phone_sim/**, tools/training/**, tools/fbmod_*.py, tools/franchise_mod_inventory.py, tools/spike5_offline_replay.py, PC_MODS/**). PC/game-pipeline behavior: Kimi K3.1 Pro.",
+      "patterns": [
+        "tools/madden_pilot/**",
+        "tools/mmc_harness/**",
+        "tools/mod_builder/**",
+        "tools/mod_check/**",
+        "tools/mod_update_watch/**",
+        "tools/presentation_builder/**",
+        "tools/offseason_check/**",
+        "tools/phone_sim/**",
+        "tools/training/**",
+        "tools/fbmod_*.py",
+        "tools/franchise_mod_inventory.py",
+        "tools/spike5_offline_replay.py",
+        "tools/madden_failures.py",
+        "PC_MODS/**"
+      ],
+      "evidence": [
+        "offline fixture/stub test for the harness/pilot/mod logic (for example a screen-catalog/corpus or guarded-navigation fixture); recorded screen/catalog check when applicable; no live PC/Madden run in audit"
+      ]
+    },
+    {
+      "type": "data_assets",
+      "auditor": "kimi",
+      "description": "Canonical data, seeds, fixtures/inputs, captured outputs, save files and canonical profile data (data/**, captures/**, modified_franchises/**, docs/canonical_profiles/**, CAREER-*). Data correctness/provenance: Kimi K3.1 Pro.",
+      "patterns": [
+        "data/**",
+        "captures/**",
+        "modified_franchises/**",
+        "docs/canonical_profiles/**",
+        "CAREER-*"
+      ],
+      "evidence": [
+        "seed/verify/fixture comparison or golden check with expected values and the source/provenance cited; no live DB/PC read in audit"
+      ]
+    },
+    {
+      "type": "tests_fixtures",
+      "auditor": "kimi",
+      "description": "Tests and fixtures under tests/** (except UI tests/test_ui_* and tests/test_press_history_entry.py, which are MiniMax M4 UI scope). Test-only or golden-fixture changes alter the safety net itself: Kimi K3.1 Pro, never GLM.",
+      "patterns": [
+        "tests/**"
+      ],
+      "evidence": [
+        "the targeted tests plus the suite covering the changed fixture, with expected results; golden fixtures unchanged unless the intended change is named"
+      ]
+    },
+    {
+      "type": "docs_status",
+      "auditor": "glm53",
+      "description": "Docs, status updates, plans, reference notes, evidence reports and system spec text (docs/** except policy docs, writer docs and canonical profiles; PROJECT_SPEC.md; README.md; AUDIT_LEDGER.md). Small self-contained docs/status commits may use GLM-5.3 single-pass review; policy/decision content routes Kimi through agent_policy_docs or newsroom_editorial.",
+      "patterns": [
+        "docs/**",
+        "PROJECT_SPEC.md",
+        "README.md",
+        "AUDIT_LEDGER.md",
+        "verify_output/**"
+      ],
+      "evidence": [
+        "diff read with any doc invariant/spec test that covers it named in the HANDOFF; no behavior changed; if the doc encodes policy/design judgment, route Kimi instead"
+      ]
+    },
+    {
+      "type": "tools_utility",
+      "auditor": "kimi",
+      "description": "Standalone tool script not matched to a specific surface or simple config allowlist (tools/** fallback). Fail closed to Kimi K3.1 Pro unless now or later explicitly mapped to a low-risk surface.",
+      "patterns": [
+        "tools/**"
+      ],
+      "evidence": [
+        "offline unit test/fixture or CLI smoke check named in the HANDOFF with expected result; fail closed to Kimi K3.1 Pro"
+      ]
+    }
+  ],
+  "migration_additive": {
+    "type": "database_additive_migration",
+    "auditor": "glm53",
+    "description": "Strictly additive migration (CREATE/ADD-only) confirmed with --additive-migration; additive happy-path DB plumbing only. Any destructive, semantic, provenance or non-additive migration stays Kimi.",
+    "evidence": [
+      "python3 -m db.migrate status clean",
+      "init_db mirror parity/readback golden check",
+      "migration applies and readback shows the expected rows/types; SQL is strictly additive (no DROP/DELETE/UPDATE/ALTER COLUMN type/rename or semantic rewrite)"
+    ]
+  }
+}
