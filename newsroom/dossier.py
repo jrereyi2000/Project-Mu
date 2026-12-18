@@ -162,6 +162,21 @@ _ROW_KEY_ALIASES = {
     "turnover_margin": "to_margin", "category": "cat", "value": "val",
     "excitement_index": "E", "one_score_game": "one_score",
     "away_score": "as", "home_score": "hs", "team_id": "tid",
+    "discipline_rank": "disc_r", "fourth_down": "4th", "fourth_down_pct": "4th_pct",
+    "fourth_down_rank": "4th_r", "penalties_per_game": "pen_g",
+    "penalty_yards_per_game": "pen_ypg", "red_zone_defense_rank": "rz_def_r",
+    "red_zone_rank": "rz_r", "red_zone_scoring_pct": "rz_score_pct",
+    "red_zone_td_fg": "rz_tdfg", "red_zone_td_fg_allowed": "rz_tdfg_a",
+    "red_zone_td_pct": "rz_td_pct", "red_zone_td_pct_allowed": "rz_td_pct_a",
+    "red_zone_trips": "rz_trips", "red_zone_trips_allowed": "rz_trips_a",
+    "third_down": "3rd", "third_down_pct": "3rd_pct", "third_down_rank": "3rd_r",
+    "third_down_allowed": "3rd_a", "third_down_defense_rank": "3rd_def_r",
+    "two_point_tries": "2pt", "two_point_successes": "2pt_ok",
+    "previous_record": "prev", "previous_holders": "prev_h", "holder": "holder",
+    "situational": "sit", "red_zone_trips_per_game": "rz_trips_g",
+    "third_down_conversions_allowed": "3rd_a_conv", "third_down_pct_allowed": "3rd_pct_a",
+    "third_down_defense_rank": "3rd_def_r", "through_week": "thru_wk",
+    "two_point": "2pt", "two_point_tries": "2pt_tries", "two_point_successes": "2pt_ok",
 }
 
 
@@ -176,7 +191,11 @@ def _compact_scalar(value: Any) -> str:
 
 
 def _compact_row(item: Any) -> str:
-    """One terse line per row (team/game/record), keeping every field value intact."""
+    """One terse line per row (team/game/record), flattening nested dicts with terse keys.
+
+    Every field value stays intact (one key=value per fact); nested dicts become their own
+    key=value fields on the same line instead of a verbose JSON blob.
+    """
     if isinstance(item, dict):
         keys = [k for k in _ROW_KEY_ORDER if k in item]
         keys.extend(k for k in item if k not in keys)
@@ -186,6 +205,11 @@ def _compact_row(item: Any) -> str:
             if val is None or val == "" or val == [] or val == {}:
                 continue
             shown_key = _ROW_KEY_ALIASES.get(key, key)
+            if isinstance(val, dict):
+                nested = _compact_row(val)
+                if nested:
+                    parts.append(nested)
+                continue
             parts.append(f"{shown_key}={_compact_scalar(val)}")
         return "; ".join(parts)
     if isinstance(item, list):
