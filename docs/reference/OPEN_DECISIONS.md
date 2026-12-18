@@ -1220,6 +1220,18 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D61 · Mod-update watcher live-use decisions
+**DECIDED 2026-12-18 — JR's mod-update watcher live-use decisions, relayed by orchestrator-19 (HANDOFF M-6260; M-6261; recorded as D61 because D59 was taken by the portrait route and D60 by the quote-ledger policy answers).**
+
+- **Live PC use:** granted for the watcher once it is deployed on the new PC (PC-1 is being migrated; do not create a Task Scheduler task on PC-1).
+- **Q1 cadence/source:** run **daily**, starting by checking whether a Madden update has been **posted** on EA's official Madden 27 news/updates page (`https://www.ea.com/games/madden-nfl/madden-nfl-27/news`, configurable URL, stdlib/injectable fetcher, no paid Google API). Parse the newest Title Update entry (title/date/url/content fingerprint) into baseline/state; a new update post triggers the updater, then `MmcHarness info` is authoritative when the PC is free (if the game is not actually patched, record pending and wait/retry; the post alone is not proof to rebuild). With no new update post, do not probe or launch anything; local filesystem hints stay secondary.
+- **Q2 auto-post:** on **`UPDATE_CONFIRMED`**, automatically post the composed board QUESTION (and ntfy preview/send per existing hooks), with no manual `--post` needed in the live runner once deployed.
+- **Q3 auto-rebuild:** on a confirmed update, when the PC is free (coord leases/process check clear) and SDK/cache state is current (if `WRITER_BLOCKED`/SDK update is needed, ask on the board and wait for JR's vanilla-launch + MMC Update Profile SDK click; never launch the game), automatically run the planned rebuild commands for affected mods (harness build/check), not just list them. Keep pack swap/apply and baseline acceptance gated/report-only unless already safe/dry-run; record rebuild receipts/results and blockers.
+- **Q4 third-party mods:** if a patch breaks/stales a third-party mod that has a readable recipe, try to rebuild it too (planner includes any mod with a recipe, not only Mu-owned); mods with no readable recipe still go to board QUESTION/manual.
+- **Thin live runner and PC-2 scaffolding:** wire a real runner module/CLI path: daily web update check -> state/save -> only on update candidate/local hint confirm PC-free -> claim short `pc:pc1`/`harness` lease while probing -> `MmcHarness info` -> classify/audit -> auto-post QUESTION on confirmed -> auto-rebuild when PC free/SDK clear -> plan swap/notify -> release lease -> state/telemetry. Fail closed on missing coord DB or busy; never touches saves/Postgres; dry-run/testable with injectable fetcher, harness receipt and poster. Provide reusable scheduler/task scaffolding for the new PC (Windows Task Scheduler XML and/or `schtasks`/cron install command generator, daily schedule, paths/working-dir/repo placeholders, dry-run render command that creates nothing) and deployment notes; create no task on PC-1.
+
+---
+
 **Status of the decisions: all decided (D1–D59 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
