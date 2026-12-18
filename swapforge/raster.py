@@ -156,11 +156,19 @@ def _chunk(kind: bytes, data: bytes) -> bytes:
             struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
 
 
-def encode_png(image: Image, *, level: int = 6) -> bytes:
-    """Encode an RGB image as a deterministic 8-bit RGB PNG."""
+def encode_png(image: Image, *, level: int = 6,
+               alpha: Optional[bytes] = None) -> bytes:
+    """Encode a deterministic RGB or straight-alpha RGBA PNG."""
     w, h = image.width, image.height
     src = image.pixels
-    stride = w * 3
+    if alpha is not None:
+        if len(alpha) != w * h:
+            raise ValueError("alpha plane size does not match image")
+        rgba = bytearray(w * h * 4)
+        rgba[0::4], rgba[1::4], rgba[2::4] = src[0::3], src[1::3], src[2::3]
+        rgba[3::4] = alpha
+        src = rgba
+    stride = w * (4 if alpha is not None else 3)
     raw = bytearray((stride + 1) * h)
     pos = 0
     for y in range(h):
@@ -168,18 +176,19 @@ def encode_png(image: Image, *, level: int = 6) -> bytes:
         pos += 1
         raw[pos:pos + stride] = src[y * stride:(y + 1) * stride]
         pos += stride
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6 if alpha is not None else 2, 0, 0, 0)
     return (PNG_MAGIC +
             _chunk(b"IHDR", ihdr) +
             _chunk(b"IDAT", zlib.compress(bytes(raw), level)) +
             _chunk(b"IEND", b""))
 
 
-def write_png(image: Image, path: str | Path) -> Path:
+def write_png(image: Image, path: str | Path, *,
+              alpha: Optional[bytes] = None) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp")
-    tmp.write_bytes(encode_png(image))
+    tmp.write_bytes(encode_png(image, alpha=alpha))
     tmp.replace(target)
     return target
 
@@ -192,6 +201,7 @@ def _decode_png_full(data: bytes) -> tuple[Image, Optional[bytes]]:
     width = height = 0
     bit_depth = color_type = interlace = None
     idat = bytearray()
+    transparency = None
     seen_ihdr = False
     seen_iend = False
     while pos + 8 <= len(data):
@@ -209,6 +219,8 @@ def _decode_png_full(data: bytes) -> tuple[Image, Optional[bytes]]:
             width, height, bit_depth, color_type, comp, flt, interlace = \
                 struct.unpack(">IIBBBBB", payload)
             seen_ihdr = True
+        elif kind == b"tRNS":
+            transparency = payload
         elif kind == b"IDAT":
             idat.extend(payload)
         elif kind == b"IEND":
@@ -288,6 +300,15 @@ def _decode_png_full(data: bytes) -> tuple[Image, Optional[bytes]]:
             if alpha is not None:
                 alpha[abase:abase + width] = row[1::2]
         prev = row
+    if transparency is not None and color_type in (0, 2):
+        key_size = 2 if color_type == 0 else 6
+        if len(transparency) != key_size:
+            raise ImageDecodeError("malformed PNG transparency key")
+        key = struct.unpack(">H" if color_type == 0 else ">HHH", transparency)
+        if color_type == 0:
+            key *= 3
+        alpha = bytes(0 if tuple(rgb[i:i + 3]) == key else 255
+                      for i in range(0, len(rgb), 3))
     return Image(width, height, rgb), (bytes(alpha) if alpha is not None else None)
 
 

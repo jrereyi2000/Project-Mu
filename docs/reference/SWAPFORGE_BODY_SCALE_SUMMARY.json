@@ -1,0 +1,715 @@
+{
+  "backend": {
+    "det_size": 640,
+    "detector": "insightface/buffalo_l",
+    "deterministic": true,
+    "embedding": "insightface/w600k_r50 normalized embedding",
+    "insightface_version": "2.1",
+    "kind": "local-insightface",
+    "model_root": "~/.insightface",
+    "name": "local",
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "swapper": "insightface/inswapper_128.onnx",
+    "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+  },
+  "passed": true,
+  "runs": {
+    "anime_max": {
+      "body_qa_matches": true,
+      "close_crop": {
+        "local_path": "data/swapforge/body_scale/anime_max_close_crop.png",
+        "region": [
+          447,
+          155,
+          578,
+          266
+        ],
+        "size": [
+          131,
+          111
+        ]
+      },
+      "output_sha256": "85a11476a31fd528f933fe006c9ddf42cd276a9374cb5abcd1a97bf642a0a719",
+      "pack_source": "baddie5_02.png",
+      "passed": true,
+      "qa": {
+        "alpha": {
+          "output_has_channel": true,
+          "output_sha256": "e5ed8278cbb4f838631019a70710733a7dfe17a924cd39110af89036bd31b6e3",
+          "target_has_channel": true,
+          "target_sha256": "e5ed8278cbb4f838631019a70710733a7dfe17a924cd39110af89036bd31b6e3"
+        },
+        "alpha_preserved": true,
+        "beard": {
+          "coverage": 0.051903,
+          "female_pack": true,
+          "removed": false,
+          "target_coverage": 0.041857
+        },
+        "beard_coverage": 0.051903,
+        "beard_removed": false,
+        "chin_de": 0.5327,
+        "colour": {
+          "boundary_delta": 0.01837,
+          "face_delta": 0.030777
+        },
+        "hair": {
+          "coverage": 0.630214,
+          "excess": 0.0,
+          "expected": false,
+          "fitted_width": 0,
+          "masked_pixels": 19913,
+          "pairs": 360,
+          "raw": 0.021535,
+          "reason": "insufficient_hairline_coverage",
+          "seam": 0.021535,
+          "transferred": false
+        },
+        "hair_coverage": 0.630214,
+        "hair_seam": 0.021535,
+        "hair_transferred": false,
+        "head_scale": {
+          "body_framed": true,
+          "cap": 1.35,
+          "face_fit_x": 0.16819764012253385,
+          "face_fit_y": 0.16250810467187848,
+          "face_width": 114.7966,
+          "head_width": 114.7966,
+          "passed": true,
+          "ratio": 0.98316,
+          "reasons": [],
+          "shoulder_width": 283.5,
+          "width_limit": 157.63000946044923
+        },
+        "headwear": {
+          "band_luma_std": 12.899,
+          "coverage": 1.0,
+          "detected": false,
+          "hair_coverage": 0.522925,
+          "hair_transferred": false,
+          "kept": false,
+          "kept_target_hair": true,
+          "output_coverage": 1.0,
+          "output_detected": false,
+          "removed": false
+        },
+        "identity": {
+          "cosine": 0.881067,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jaw_seam": 0.000238,
+        "jaw_seam_detail": {
+          "boundary_delta": 0.021005,
+          "excess": 0.000238,
+          "natural_delta": 0.020766,
+          "pairs": 360,
+          "raw": 0.021005,
+          "score": 0.000238
+        },
+        "jewellery": {
+          "detected": false,
+          "earring_pixels": 0,
+          "earrings": false,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": false
+        },
+        "neck_de_left": 1.3249,
+        "neck_de_right": 1.1609,
+        "occlusion": {
+          "contrast": 38.7511,
+          "dark_fraction": 0.0,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "resolution": {
+          "output": [
+            1024,
+            1536
+          ],
+          "target": [
+            1024,
+            1536
+          ]
+        },
+        "seam": {
+          "boundary_delta": 0.018765,
+          "natural_delta": 0.018742,
+          "score": 2.3e-05
+        },
+        "skin": {
+          "de": 2.5487,
+          "output_zone_pixels": {
+            "chin": 989,
+            "neck_left": 462,
+            "neck_right": 462
+          },
+          "pixels": 3458,
+          "reference_lab": [
+            70.394,
+            14.004,
+            13.848
+          ],
+          "reference_source": "two_sided_neck_cheek",
+          "zones": {
+            "cheek_left": {
+              "lab": [
+                72.078,
+                14.314,
+                11.842
+              ],
+              "pixels": 1131,
+              "rgb": [
+                210.479,
+                167.027,
+                155.92
+              ]
+            },
+            "cheek_right": {
+              "lab": [
+                73.658,
+                14.094,
+                11.706
+              ],
+              "pixels": 1131,
+              "rgb": [
+                214.505,
+                171.389,
+                160.291
+              ]
+            },
+            "chin": {
+              "lab": [
+                69.545,
+                14.841,
+                13.558
+              ],
+              "pixels": 1079,
+              "rgb": [
+                205.003,
+                159.765,
+                146.199
+              ]
+            },
+            "neck_left": {
+              "lab": [
+                63.825,
+                13.622,
+                19.158
+              ],
+              "pixels": 462,
+              "rgb": [
+                189.76,
+                145.186,
+                121.459
+              ]
+            },
+            "neck_right": {
+              "lab": [
+                64.849,
+                13.409,
+                18.694
+              ],
+              "pixels": 462,
+              "rgb": [
+                192.095,
+                148.006,
+                124.831
+              ]
+            }
+          }
+        },
+        "skin_de": 2.5487,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "chin_de_max": 5.0,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "jaw_seam_max": 0.01,
+          "neck_de_max": 5.0,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "target_sha256": "2980d09d903fbc3c1f0b576eff4242caccf10dcdc067c0b770cc9351197e761f",
+      "target_source": {
+        "file": "07_anime_max.png"
+      }
+    },
+    "natural": {
+      "body_qa_matches": true,
+      "close_crop": {
+        "local_path": "data/swapforge/body_scale/natural_close_crop.png",
+        "region": [
+          430,
+          153,
+          581,
+          276
+        ],
+        "size": [
+          151,
+          123
+        ]
+      },
+      "output_sha256": "0eb0608ea4bf0e54ecdf9fdb34d5a94f2876d91227360d36c70994034c92046e",
+      "pack_source": "baddie5_01.png",
+      "passed": true,
+      "qa": {
+        "alpha": {
+          "output_has_channel": true,
+          "output_sha256": "4ce6fc431ba84ac58eb1b2b42ec0887f96e49c035e0d871e5fafb7971cc079bb",
+          "target_has_channel": true,
+          "target_sha256": "4ce6fc431ba84ac58eb1b2b42ec0887f96e49c035e0d871e5fafb7971cc079bb"
+        },
+        "alpha_preserved": true,
+        "beard": {
+          "coverage": 0.06397,
+          "female_pack": true,
+          "removed": false,
+          "target_coverage": 0.073332
+        },
+        "beard_coverage": 0.06397,
+        "beard_removed": false,
+        "chin_de": 1.0105,
+        "colour": {
+          "boundary_delta": 0.019412,
+          "face_delta": 0.009792
+        },
+        "hair": {
+          "coverage": 0.546823,
+          "excess": 0.0,
+          "expected": false,
+          "fitted_width": 0,
+          "masked_pixels": 22968,
+          "pairs": 360,
+          "raw": 0.026717,
+          "reason": "insufficient_hairline_coverage",
+          "seam": 0.026717,
+          "transferred": false
+        },
+        "hair_coverage": 0.546823,
+        "hair_seam": 0.026717,
+        "hair_transferred": false,
+        "head_scale": {
+          "body_framed": true,
+          "cap": 1.35,
+          "face_fit_x": 0.1882771334090747,
+          "face_fit_y": 0.1839576533110227,
+          "face_width": 134.703,
+          "head_width": 134.703,
+          "passed": true,
+          "ratio": 0.99477,
+          "reasons": [],
+          "shoulder_width": 399.0,
+          "width_limit": 182.80457611083986
+        },
+        "headwear": {
+          "band_luma_std": 15.43,
+          "coverage": 1.0,
+          "detected": false,
+          "hair_coverage": 0.506908,
+          "hair_transferred": false,
+          "kept": false,
+          "kept_target_hair": true,
+          "output_coverage": 1.0,
+          "output_detected": false,
+          "removed": false
+        },
+        "identity": {
+          "cosine": 0.896079,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jaw_seam": 0.000874,
+        "jaw_seam_detail": {
+          "boundary_delta": 0.018109,
+          "excess": 0.000874,
+          "natural_delta": 0.017235,
+          "pairs": 360,
+          "raw": 0.018109,
+          "score": 0.000874
+        },
+        "jewellery": {
+          "detected": false,
+          "earring_pixels": 0,
+          "earrings": false,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": false
+        },
+        "neck_de_left": 0.6747,
+        "neck_de_right": 2.6613,
+        "occlusion": {
+          "contrast": 42.1536,
+          "dark_fraction": 0.0,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "resolution": {
+          "output": [
+            1024,
+            1536
+          ],
+          "target": [
+            1024,
+            1536
+          ]
+        },
+        "seam": {
+          "boundary_delta": 0.020021,
+          "natural_delta": 0.020198,
+          "score": 0.0
+        },
+        "skin": {
+          "de": 1.6228,
+          "output_zone_pixels": {
+            "chin": 1455,
+            "neck_left": 600,
+            "neck_right": 624
+          },
+          "pixels": 4023,
+          "reference_lab": [
+            61.16,
+            14.991,
+            14.777
+          ],
+          "reference_source": "two_sided_neck_cheek",
+          "zones": {
+            "cheek_left": {
+              "lab": [
+                68.918,
+                15.214,
+                12.745
+              ],
+              "pixels": 1462,
+              "rgb": [
+                203.631,
+                158.15,
+                146.305
+              ]
+            },
+            "cheek_right": {
+              "lab": [
+                59.886,
+                15.842,
+                13.571
+              ],
+              "pixels": 1419,
+              "rgb": [
+                179.888,
+                134.06,
+                121.696
+              ]
+            },
+            "chin": {
+              "lab": [
+                64.442,
+                15.284,
+                13.038
+              ],
+              "pixels": 1442,
+              "rgb": [
+                191.162,
+                146.077,
+                133.971
+              ]
+            },
+            "neck_left": {
+              "lab": [
+                61.869,
+                13.247,
+                17.848
+              ],
+              "pixels": 600,
+              "rgb": [
+                183.158,
+                140.53,
+                118.952
+              ]
+            },
+            "neck_right": {
+              "lab": [
+                45.202,
+                14.211,
+                19.325
+              ],
+              "pixels": 624,
+              "rgb": [
+                139.534,
+                97.558,
+                75.582
+              ]
+            }
+          }
+        },
+        "skin_de": 1.6228,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "chin_de_max": 5.0,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "jaw_seam_max": 0.01,
+          "neck_de_max": 5.0,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "target_sha256": "89cdb2356d97c0a5e3f7bad231c6ccff84f274c876e4c01af7d2151fa000da1d",
+      "target_source": {
+        "file": "01_natural_avg.png"
+      }
+    },
+    "short-heavy": {
+      "body_qa_matches": true,
+      "close_crop": {
+        "local_path": "data/swapforge/body_scale/short-heavy_close_crop.png",
+        "region": [
+          445,
+          144,
+          587,
+          262
+        ],
+        "size": [
+          142,
+          118
+        ]
+      },
+      "output_sha256": "d54b0baa499d902e516a1e58f63bafaed1675c83615acdc2a02be7f1d531eadd",
+      "pack_source": "baddie5_03.png",
+      "passed": true,
+      "qa": {
+        "alpha": {
+          "output_has_channel": true,
+          "output_sha256": "8b7519d23966b638723c7350fef7a1048ba4ba773e00a0ad13294aa77b292d6d",
+          "target_has_channel": true,
+          "target_sha256": "8b7519d23966b638723c7350fef7a1048ba4ba773e00a0ad13294aa77b292d6d"
+        },
+        "alpha_preserved": true,
+        "beard": {
+          "coverage": 0.05795,
+          "female_pack": true,
+          "removed": false,
+          "target_coverage": 0.088042
+        },
+        "beard_coverage": 0.05795,
+        "beard_removed": false,
+        "chin_de": 0.7355,
+        "colour": {
+          "boundary_delta": 0.019412,
+          "face_delta": 0.004656
+        },
+        "hair": {
+          "coverage": 0.825679,
+          "excess": 0.033873,
+          "expected": true,
+          "fitted_width": 171.1981,
+          "masked_pixels": 8000,
+          "pairs": 360,
+          "raw": 0.055692,
+          "reason": null,
+          "seam": 0.055692,
+          "transferred": true
+        },
+        "hair_coverage": 0.825679,
+        "hair_seam": 0.055692,
+        "hair_transferred": true,
+        "head_scale": {
+          "body_framed": true,
+          "cap": 1.35,
+          "face_fit_x": 0.17193449163049063,
+          "face_fit_y": 0.17645762590253258,
+          "face_width": 124.9532,
+          "head_width": 171.1981,
+          "passed": true,
+          "ratio": 1.34953,
+          "reasons": [],
+          "shoulder_width": 315.0,
+          "width_limit": 171.2581787109375
+        },
+        "headwear": {
+          "band_luma_std": 13.554,
+          "coverage": 1.0,
+          "detected": false,
+          "hair_coverage": 0.488308,
+          "hair_transferred": true,
+          "kept": false,
+          "kept_target_hair": false,
+          "output_coverage": 0.997318,
+          "output_detected": false,
+          "removed": false
+        },
+        "identity": {
+          "cosine": 0.879431,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jaw_seam": 0.0,
+        "jaw_seam_detail": {
+          "boundary_delta": 0.016461,
+          "excess": 0.0,
+          "natural_delta": 0.016507,
+          "pairs": 360,
+          "raw": 0.016461,
+          "score": 0.0
+        },
+        "jewellery": {
+          "detected": false,
+          "earring_pixels": 0,
+          "earrings": false,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": false
+        },
+        "neck_de_left": 2.0041,
+        "neck_de_right": 0.6974,
+        "occlusion": {
+          "contrast": 38.9542,
+          "dark_fraction": 0.000147,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "resolution": {
+          "output": [
+            1024,
+            1536
+          ],
+          "target": [
+            1024,
+            1536
+          ]
+        },
+        "seam": {
+          "boundary_delta": 0.019924,
+          "natural_delta": 0.01895,
+          "score": 0.000974
+        },
+        "skin": {
+          "de": 5.099,
+          "output_zone_pixels": {
+            "chin": 1320,
+            "neck_left": 552,
+            "neck_right": 552
+          },
+          "pixels": 3838,
+          "reference_lab": [
+            64.095,
+            16.076,
+            17.449
+          ],
+          "reference_source": "two_sided_neck_cheek",
+          "zones": {
+            "cheek_left": {
+              "lab": [
+                62.33,
+                17.209,
+                16.775
+              ],
+              "pixels": 1312,
+              "rgb": [
+                190.339,
+                139.162,
+                122.187
+              ]
+            },
+            "cheek_right": {
+              "lab": [
+                69.918,
+                17.19,
+                15.227
+              ],
+              "pixels": 1312,
+              "rgb": [
+                210.917,
+                159.376,
+                144.674
+              ]
+            },
+            "chin": {
+              "lab": [
+                66.522,
+                16.887,
+                18.614
+              ],
+              "pixels": 1319,
+              "rgb": [
+                202.258,
+                150.078,
+                129.478
+              ]
+            },
+            "neck_left": {
+              "lab": [
+                52.711,
+                13.622,
+                21.358
+              ],
+              "pixels": 552,
+              "rgb": [
+                159.884,
+                116.475,
+                89.973
+              ]
+            },
+            "neck_right": {
+              "lab": [
+                65.837,
+                13.19,
+                20.425
+              ],
+              "pixels": 552,
+              "rgb": [
+                195.42,
+                150.806,
+                124.428
+              ]
+            }
+          }
+        },
+        "skin_de": 5.099,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "chin_de_max": 5.0,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "jaw_seam_max": 0.01,
+          "neck_de_max": 5.0,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "target_sha256": "bb6b5611c18addedc925b3409134494942c01804e6d9993df4679d09d8a346a8",
+      "target_source": {
+        "below_shoulder_y": 369,
+        "file": "ceilings/18_mass_very_heavy.png",
+        "vertical_scale_below_shoulders": 0.9
+      }
+    }
+  }
+}

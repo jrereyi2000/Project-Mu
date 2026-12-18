@@ -79,7 +79,7 @@ Both implement `SwapBackend` (`info`, `detect`, `embed`, `swap`):
 runs: pack gate → decode target PNG → resolve backend → detect target face →
 `backend.swap` (pack front face onto target) → `restore.restore_face` →
 `composite.composite_face_detail` (landmark contour mask + distance feather +
-Poisson blend + grain) → `surface.apply_surface` (W2.6) → write RGB PNG →
+Poisson blend + grain) → `surface.apply_surface` → write RGBA PNG →
 QA → write SwapRun JSON (default `<out>.swaprun.json`). The gate still runs
 before any backend or target decode, and the swap order is unchanged. Pack
 front alpha is read when present (`Pack.front_alpha`) without changing the
@@ -113,11 +113,13 @@ not crushed to black, recording the face/chin/neck deltas; (3) **headwear/hair**
 — map the pack PNG alpha (or background matte) outside the pack face contour
 onto the target head outside the target face contour (restricted to the hair
 band above 0.70× box height so pack jaw/neck skin is never pasted over the
-target beard), feather it, and paste over target hair/cap; target hair under a
-transparent pack matte is erased to the dark backdrop; `keep_hat` retains the
-target cap/headwear and `keep_target_hair` is the escape hatch retaining target
-hair; (4) **jewellery** — detect bright high-contrast earrings/necklace in the
-target's ear/neckline zones; men keep them by default, women lose them by
+target beard). W2.7 filters backdrop pixels before resampling, dilates and
+feathers the premultiplied hair matte, and measures its overlap with the
+target hairline. Insufficient coverage keeps the target hair and records
+`insufficient_hairline_coverage`. `keep_hat` retains detected headwear and
+`keep_target_hair` retains target hair explicitly. (4) **Jewellery** detection
+looks for bright high-contrast earrings and necklaces in the target's
+ear/neckline zones; men keep them by default, women lose them by
 default (`keep_jewellery=True` retains them for women). Male packs keep their
 target beard and hair untouched except for headwear/hair replacement and skin
 transfer. A target with no confident skin reference (for example a synthetic
@@ -127,7 +129,7 @@ SwapRun v1 keys: `schema_version`, `run_id` (`sr_<sha256 prefix>` deterministic
 from identity/target sha/backend/settings), `identity_id`, `provenance`,
 `target` (`kind: image`, path, sha256, size), `backend` (name + model/detector
 info), `settings` (including `skin_strength`, `keep_hat`, `keep_jewellery`,
-`keep_target_hair`), `outputs.image` (path, sha256, size) and
+`keep_target_hair`, `head_scale`), `outputs.image` (path, sha256, size) and
 `outputs.report`, `detection` (target box, source box), `qa` (identity, seam,
 colour, occlusion, skin, skin_de, neck_de_left, neck_de_right, chin_de,
 jaw_seam, jaw_seam_detail, beard, beard_coverage, beard_removed, hair,
@@ -137,6 +139,9 @@ blend method, grain, colour shift), `surface` (per-stage info), `drift`
 (`applicable: false` for image; temporal drift is W3), and `passed`.
 `qa_image` re-scores all of the above from target/output with the pack's
 female marker and settings flags (using the pack front for hair transfer QA).
+W2.7 adds `alpha_preserved`, target/output alpha SHA-256s in `qa.alpha`,
+`hair_coverage`, native pixel dimensions in `qa.resolution`, and a
+`head_scale` block with measured geometry and its gate.
 
 ## QA metrics and thresholds
 
@@ -157,7 +162,10 @@ report:
 | jaw_seam | excess boundary luma gradient across the lower jaw/chin/upper-neck contour over the target's natural boundary, normalised by 255 (`jaw_seam_detail` records raw/natural/pairs) | `> 0.010` fails (fixture measured max 0.008618, threshold set from that measurement) |
 | beard_coverage | fraction of the output lower-face/jaw ellipse band classified as dark beard/jaw shadow relative to output upper-face skin | `> 0.15` fails on a female pack (`female_pack` from pack metadata); male packs record it without failing |
 | hair_seam | real boundary-gradient metric: mean normalised luma gradient across the actual pack-alpha/target hair-matte boundary (the excess over the target natural boundary and raw values are recorded; never a constant 0) | `> 0.2` fails |
-| hair_transferred | true when the pack hair matte changed the target hair zone in a default run; false under `--keep-hat` / `--keep-target-hair`; a run where pack hair was expected but not transferred fails | recorded/gated flag |
+| hair_coverage | fraction of target hairline pixels with substantial fitted matte opacity | below 0.75 on body frames or 0.40 on close frames retains target hair |
+| hair_transferred | true when an eligible pack hair matte changed the target hair zone | expected transfer with no visible change fails. A keep flag or coverage fallback carries its reason |
+| alpha_preserved | SHA-256 equality of target and saved output alpha samples. RGB inputs have implicit opaque alpha | changed or dropped target alpha fails |
+| head_scale | width of the detected output face and fitted hair envelope relative to the original target face box | must fit the cap and the measured shoulders on body frames |
 | headwear | record `{detected, coverage, hair_coverage, band_luma_std, kept, kept_target_hair, removed, output_detected, output_coverage, hair_transferred}` (smooth uniform band above the face box) | recorded flag; `--keep-hat` sets `kept`, `--keep-target-hair` sets `kept_target_hair` and retains target hair |
 | jewellery | record `{earrings, necklace, detected, kept, removed, earring_pixels, necklace_pixels, output_earrings, output_necklace}` from bright high-contrast pixels in ear/neckline zones | recorded flag; men keep by default, women remove unless `--keep-jewellery` |
 
@@ -183,10 +191,10 @@ python3 -m swapforge.cli pack-check PACK [--json]
 python3 -m swapforge.cli swap-image --pack PACK --target IMG.png --out OUT.png \
     --backend local|mock [--report RUN.json] [--json] \
     [--feather F] [--colour-strength F] [--restore-strength F] \
-    [--keep-hat] [--keep-jewellery] [--keep-target-hair]
+    [--keep-hat] [--keep-jewellery] [--keep-target-hair] [--head-scale CAP]
 python3 -m swapforge.cli qa --pack PACK --target IMG.png --out OUT.png \
     --backend local|mock [--report QA.json] [--json] \
-    [--keep-hat] [--keep-jewellery] [--keep-target-hair]
+    [--keep-hat] [--keep-jewellery] [--keep-target-hair] [--head-scale CAP]
 ```
 
 - `pack-check` prints `VALID IdentityPack ...` (exit 0) or
@@ -306,6 +314,40 @@ measured fixture max 0.008618), female beard coverage <= 0.15, hair_seam <=
 flags, hatless target has no hat, the composite mask is never rectangular
 (`no_facebox_edge_mask`), and every run passed.
 
+## Full-body fixture (W2.7 acceptance)
+
+```bash
+.venv/bin/python -m swapforge.fixture --body-scale
+```
+
+The runner builds three generated female packs from `baddie5_01.png` through
+`baddie5_03.png` using the existing derived-view builder and IdentityPack
+gate. It uses the local natural and anime-max renders and looks for
+`03_short_heavy.png`. The local set has the short-heavy prompt and a
+cropped RealVis render. Where the full-length render is absent, the fixture
+shortens the body below the shoulders of `ceilings/18_mass_very_heavy.png`
+by 10% inside the original canvas. The source and transform are recorded
+in [the fixture summary](SWAPFORGE_BODY_SCALE_SUMMARY.json).
+
+The pack face registers to the target face box. `--head-scale` sets the
+maximum fitted width in target face widths (default 1.35, minimum 1.0).
+The hair matte stays within that envelope and the target shoulders. The
+shoulder estimate uses several rows of the target's alpha silhouette, with
+a bilateral skin-span estimate for opaque inputs. QA measures the output
+face in place and checks the fitted width. Existing target hair and
+silhouette are retained when the coverage gate falls back.
+
+The contour and Poisson blend run at the target's full dimensions. Body
+frames sample skin closer to the neck centre, feather the neck correction
+through the jaw, and smooth the colour correction across the existing jaw
+contour while preserving target texture. The original alpha is carried
+separately through processing and restored byte-for-byte to the saved
+straight-alpha PNG. RGB inputs are saved with an opaque alpha plane.
+Full-frame QA reopens each saved PNG to verify alpha and runs the existing
+thresholds. The runner also re-scores each PNG independently and writes a
+jaw close crop for visual review. Full images, crops, packs, and reports
+are in git-ignored `data/swapforge/body_scale/`.
+
 ## Tests
 
 `tests/test_swapforge_core.py` covers good generated/captured packs, a bad pack
@@ -325,20 +367,22 @@ two-sided skin transfer with neck-left/right/chin QA and gate reasons,
 female-pack beard inpaint + pack-jaw blend, pack-alpha hair matte, real
 hair/jaw boundary-gradient metrics, `--keep-hat` / `--keep-target-hair` flags,
 CLI propagation of `--keep-target-hair`, and the committed composite fixture
-summary. Run:
+summary. `tests/test_swapforge_body.py` covers native-resolution re-scoring,
+alpha loss, capped hair footprint, the coverage fallback, matte edges,
+the CLI cap and the full-body receipts. Run:
 
 ```bash
-.venv/bin/python -m pytest tests/test_swapforge_core.py tests/test_swapforge_quality.py tests/test_swapforge_composite.py
+.venv/bin/python -m pytest tests/test_swapforge*.py tests/test_faceforge*.py
 ```
 
 ## Limits / open items
 
 - Image only: no video, tracking, temporal pass, batch, PC or Madden work in
-  W2/W2.5/W2.6.
+  W2 through W2.7.
 - `pyproject.toml` lists `forgecore`, `faceforge` and `swapforge` with the
   `faceforge` and `swapforge` console scripts; `python3 -m swapforge.cli` works
   from the repo root too.
-- Visual acceptance of the fixture swap belongs to JR/owner; W2/W2.5/W2.6 QA
+- Visual acceptance of the fixture swap belongs to JR/owner; W2 through W2.7 QA
   gates are numeric. The W2.5/W2.6 surface heuristics (landmark contour mask,
   skin zones, pack-alpha/background hair matte, beard masks, jewellery
   bright-blob detection) are deterministic stdlib/cv2 heuristics, not a trained

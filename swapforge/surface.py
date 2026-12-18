@@ -344,7 +344,7 @@ def face_skin_reference(image: Image, box: Mapping[str, Any]) -> dict:
     }
 
 
-def skin_zone_geometry(box: Mapping[str, Any]) -> dict[str, tuple[float, float, float, float]]:
+def skin_zone_geometry(box: Mapping[str, Any], *, body_framed: bool = False) -> dict[str, tuple[float, float, float, float]]:
     """Pixel regions for two-sided skin sampling and QA (x0, y0, x1, y1).
 
     neck_left/neck_right sit in the upper neck below the jaw, chin sits on
@@ -354,11 +354,14 @@ def skin_zone_geometry(box: Mapping[str, Any]) -> dict[str, tuple[float, float, 
     b = crop.normalise_box(box)
     x, y, w, h = b["x"], b["y"], b["w"], b["h"]
     cx = x + w / 2.0
+    # Full-body hair often runs alongside the neck. Sample within the
+    # tapered neck silhouette to avoid averaging hair into the skin tone.
+    outer, inner = (0.25, 0.07) if body_framed else (0.42, 0.14)
     return {
-        "neck_left": (cx - 0.42 * w, y + 1.00 * h,
-                      cx - 0.14 * w, y + 1.13 * h),
-        "neck_right": (cx + 0.14 * w, y + 1.00 * h,
-                       cx + 0.42 * w, y + 1.13 * h),
+        "neck_left": (cx - outer * w, y + 1.00 * h,
+                      cx - inner * w, y + 1.13 * h),
+        "neck_right": (cx + inner * w, y + 1.00 * h,
+                       cx + outer * w, y + 1.13 * h),
         "chin": (cx - 0.17 * w, y + 0.80 * h,
                  cx + 0.17 * w, y + 0.97 * h),
         "cheek_left": (x + 0.06 * w, y + 0.50 * h,
@@ -383,7 +386,8 @@ def _zone_sample(image: Image, region: tuple[float, float, float, float],
     }
 
 
-def sample_two_sided_skin(image: Image, box: Mapping[str, Any]) -> dict:
+def sample_two_sided_skin(image: Image, box: Mapping[str, Any], *,
+                          body_framed: bool = False) -> dict:
     """Sample target neck ring and lower cheeks on both sides in LAB.
 
     The shared LAB reference is the pixel-weighted mean of the valid
@@ -392,7 +396,7 @@ def sample_two_sided_skin(image: Image, box: Mapping[str, Any]) -> dict:
     """
     b = crop.normalise_box(box)
     step = _sample_step(b)
-    geometry = skin_zone_geometry(b)
+    geometry = skin_zone_geometry(b, body_framed=body_framed)
     zones: dict[str, dict] = {}
     for name, region in geometry.items():
         zones[name] = _zone_sample(image, region, step, skin_only=True)
@@ -436,9 +440,10 @@ def sample_two_sided_skin(image: Image, box: Mapping[str, Any]) -> dict:
 
 
 def zone_delta_e(image: Image, box: Mapping[str, Any],
-                 reference_lab: Sequence[float], zone: str) -> dict:
+                 reference_lab: Sequence[float], zone: str, *,
+                 body_framed: bool = False) -> dict:
     """Mean ΔE of skin pixels in one of the QA skin zones vs the reference."""
-    geometry = skin_zone_geometry(box)
+    geometry = skin_zone_geometry(box, body_framed=body_framed)
     if zone not in geometry:
         return {"de": 0.0, "pixels": 0, "zone": zone}
     b = crop.normalise_box(box)
@@ -490,7 +495,8 @@ def _sample_bilinear(image: Image, sx: float, sy: float
 
 def transfer_skin(image: Image, target: Image, box: Mapping[str, Any], *,
                   strength: float = DEFAULT_SKIN_STRENGTH,
-                  landmarks: Optional[Sequence[Sequence[float]]] = None
+                  landmarks: Optional[Sequence[Sequence[float]]] = None,
+                  body_framed: bool = False
                   ) -> tuple[Image, dict]:
     """Two-sided LAB skin transfer for the swapped face and surrounding neck.
 
@@ -500,7 +506,7 @@ def transfer_skin(image: Image, target: Image, box: Mapping[str, Any], *,
     face) and the surrounding target neck toward the same shared LAB target.
     """
     strength = max(0.0, min(1.5, float(strength)))
-    ref = sample_two_sided_skin(target, box)
+    ref = sample_two_sided_skin(target, box, body_framed=body_framed)
     ref_lab = tuple(ref["lab"])
     face = face_skin_reference(image, box)
     face_lab = tuple(face["lab"])
@@ -526,7 +532,7 @@ def transfer_skin(image: Image, target: Image, box: Mapping[str, Any], *,
     db = (ref_lab[2] - face_lab[2]) * strength
     info["delta_lab"] = [round(dl, 3), round(da, 3), round(db, 3)]
     b = crop.normalise_box(box)
-    geom = skin_zone_geometry(b)
+    geom = skin_zone_geometry(b, body_framed=body_framed)
     step = _sample_step(b)
 
     def zone_mean_lab(zone_name: str,
@@ -575,21 +581,26 @@ def transfer_skin(image: Image, target: Image, box: Mapping[str, Any], *,
     cx, cy, rx, ry = crop.box_ellipse(b)
     y_face_top = b["y"] + 0.10 * b["h"]
     y_chin_top = b["y"] + 0.55 * b["h"]
-    y_chin_bottom = b["y"] + 1.00 * b["h"]
-    y_neck_full = b["y"] + 1.08 * b["h"]
+    y_chin_bottom = b["y"] + (0.94 if body_framed else 1.00) * b["h"]
+    y_neck_full = b["y"] + (1.01 if body_framed else 1.08) * b["h"]
     # The face ellipse (plus a small outer pad) and upper-neck strip ensure
     # skin near the jaw/neck edge receives the transfer even where the contour
     # feather ramps weight toward zero.
     ex0 = max(0, int(math.floor(cx - rx * 1.10)))
     ex1 = min(out.width, int(math.ceil(cx + rx * 1.10)) + 1)
     ey0 = max(0, int(math.floor(cy - ry * 1.10)))
-    ey1 = min(out.height, int(math.ceil(b["y"] + 1.13 * b["h"])) + 1)
+    neck_end = 1.25 if body_framed else 1.13
+    ey1 = min(out.height, int(math.ceil(b["y"] + neck_end * b["h"])) + 1)
     for y in range(min(y0, ey0), max(y1, ey1)):
         row = y * w
         cy_pix = y + 0.5
         # Vertical gradient: face delta at forehead -> chin delta through the
         # lower face -> per-side neck delta below the chin.
-        if cy_pix <= y_chin_top:
+        if body_framed and cy_pix <= y_chin_bottom:
+            cw = _smoothstep((cy_pix - (b["y"] + 0.38 * b["h"])) / (0.40 * b["h"]))
+            fw = 1.0 - cw
+            nw = 0.0
+        elif cy_pix <= y_chin_top:
             t = _clamp01((cy_pix - y_face_top) /
                          max(1e-6, y_chin_top - y_face_top))
             fw = 0.85 + 0.15 * _smoothstep(t)
@@ -622,10 +633,17 @@ def transfer_skin(image: Image, target: Image, box: Mapping[str, Any], *,
                 ew = _smoothstep((1.10 - d_ell) / 0.08)
                 if ew > region_w:
                     region_w = ew
-            if (b["y"] + 0.99 * b["h"] <= y <= b["y"] + 1.13 * b["h"] and
+            if body_framed:
+                # Cross-fade both ends and the sides of the neck treatment.
+                v = (cy_pix - b["y"]) / b["h"]
+                u = abs(x + 0.5 - cx) / b["w"]
+                neck_weight = (_smoothstep((v - 0.88) / 0.12) *
+                               _smoothstep((neck_end - v) / 0.12) *
+                               _smoothstep((0.40 - u) / 0.15))
+                region_w = max(region_w, neck_weight)
+            elif (b["y"] + 0.99 * b["h"] <= y <= b["y"] + 1.13 * b["h"] and
                     abs(x + 0.5 - cx) <= 0.42 * b["w"]):
-                if 1.0 > region_w:
-                    region_w = 1.0
+                region_w = 1.0
             if region_w <= 0.0:
                 continue
             idx = gi * 3
@@ -1136,9 +1154,12 @@ def headwear_analysis(image: Image, box: Mapping[str, Any]) -> HeadwearAnalysis:
         luma_std = math.sqrt(var_l)
     else:
         luma_std = 0.0
+    gradients = [abs(image.luma(xx, yy) - image.luma(xx + 1, yy))
+                 for yy in range(by0, by1) for xx in range(bx0, bx1 - 1)]
+    texture = sum(gradients) / max(1, len(gradients))
     detected = bool(non_bg_fraction >= 0.45 and
                     non_skin_fraction >= 0.50 and
-                    luma_std <= HEADWEAR_SMOOTH_STD)
+                    luma_std <= HEADWEAR_SMOOTH_STD and texture < 2.4)
     headwear_coverage = round(non_bg_fraction * non_skin_fraction, 6)
 
     # --- local head/hair mask region --------------------------------------
@@ -1187,8 +1208,8 @@ def headwear_analysis(image: Image, box: Mapping[str, Any]) -> HeadwearAnalysis:
     )
 
 
-def _box_blur_mask(mask: bytearray, w: int, h: int, radius: int) -> list[float]:
-    """Separable box blur of a 0/1 mask using an integral image."""
+def _box_blur_mask(mask: Sequence[int], w: int, h: int, radius: int) -> list[float]:
+    """Box filter of a matte or colour plane using an integral image."""
     if radius <= 0:
         return [float(v) for v in mask]
     # Prefix sums along x then y.
@@ -1217,137 +1238,137 @@ def _box_blur_mask(mask: bytearray, w: int, h: int, radius: int) -> list[float]:
     return out
 
 
-def _map_axis(value: float, lo: float, hi: float,
-              slo: float, shi: float, source_len: float,
-              target_extent: tuple[float, float],
-              *, scale_only: bool = False) -> float:
-    """Map a target coordinate to source space, piecewise outside the box.
-
-    Inside ``[lo, hi]`` the face box maps linearly to ``[slo, shi]`` (the same
-    affine transform the backend used). Outside the box either the remaining
-    target margin maps onto the source canvas outside the source face box
-    (top/bottom, so the full hair above the head is used) or the same affine
-    scale is kept and clamped (sides, keeping the hair beside the face).
-    """
-    ratio = (shi - slo) / (hi - lo) if hi > lo else 1.0
-    if scale_only:
-        mapped = slo + (value - lo) * ratio
-        return max(0.0, min(source_len - 1.0, mapped))
-    if value < lo:
-        t_lo, t_hi = target_extent[0], lo
-        if t_hi <= t_lo:
-            return max(0.0, slo - 0.5)
-        f = (value - t_lo) / (t_hi - t_lo)
-        return f * slo
-    if value > hi:
-        t_lo, t_hi = hi, target_extent[1]
-        if t_hi <= t_lo:
-            return min(source_len - 1.0, shi + 0.5)
-        f = (value - t_lo) / (t_hi - t_lo)
-        return shi + f * ((source_len - 1.0) - shi)
-    return slo + (value - lo) * ratio
-
-
-def _sample_alpha_bilinear(alpha: bytes, width: int, height: int,
-                           sx: float, sy: float) -> float:
-    x = max(0.0, min(width - 1.0, sx))
-    y = max(0.0, min(height - 1.0, sy))
-    x0 = int(math.floor(x))
-    y0 = int(math.floor(y))
-    x1 = min(width - 1, x0 + 1)
-    y1 = min(height - 1, y0 + 1)
-    fx = x - x0
-    fy = y - y0
-    a00 = alpha[y0 * width + x0]
-    a10 = alpha[y0 * width + x1]
-    a01 = alpha[y1 * width + x0]
-    a11 = alpha[y1 * width + x1]
-    return (a00 * (1 - fx) * (1 - fy) + a10 * fx * (1 - fy) +
-            a01 * (1 - fx) * fy + a11 * fx * fy) / 255.0
+def _hair_sample(image: Image, alpha: Optional[bytes], sx: float,
+                 sy: float) -> tuple[float, float, float, float]:
+    """Bilinear resampling of premultiplied hair, excluding backdrop taps."""
+    x, y = math.floor(sx), math.floor(sy)
+    fx, fy = sx - x, sy - y
+    r = g = b = opacity = 0.0
+    for xx, yy, weight in ((x, y, (1 - fx) * (1 - fy)),
+                           (x + 1, y, fx * (1 - fy)),
+                           (x, y + 1, (1 - fx) * fy),
+                           (x + 1, y + 1, fx * fy)):
+        if not (0 <= xx < image.width and 0 <= yy < image.height):
+            continue
+        sr, sg, sb = image.get_pixel(xx, yy)
+        if _is_background(sr, sg, sb):
+            continue
+        if alpha is not None:
+            weight *= alpha[yy * image.width + xx] / 255.0
+        r += sr * weight
+        g += sg * weight
+        b += sb * weight
+        opacity += weight
+    return r, g, b, opacity
 
 
 def pack_hair_matte(target: Image, source_image: Image,
                     source_box: Mapping[str, Any],
                     box: Mapping[str, Any], *,
                     source_alpha: Optional[bytes] = None,
-                    landmarks: Optional[Sequence[Sequence[float]]] = None
-                    ) -> dict:
-    """Map the pack PNG alpha (or background matte) over the target head.
-
-    Returns a dict with the headwear-analysis zone, a 0/1 hair matte mask,
-    per-pixel pack colours (RGB bytes) and matte values.  Pixels inside the
-    target face contour are excluded so the matte covers hair/headwear only.
-    """
+                    landmarks: Optional[Sequence[Sequence[float]]] = None,
+                    target_alpha: Optional[bytes] = None,
+                    head_fit: Optional[Mapping[str, Any]] = None,
+                    analysis: Optional[HeadwearAnalysis] = None) -> dict:
+    """Fit foreground hair to the target, with an alpha-weighted soft edge."""
     b = crop.normalise_box(box)
     sb = crop.normalise_box(source_box)
     x, y, w, h = b["x"], b["y"], b["w"], b["h"]
-    mx0 = max(0, int(math.floor(x - HAIR_MARGIN * w)))
-    mx1 = min(target.width, int(math.ceil(x + (1.0 + HAIR_MARGIN) * w)) + 1)
-    my0 = max(0, int(math.floor(y - HAIR_TOP_MARGIN * h)))
-    my1 = min(target.height, int(math.ceil(y + HAIR_BOTTOM_FRACTION * h)) + 1)
-    mw = max(1, mx1 - mx0)
-    mh = max(1, my1 - my0)
+    analysis = analysis or headwear_analysis(target, b)
+    mx0, my0, mw, mh = analysis.zone
     tmask, _ = contour.face_mask(box, target.width, target.height, landmarks)
-    alpha_ok = (source_alpha is not None and
-                len(source_alpha) == source_image.width * source_image.height)
+    if source_alpha is not None and len(source_alpha) != source_image.width * source_image.height:
+        source_alpha = None
+    channels = [bytearray(mw * mh) for _ in range(4)]
+    allowed = bytearray(mw * mh)
+    face_local = bytearray(mw * mh)
+    hairline = bytearray(mw * mh)
+    cx = x + w / 2
+    width_limit = head_fit["width_limit"] if head_fit else 2 * w
+    body_framed = bool(head_fit and head_fit["body_framed"])
+    for ly in range(mh):
+        gy = my0 + ly
+        sy = sb["y"] + (gy + 0.5 - y) * sb["h"] / h - 0.5
+        for lx in range(mw):
+            gx = mx0 + lx
+            i = ly * mw + lx
+            gi = gy * target.width + gx
+            face_local[i] = tmask[gi]
+            if tmask[gi] or gy + 0.5 > y + 0.70 * h:
+                continue
+            if target_alpha is not None and target_alpha[gi] < 128:
+                continue
+            if analysis.mask[i] and (body_framed or
+                    (abs(gx + 0.5 - cx) <= 0.55 * w and gy < y + 0.08 * h)):
+                hairline[i] = 1
+            if abs(gx + 0.5 - cx) + 0.5 > width_limit / 2.0:
+                continue
+            if body_framed and not analysis.mask[i]:
+                continue
+            allowed[i] = 1
+            sx = sb["x"] + (gx + 0.5 - x) * sb["w"] / w - 0.5
+            sdx = (sx + 0.5 - (sb["x"] + sb["w"] / 2.0)) / (sb["w"] / 2.0)
+            sdy = (sy + 0.5 - (sb["y"] + sb["h"] / 2.0)) / (sb["h"] / 2.0)
+            if sdx * sdx + sdy * sdy <= 0.92 ** 2:
+                continue
+            r, g, bl, a = _hair_sample(source_image, source_alpha, sx, sy)
+            if a < 0.02:
+                continue
+            if sy > sb["y"] + 0.16 * sb["h"] and (
+                    _is_skin_rgb(r / a, g / a, bl / a) or sy > sb["y"] + sb["h"]):
+                continue
+            for channel, value in zip(channels, (r, g, bl, a * 255)):
+                channel[i] = _clamp8(value)
+
+    # The finite-radius convolution dilates the support and feathers it.
+    # Filter premultiplied colours together with alpha so empty pixels
+    # contribute no backdrop colour at the new edge.
+    radius = max(1, round(min(w, h) * 0.035))
+    blurred = [_box_blur_mask(channel, mw, mh, radius) for channel in channels]
+    near_face = _box_blur_mask(face_local, mw, mh, radius)
     matte = bytearray(mw * mh)
     mask = bytearray(mw * mh)
     rgb = bytearray(mw * mh * 3)
-    pixels = 0
-    target_x_extent = (float(mx0), float(mx0 + mw))
-    target_y_extent = (float(my0), float(my0 + mh))
-    hair_bottom = b["y"] + 0.70 * h
-    for ly in range(mh):
-        gy = my0 + ly
-        for lx in range(mw):
-            gx = mx0 + lx
-            if tmask[gy * target.width + gx]:
-                continue
-            if gy > hair_bottom:
-                continue
-            sx = _map_axis(gx + 0.5, b["x"], b["x"] + b["w"],
-                           sb["x"], sb["x"] + sb["w"],
-                           float(source_image.width), target_x_extent,
-                           scale_only=True) - 0.5
-            sy = _map_axis(gy + 0.5, b["y"], b["y"] + b["h"],
-                           sb["y"], sb["y"] + sb["h"],
-                           float(source_image.height), target_y_extent) - 0.5
-            sr, sg, sbv = _sample_bilinear(source_image, sx, sy)
-            # Restrict the pack matte to the area outside the pack face box
-            # ellipse (hair above the forehead and beside the face).  Below
-            # the source face top, reject skin/neck/clothes samples so pack
-            # jaw/neck skin is never pasted over the target beard or jaw.
-            sdx = (sx + 0.5 - (sb["x"] + sb["w"] / 2.0)) / (sb["w"] / 2.0)
-            sdy = (sy + 0.5 - (sb["y"] + sb["h"] / 2.0)) / (sb["h"] / 2.0)
-            outside_src_face = 1.0
-            if sdx * sdx + sdy * sdy <= 0.92 * 0.92:
-                outside_src_face = 0.0
-            if (sy > sb["y"] + 0.16 * sb["h"] and
-                    (_is_skin_rgb(sr, sg, sbv) or sy > sb["y"] + sb["h"])):
-                outside_src_face = 0.0
-            if alpha_ok:
-                a = _sample_alpha_bilinear(source_alpha, source_image.width,
-                                           source_image.height, sx, sy)
+    for i, permitted in enumerate(allowed):
+        opacity = blurred[3][i]
+        if not permitted or opacity < 1:
+            continue
+        v = (my0 + i // mw + 0.5 - y) / h
+        edge_weight = _smoothstep((0.70 - v) / 0.10)
+        if v > 0.32:
+            # Keep the hair transition from creating a new edge against
+            # the jaw. Fade the protection in below the hairline.
+            jaw_weight = _smoothstep((0.42 - near_face[i]) / 0.42)
+            edge_weight *= 1.0 - _smoothstep((v - 0.32) / 0.08) * (1.0 - jaw_weight)
+        matte[i] = _clamp8(opacity * edge_weight)
+        mask[i] = int(matte[i] >= 64)
+        for k in range(3):
+            if channels[3][i] >= 250:
+                rgb[3 * i + k] = _clamp8(channels[k][i] * 255 / channels[3][i])
             else:
-                a = 0.0 if _is_background(sr, sg, sbv) else 1.0
-            value = _clamp01(a * outside_src_face)
-            i = ly * mw + lx
-            matte[i] = int(round(value * 255.0))
-            idx = i * 3
-            rgb[idx] = _clamp8(sr)
-            rgb[idx + 1] = _clamp8(sg)
-            rgb[idx + 2] = _clamp8(sbv)
-            if matte[i] >= 64:
-                mask[i] = 1
-                pixels += 1
+                rgb[3 * i + k] = _clamp8(blurred[k][i] * 255 / opacity)
+    coverage = sum(hit and mask[i] for i, hit in enumerate(hairline)) / max(1, sum(hairline))
     return {
-        "zone": (mx0, my0, mw, mh),
+        "zone": analysis.zone,
         "mask": mask,
         "matte": matte,
         "rgb": rgb,
-        "pixels": pixels,
-        "matte_source": "pack_alpha" if alpha_ok else "pack-background",
+        "pixels": sum(mask),
+        "coverage": coverage,
+        "matte_source": "pack_alpha" if source_alpha is not None else "pack-background",
     }
+
+
+def _hair_fallback(matte: dict, analysis: HeadwearAnalysis, *,
+                   keep_hat: bool, keep_target_hair: bool,
+                   body_framed: bool) -> Optional[str]:
+    if keep_target_hair or (keep_hat and analysis.detected):
+        return "keep_target_hair" if keep_target_hair else "keep_hat"
+    if not any(analysis.mask):
+        return "no_target_hairline"
+    if not matte["pixels"] or matte["coverage"] < (0.75 if body_framed else 0.40):
+        return "insufficient_hairline_coverage"
+    return None
 
 
 def replace_headwear_hair(output: Image, target: Image,
@@ -1357,102 +1378,52 @@ def replace_headwear_hair(output: Image, target: Image,
                           keep_hat: bool = False,
                           keep_target_hair: bool = False,
                           source_alpha: Optional[bytes] = None,
-                          landmarks: Optional[Sequence[Sequence[float]]] = None
+                          landmarks: Optional[Sequence[Sequence[float]]] = None,
+                          target_alpha: Optional[bytes] = None,
+                          head_fit: Optional[Mapping[str, Any]] = None
                           ) -> tuple[Image, dict]:
-    """Paste the pack PNG-alpha hair matte over the target hair/cap, feathered.
-
-    ``keep_hat`` retains the target cap/headwear; ``keep_target_hair`` is the
-    escape hatch that retains the target hair instead of replacing it.
-    """
+    """Blend only the fitted hair matte. Uncovered target hair stays visible."""
     analysis = headwear_analysis(target, box)
+    matte = pack_hair_matte(
+        target, source_image, source_box, box, source_alpha=source_alpha,
+        landmarks=landmarks, target_alpha=target_alpha, head_fit=head_fit,
+        analysis=analysis)
+    reason = _hair_fallback(matte, analysis, keep_hat=keep_hat,
+                            keep_target_hair=keep_target_hair,
+                            body_framed=bool(head_fit and head_fit["body_framed"]))
     info = {
         "detected": analysis.detected,
         "coverage": analysis.coverage,
-        "hair_coverage": analysis.hair_coverage,
+        "hair_coverage": matte["coverage"],
         "band_luma_std": analysis.band_luma_std,
         "kept": bool(keep_hat and analysis.detected),
-        "kept_target_hair": bool(keep_target_hair),
+        "kept_target_hair": bool(reason),
+        "reason": reason,
         "removed": False,
         "replaced_pixels": 0,
         "hair_pixels": 0,
         "hair_transferred": False,
-        "matte_source": None,
+        "matte_source": matte["matte_source"],
     }
-    if keep_hat and analysis.detected:
-        return output.copy(), info
-    if keep_target_hair:
-        return output.copy(), info
-    if not any(analysis.mask):
-        return output.copy(), info
-    b = crop.normalise_box(box)
-    matte_info = pack_hair_matte(
-        target, source_image, source_box, box,
-        source_alpha=source_alpha, landmarks=landmarks)
-    info["matte_source"] = matte_info["matte_source"]
-    mx0, my0, mw, mh = matte_info["zone"]
-    if matte_info["pixels"] == 0 and not any(analysis.mask):
-        return output.copy(), info
-    # Target hair/headwear pixels are replaced by pack hair; where the pack
-    # matte is transparent, erase target hair to the dark backdrop colour.
-    paste_bin = bytearray(mw * mh)
-    erase_bin = bytearray(mw * mh)
-    hair_bottom = b["y"] + 0.70 * b["h"]
-    for ly in range(mh):
-        gy = my0 + ly
-        for lx in range(mw):
-            i = ly * mw + lx
-            if matte_info["mask"][i]:
-                paste_bin[i] = 1
-            elif (gy <= hair_bottom and analysis.mask and
-                  analysis.zone == (mx0, my0, mw, mh) and
-                  analysis.mask[i]):
-                erase_bin[i] = 1
-    if analysis.zone != (mx0, my0, mw, mh):
-        # analysis zone matches the same margins by construction; keep both
-        # masks aligned when rounding to image bounds differs at borders.
-        pass
-    radius = max(1, int(round(min(b["w"], b["h"]) * 0.035)))
-    paste_w = _box_blur_mask(paste_bin, mw, mh, radius)
-    erase_w = _box_blur_mask(erase_bin, mw, mh, radius)
-    corners = [target.get_pixel(0, 0),
-               target.get_pixel(target.width - 1, 0),
-               target.get_pixel(0, target.height - 1),
-               target.get_pixel(target.width - 1, target.height - 1)]
-    bg = tuple(sum(c[k] for c in corners) / 4.0 for k in range(3))
-    bg_erase = _luma(*bg) < 24.0
     out = output.copy()
-    opx = out.pixels
-    ow = out.width
+    if reason:
+        return out, info
+    mx0, my0, mw, _ = matte["zone"]
     changed = 0
-    pasted = 0
-    pack_rgb = matte_info["rgb"]
-    for ly in range(mh):
-        gy = my0 + ly
-        row = gy * ow
-        for lx in range(mw):
-            i = ly * mw + lx
-            pw = paste_w[i]
-            ew = erase_w[i] if bg_erase else 0.0
-            if pw <= 0.004 and ew <= 0.004:
-                continue
-            gx = mx0 + lx
-            idx = (row + gx) * 3
-            c = [float(opx[idx]), float(opx[idx + 1]), float(opx[idx + 2])]
-            if ew > 0.0:
-                c = [c[k] * (1.0 - ew) + bg[k] * ew for k in range(3)]
-            if pw > 0.0:
-                pi = i * 3
-                c = [c[k] * (1.0 - pw) + pack_rgb[pi + k] * pw
-                     for k in range(3)]
-                pasted += 1
-            opx[idx] = _clamp8(c[0])
-            opx[idx + 1] = _clamp8(c[1])
-            opx[idx + 2] = _clamp8(c[2])
+    for i, opacity in enumerate(matte["matte"]):
+        if not opacity:
+            continue
+        gx, gy = mx0 + i % mw, my0 + i // mw
+        original = out.get_pixel(gx, gy)
+        rgb = tuple(_clamp8(c + (src - c) * opacity / 255)
+                    for c, src in zip(original, matte["rgb"][i * 3:i * 3 + 3]))
+        if rgb != original:
+            out.set_pixel(gx, gy, *rgb)
             changed += 1
     info["replaced_pixels"] = changed
-    info["hair_pixels"] = pasted
-    info["hair_transferred"] = bool(pasted > 0 and changed > 0)
-    info["removed"] = bool(analysis.detected or changed)
+    info["hair_pixels"] = matte["pixels"]
+    info["hair_transferred"] = bool(changed)
+    info["removed"] = bool(changed and analysis.detected)
     return out, info
 
 
@@ -1461,7 +1432,8 @@ def hair_seam_score(target: Image, output: Image,
                     source_image: Optional[Image] = None,
                     source_box: Optional[Mapping[str, Any]] = None,
                     source_alpha: Optional[bytes] = None,
-                    landmarks: Optional[Sequence[Sequence[float]]] = None
+                    landmarks: Optional[Sequence[Sequence[float]]] = None,
+                    matte_info: Optional[dict] = None
                     ) -> dict:
     """Real boundary-gradient seam along the hair matte / headwear edge.
 
@@ -1470,10 +1442,11 @@ def hair_seam_score(target: Image, output: Image,
     target hair/headwear mask) in the output, and records the target's natural
     gradient and the excess over it.
     """
-    if source_image is not None and source_box is not None:
+    if matte_info is None and source_image is not None and source_box is not None:
         matte_info = pack_hair_matte(
             target, source_image, source_box, box,
             source_alpha=source_alpha, landmarks=landmarks)
+    if matte_info is not None:
         mx0, my0, mw, mh = matte_info["zone"]
         mask = matte_info["mask"]
     else:
@@ -1709,28 +1682,33 @@ def analyse_surface(target: Image, output: Image, box: Mapping[str, Any],
                     landmarks: Optional[Sequence[Sequence[float]]] = None,
                     source_image: Optional[Image] = None,
                     source_box: Optional[Mapping[str, Any]] = None,
-                    source_alpha: Optional[bytes] = None) -> dict:
+                    source_alpha: Optional[bytes] = None,
+                    target_alpha: Optional[bytes] = None,
+                    head_fit: Optional[Mapping[str, Any]] = None) -> dict:
     """Compute the W2.6 surface QA metrics for an output image."""
-    skin_ref = sample_two_sided_skin(target, box)
+    body_framed = bool(head_fit and head_fit["body_framed"])
+    skin_ref = sample_two_sided_skin(target, box, body_framed=body_framed)
     skin_ref_lab = tuple(skin_ref["lab"])
     valid_skin = bool(skin_ref.get("pixels", 0) > 0 and
                       not skin_ref.get("fallback"))
     if valid_skin:
         ring = skin_ring_de(output, box, skin_ref_lab)
-        neck_left = zone_delta_e(output, box, skin_ref_lab, "neck_left")
-        neck_right = zone_delta_e(output, box, skin_ref_lab, "neck_right")
-        chin = zone_delta_e(output, box, skin_ref_lab, "chin")
+        neck_left = zone_delta_e(output, box, skin_ref_lab, "neck_left",
+                                body_framed=body_framed)
+        neck_right = zone_delta_e(output, box, skin_ref_lab, "neck_right",
+                                body_framed=body_framed)
+        chin = zone_delta_e(output, box, skin_ref_lab, "chin",
+                                body_framed=body_framed)
         target_beard = beard_analysis(target, box)
         output_beard = beard_analysis(output, box)
-        hair = hair_seam_score(
-            target, output, box, source_image=source_image,
-            source_box=source_box, source_alpha=source_alpha,
-            landmarks=landmarks)
         jaw = jaw_seam_score(target, output, box, landmarks=landmarks)
         neck_left_de = float(neck_left["de"])
         neck_right_de = float(neck_right["de"])
         chin_de = float(chin["de"])
+        zone_pixels = {"neck_left": neck_left["pixels"],
+                       "neck_right": neck_right["pixels"], "chin": chin["pixels"]}
     else:
+        zone_pixels = {"neck_left": 0, "neck_right": 0, "chin": 0}
         ring = {"de": 0.0, "pixels": 0,
                 "reference_lab": [round(v, 3) for v in skin_ref_lab]}
         neck_left_de = neck_right_de = chin_de = 0.0
@@ -1754,37 +1732,49 @@ def analyse_surface(target: Image, output: Image, box: Mapping[str, Any],
     # the pack's matte/hair?  keep flags force False.
     hair_transferred = False
     hair_expected = False
-    hair_coverage = float(hair.get("coverage", 0.0))
+    hair_coverage = 0.0
+    hair_reason = None
+    hair_width = 0
     if valid_skin:
         if source_image is not None and source_box is not None:
             matte_info = pack_hair_matte(
-                target, source_image, source_box, box,
-                source_alpha=source_alpha, landmarks=landmarks)
-            hair_coverage = round(
-                matte_info["pixels"] /
-                max(1, matte_info["zone"][2] * matte_info["zone"][3]), 6)
-            hair_expected = bool(
-                not keep_hat and not keep_target_hair and
-                matte_info["pixels"] > 0 and any(on_target.mask))
+                target, source_image, source_box, box, source_alpha=source_alpha,
+                landmarks=landmarks, target_alpha=target_alpha, head_fit=head_fit,
+                analysis=on_target)
+            hair_coverage = matte_info["coverage"]
+            hair_reason = _hair_fallback(
+                matte_info, on_target, keep_hat=keep_hat, keep_target_hair=keep_target_hair,
+                body_framed=bool(head_fit and head_fit["body_framed"]))
+            hair_expected = hair_reason is None
+            hair = hair_seam_score(target, output, box,
+                                   matte_info=matte_info if hair_expected else None)
             if hair_expected:
                 mx0, my0, mw, mh = matte_info["zone"]
                 total_delta = 0.0
                 n = 0
+                changed_columns = []
                 for ly in range(mh):
                     gy = my0 + ly
                     for lx in range(mw):
                         i = ly * mw + lx
-                        if matte_info["matte"][i] < 64:
+                        if not matte_info["matte"][i]:
                             continue
                         gx = mx0 + lx
                         tr, tg, tb = target.get_pixel(gx, gy)
                         orr, og, ob = output.get_pixel(gx, gy)
-                        total_delta += (abs(tr - orr) + abs(tg - og) +
-                                        abs(tb - ob)) / (3.0 * 255.0)
+                        delta = abs(tr - orr) + abs(tg - og) + abs(tb - ob)
+                        if delta:
+                            changed_columns.append(gx)
+                        total_delta += delta / (3.0 * 255.0)
                         n += 1
                 hair_transferred = bool(
                     n > 0 and total_delta / max(1, n) > 0.004)
+                if hair_transferred:
+                    centre = box["x"] + box["w"] / 2
+                    hair_width = 2 * max(abs(x + 0.5 - centre) + 0.5
+                                         for x in changed_columns)
         else:
+            hair = hair_seam_score(target, output, box)
             hair_expected = bool(
                 not keep_hat and not keep_target_hair and any(on_target.mask))
             if hair_expected:
@@ -1809,9 +1799,9 @@ def analyse_surface(target: Image, output: Image, box: Mapping[str, Any],
         "hair_coverage": on_target.hair_coverage,
         "band_luma_std": on_target.band_luma_std,
         "kept": bool(keep_hat and on_target.detected),
-        "kept_target_hair": bool(keep_target_hair),
-        "removed": bool(on_target.detected and not keep_hat and
-                        not keep_target_hair),
+        "kept_target_hair": bool(keep_target_hair or hair_reason ==
+                                 "insufficient_hairline_coverage"),
+        "removed": bool(on_target.detected and hair_transferred),
         "output_detected": on_output.detected,
         "output_coverage": on_output.coverage,
         "hair_transferred": bool(hair_transferred),
@@ -1837,6 +1827,7 @@ def analyse_surface(target: Image, output: Image, box: Mapping[str, Any],
             "reference_lab": skin_ref_lab,
             "reference_source": skin_ref.get("source"),
             "zones": skin_ref.get("zones", {}),
+            "output_zone_pixels": zone_pixels,
         },
         "skin_de": ring["de"],
         "neck_de_left": round(neck_left_de, 4),
@@ -1856,7 +1847,9 @@ def analyse_surface(target: Image, output: Image, box: Mapping[str, Any],
             "seam": hair["seam"],
             "raw": hair.get("raw", 0.0),
             "excess": hair.get("excess", 0.0),
-            "coverage": hair_coverage,
+            "coverage": round(hair_coverage, 6),
+            "fitted_width": round(hair_width, 4),
+            "reason": hair_reason,
             "pairs": hair.get("pairs", 0),
             "masked_pixels": hair.get("masked_pixels", 0),
             "transferred": bool(hair_transferred),
@@ -1869,12 +1862,48 @@ def analyse_surface(target: Image, output: Image, box: Mapping[str, Any],
     }
 
 
+def _feather_jaw_correction(target: Image, image: Image, box: Mapping[str, Any],
+                            landmarks: Optional[Sequence[Sequence[float]]]) -> None:
+    """Smooth the surface correction across the jaw while keeping target texture."""
+    mask, (x0, y0, x1, y1) = contour.face_mask(
+        box, target.width, target.height, landmarks)
+    radius = max(2, round(0.035 * min(box["w"], box["h"])))
+    x0, x1 = max(1, x0 - 2 * radius), min(target.width - 1, x1 + 2 * radius)
+    y0 = max(1, int(box["y"] + 0.40 * box["h"]) - radius)
+    y1 = min(target.height - 1, y1 + 2 * radius)
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return
+    edge = bytearray(w * h)
+    delta = [[0] * (w * h) for _ in range(3)]
+    for ly, y in enumerate(range(y0, y1)):
+        for lx, x in enumerate(range(x0, x1)):
+            i, gi = ly * w + lx, y * target.width + x
+            if any(mask[gi] != mask[gi + step]
+                   for step in (-1, 1, -target.width, target.width)):
+                edge[i] = 1
+            for k in range(3):
+                delta[k][i] = image.pixels[gi * 3 + k] - target.pixels[gi * 3 + k]
+    weights = _box_blur_mask(edge, w, h, radius)
+    blurred = [_box_blur_mask(channel, w, h, radius) for channel in delta]
+    for i, weight in enumerate(weights):
+        if not weight:
+            continue
+        mix = min(1.0, weight * (radius * 2 + 1))
+        j = ((y0 + i // w) * target.width + x0 + i % w) * 3
+        for k in range(3):
+            image.pixels[j + k] = _clamp8(
+                image.pixels[j + k] + mix * (blurred[k][i] - delta[k][i]))
+
+
 def apply_surface(target: Image, composited: Image, box: Mapping[str, Any], *,
                   source_image: Image, source_box: Mapping[str, Any],
                   female: bool,
                   settings: Optional[Mapping[str, Any]] = None,
                   landmarks: Optional[Sequence[Sequence[float]]] = None,
-                  source_alpha: Optional[bytes] = None
+                  source_alpha: Optional[bytes] = None,
+                  target_alpha: Optional[bytes] = None,
+                  head_fit: Optional[Mapping[str, Any]] = None
                   ) -> tuple[Image, dict]:
     """Run the full W2.6 surface stage after composite."""
     settings = dict(settings or {})
@@ -1896,13 +1925,15 @@ def apply_surface(target: Image, composited: Image, box: Mapping[str, Any], *,
         composited, target, box, female=female,
         source_image=source_image, source_box=source_box,
         landmarks=landmarks)
-    image, skin_info = transfer_skin(image, target, box,
-                                     strength=skin_strength,
-                                     landmarks=landmarks)
+    image, skin_info = transfer_skin(
+        image, target, box, strength=skin_strength, landmarks=landmarks,
+        body_framed=bool(head_fit and head_fit["body_framed"]))
+    if head_fit and head_fit["body_framed"]:
+        _feather_jaw_correction(target, image, box, landmarks)
     image, hair_info = replace_headwear_hair(
         image, target, source_image, source_box, box, keep_hat=keep_hat,
         keep_target_hair=keep_target_hair, source_alpha=source_alpha,
-        landmarks=landmarks)
+        landmarks=landmarks, target_alpha=target_alpha, head_fit=head_fit)
     image, jewel_info = cleanup_jewellery(
         image, target, box, female=female, keep_jewellery=keep_jewellery)
     return image, {

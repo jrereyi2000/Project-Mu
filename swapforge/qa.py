@@ -20,6 +20,7 @@ fixture summary is self-describing.
 
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any, Mapping, Optional
 
@@ -283,11 +284,39 @@ def evaluate_scores(scores: Mapping[str, Any],
     hair = scores.get("hair") or {}
     if hair.get("expected") and not hair.get("transferred"):
         reasons.append("hair not transferred (target hair kept)")
+    if scores.get("alpha_preserved") is False:
+        reasons.append("output alpha differs from target alpha")
+    head_scale = scores.get("head_scale") or {}
+    if head_scale.get("passed") is False:
+        reasons.extend(head_scale["reasons"])
+    if head_scale.get("body_framed"):
+        skin = scores.get("skin") or {}
+        pixels = skin.get("output_zone_pixels") or {}
+        if not skin.get("pixels") or not pixels or not all(pixels.values()):
+            reasons.append("insufficient skin samples at body resolution")
     return {
         "passed": not reasons,
         "reasons": reasons,
         "thresholds": th,
     }
+
+
+def _head_scale(box: Mapping[str, Any], output_box: Optional[Mapping[str, Any]],
+                fit: Mapping[str, Any], hair: Mapping[str, Any]) -> dict:
+    face_width = output_box["w"] if output_box is not None else box["w"]
+    fitted_width = max(face_width, hair["fitted_width"])
+    reasons = []
+    if fit["body_framed"]:
+        if output_box is None:
+            reasons.append("no output face at the target head position")
+        if fit["shoulder_width"] is None:
+            reasons.append("could not measure target shoulder width")
+    if fitted_width > fit["width_limit"] + 1e-4:
+        reasons.append("fitted head exceeds target scale or shoulder width limit")
+    return {**fit, "face_width": round(face_width, 4),
+            "head_width": round(fitted_width, 4),
+            "ratio": round(fitted_width / box["w"], 5),
+            "passed": not reasons, "reasons": reasons}
 
 
 def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
@@ -298,7 +327,11 @@ def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
                 landmarks: Optional[list[list[float]]] = None,
                 source_image: Optional[Image] = None,
                 source_box: Optional[Mapping[str, Any]] = None,
-                source_alpha: Optional[bytes] = None) -> dict:
+                source_alpha: Optional[bytes] = None,
+                target_alpha: Optional[bytes] = None,
+                output_alpha: Optional[bytes] = None,
+                head_fit: Optional[Mapping[str, Any]] = None,
+                output_box: Optional[Mapping[str, Any]] = None) -> dict:
     """Compute every QA metric for one output and apply the gate."""
     mask_box = crop.expand_box(box, crop.FACEMASK_MARGIN)
     settings = dict(settings or {})
@@ -310,7 +343,7 @@ def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
         keep_target_hair=bool(settings.get("keep_target_hair", False)),
         landmarks=landmarks,
         source_image=source_image, source_box=source_box,
-        source_alpha=source_alpha)
+        source_alpha=source_alpha, target_alpha=target_alpha, head_fit=head_fit)
     scores = {
         "identity": identity_score(reference_embedding, output_embedding),
         "seam": seam_score(target, output, mask_box),
@@ -329,9 +362,22 @@ def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
         "hair": surface_metrics["hair"],
         "hair_seam": surface_metrics["hair_seam"],
         "hair_transferred": surface_metrics["hair_transferred"],
+        "hair_coverage": surface_metrics["hair"]["coverage"],
         "headwear": surface_metrics["headwear"],
         "jewellery": surface_metrics["jewellery"],
     }
+    if head_fit is not None:
+        opaque = bytes([255]) * (target.width * target.height)
+        before = hashlib.sha256(target_alpha if target_alpha is not None else opaque).hexdigest()
+        after = hashlib.sha256(output_alpha if output_alpha is not None else opaque).hexdigest()
+        scores["alpha_preserved"] = before == after and (
+            target_alpha is None or output_alpha is not None)
+        scores["alpha"] = {"target_sha256": before, "output_sha256": after,
+                           "target_has_channel": target_alpha is not None,
+                           "output_has_channel": output_alpha is not None}
+        scores["head_scale"] = _head_scale(box, output_box, head_fit, scores["hair"])
+        scores["resolution"] = {"target": [target.width, target.height],
+                                "output": [output.width, output.height]}
     verdict = evaluate_scores(scores)
     scores.update(verdict)
     scores["box"] = {

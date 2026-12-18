@@ -37,6 +37,14 @@ DEFAULT_QUALITY_SUMMARY = (ROOT / "docs" / "reference" /
 DEFAULT_COMPOSITE_ROOT = ROOT / "data" / "swapforge" / "composite"
 DEFAULT_COMPOSITE_SUMMARY = (ROOT / "docs" / "reference" /
                              "SWAPFORGE_COMPOSITE_SUMMARY.json")
+DEFAULT_BODY_ROOT = ROOT / "data" / "swapforge" / "body_scale"
+DEFAULT_BODY_SUMMARY = ROOT / "docs" / "reference" / "SWAPFORGE_BODY_SCALE_SUMMARY.json"
+BODY_TARGET_ROOT = ROOT / "data" / "headshots" / "body_refs" / "prompt_test" / "pngs"
+BODY_TARGETS = {
+    "natural": "01_natural_avg.png",
+    "anime_max": "07_anime_max.png",
+    "short-heavy": "03_short_heavy.png",
+}
 HATLESS_WOMAN_TARGET = (ROOT / "data" / "facescan" / "calibration" /
                         "real" / "alexanzalone.png")
 DARK_SOURCE = (ROOT / "data" / "facescan" / "calibration" / "real" /
@@ -591,7 +599,7 @@ def _rel(path: Path) -> str:
 
 def _write_close_crop(output_path: Path, qa_box: dict, crop_path: Path) -> dict:
     from swapforge import raster
-    image = raster.read_png(output_path)
+    image, alpha = raster.read_png_rgba(output_path)
     x, y, w, h = (float(qa_box["x"]), float(qa_box["y"]),
                   float(qa_box["w"]), float(qa_box["h"]))
     x0 = max(0, int(round(x - 0.06 * w)))
@@ -600,7 +608,10 @@ def _write_close_crop(output_path: Path, qa_box: dict, crop_path: Path) -> dict:
     y1 = min(image.height, int(round(y + 1.22 * h)))
     cw, ch = max(1, x1 - x0), max(1, y1 - y0)
     crop_img = image.crop(x0, y0, cw, ch)
-    raster.write_png(crop_img, crop_path)
+    crop_alpha = None if alpha is None else b"".join(
+        alpha[y * image.width + x0:y * image.width + x0 + cw]
+        for y in range(y0, y0 + ch))
+    raster.write_png(crop_img, crop_path, alpha=crop_alpha)
     return {
         "local_path": _rel(crop_path),
         "size": [cw, ch],
@@ -799,6 +810,88 @@ def build_composite_fixture(fixture_root: Path = DEFAULT_COMPOSITE_ROOT,
     return summary
 
 
+def _copy_body_target(label: str, filename: str, target: Path) -> dict:
+    source = BODY_TARGET_ROOT / filename
+    if label != "short-heavy" or source.is_file():
+        shutil.copyfile(source, target)
+        return {"file": filename}
+
+    # The local prompt set has the short-heavy profile but no head-to-toe
+    # render. Derive a repeatable short-heavy stress target from a full-body
+    # heavy render. Leave the head, shoulder span, and fixture canvas intact.
+    from PIL import Image
+    filename = "ceilings/18_mass_very_heavy.png"
+    with Image.open(BODY_TARGET_ROOT / filename) as source_image:
+        full = source_image.convert("RGBA")
+    w, h = full.size
+    split = round(0.24 * h)
+    scale = 0.90
+    lower = full.crop((0, split, w, h))
+    size = (w, round((h - split) * scale))
+    # Resize the straight colour and alpha planes separately so the fixture
+    # keeps the original backdrop colour beneath its transparent pixels.
+    rgb = lower.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+    rgb.putalpha(lower.getchannel("A").resize(size, Image.Resampling.LANCZOS))
+    full.paste(rgb, (0, split))
+    bottom = split + size[1]
+    padding = rgb.crop((0, size[1] - 1, w, size[1])).resize((w, h - bottom))
+    padding.putalpha(0)
+    full.paste(padding, (0, bottom))
+    full.save(target)
+    return {"file": filename, "below_shoulder_y": split,
+            "vertical_scale_below_shoulders": scale}
+
+
+def build_body_fixture(fixture_root: Path = DEFAULT_BODY_ROOT,
+                       summary_out: Optional[Path] = DEFAULT_BODY_SUMMARY) -> dict:
+    """Run local InsightFace and save full-frame reports and jaw detail crops."""
+    from swapforge.image import qa_image, swap_image
+    from swapforge.swap import LocalInsightFaceBackend
+
+    fixture_root.mkdir(parents=True, exist_ok=True)
+    backend = LocalInsightFaceBackend()
+    runs = {}
+    for i, (label, filename) in enumerate(BODY_TARGETS.items(), start=1):
+        target = fixture_root / f"{label}_target.png"
+        source = GENERATED_SOURCE.with_name(f"baddie5_{i:02d}.png")
+        pack = fixture_root / f"{label}_generated_pack"
+        output = fixture_root / f"{label}_output.png"
+        target_source = _copy_body_target(label, filename, target)
+        _write_pack(pack, identity_id=f"fixture-body-{label}", provenance="generated",
+                    source_path=source, source_note="Generated female portrait with derived views",
+                    app=backend._app, sex="female")
+        run = swap_image(pack, target, output, backend=backend,
+                         report_path=fixture_root / f"{label}_swap_run.json")
+        rescored = qa_image(pack, target, output, backend=backend,
+                            report_path=fixture_root / f"{label}_body_qa.json")
+        scores = run["qa"]
+        runs[label] = {
+            "target_source": target_source,
+            "target_sha256": run["target"]["sha256"],
+            "pack_source": source.name,
+            "output_sha256": run["outputs"]["image"]["sha256"],
+            "close_crop": _write_close_crop(
+                output, scores["box"], fixture_root / f"{label}_close_crop.png"),
+            "qa": {**_composite_qa_excerpt(scores),
+                   **{key: scores[key] for key in (
+                       "alpha", "alpha_preserved", "head_scale", "hair_coverage",
+                       "resolution")}},
+            "body_qa_matches": rescored["qa"] == scores,
+            "passed": (run["passed"] and rescored["qa"] == scores and
+                       scores["head_scale"]["body_framed"] and
+                       scores["head_scale"]["shoulder_width"] is not None),
+        }
+    summary = {
+        "backend": _sanitize_backend(backend.info()),
+        "runs": runs,
+        "passed": all(run["passed"] for run in runs.values()),
+    }
+    _json_write(fixture_root / "body_scale_summary.json", summary)
+    if summary_out is not None:
+        _json_write(summary_out, summary)
+    return summary
+
+
 def raster_size(path: Path):
     from swapforge import raster
     return raster.png_header_size(path)
@@ -816,7 +909,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--composite", action="store_true",
                         help="build the W2.6 composite fixture under "
                              "data/swapforge/composite/")
+    parser.add_argument("--body-scale", action="store_true",
+                        help="build the W2.7 full-body fixture")
     args = parser.parse_args(argv)
+    if args.body_scale:
+        root = Path(args.root) if args.root else DEFAULT_BODY_ROOT
+        summary_out = (DEFAULT_BODY_SUMMARY if args.summary_out is None else
+                       Path(args.summary_out) if args.summary_out else None)
+        summary = build_body_fixture(root, summary_out)
+        for label, run in summary["runs"].items():
+            print(f"  {label}: {'PASSED' if run['passed'] else 'FAILED'} "
+                  f"{run['qa']['reasons']}")
+        return 0 if summary["passed"] else 1
     if args.composite:
         root = Path(args.root) if args.root else DEFAULT_COMPOSITE_ROOT
         summary_out = (Path(args.summary_out) if args.summary_out

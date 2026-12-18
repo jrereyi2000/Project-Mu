@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
-from swapforge import composite, identity, qa, raster, restore, surface
+from swapforge import body, composite, identity, qa, raster, restore, surface
+from swapforge.crop import box_iou
 from swapforge.detect import detect_best
 from swapforge.errors import ImageDecodeError
 from swapforge.swap import SwapBackend, resolve_backend
@@ -21,6 +22,7 @@ DEFAULT_SETTINGS = {
     "keep_hat": False,
     "keep_jewellery": False,
     "keep_target_hair": False,
+    "head_scale": body.DEFAULT_HEAD_SCALE,
 }
 
 
@@ -48,6 +50,7 @@ def _resolved_settings(settings: Optional[Mapping[str, Any]]) -> dict:
     merged["keep_hat"] = bool(merged["keep_hat"])
     merged["keep_jewellery"] = bool(merged["keep_jewellery"])
     merged["keep_target_hair"] = bool(merged.get("keep_target_hair", False))
+    merged["head_scale"] = body.head_scale_cap(merged["head_scale"])
     return merged
 
 
@@ -91,6 +94,18 @@ def _write_json(path: str | Path, data: Any) -> Path:
     return target
 
 
+def _output_box(backend: SwapBackend, image: raster.Image,
+                target_box: Mapping[str, Any], head_fit: Mapping[str, Any]
+                ) -> Optional[dict]:
+    if not head_fit["body_framed"]:
+        return None
+    detections = backend.detect(image)
+    best = max(detections, key=lambda face: box_iou(face.box, target_box), default=None)
+    if best is not None and box_iou(best.box, target_box) > 0.0:
+        return best.box
+    return None
+
+
 def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
                backend: Any = "mock",
                report_path: Optional[str | Path] = None,
@@ -106,7 +121,7 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
     resolved_settings = _resolved_settings(settings)
     pack_obj = identity.load_pack(pack)  # strict gate BEFORE any backend
     try:
-        target_image = raster.read_png(target)
+        target_image, target_alpha = raster.read_png_rgba(target)
     except ImageDecodeError:
         raise
     except Exception as exc:
@@ -124,6 +139,8 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
     source_box = pack_obj.face_box("front")
     source_alpha = pack_obj.front_alpha()
     target_landmarks = target_face.landmarks
+    head_fit = body.fit_head(target_image, box, source_box, target_alpha,
+                             resolved_settings["head_scale"])
 
     swapped = backend_obj.swap(source_image, source_box, target_image,
                                target_face, resolved_settings)
@@ -138,15 +155,26 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         target_image, final_image, box,
         source_image=source_image, source_box=source_box,
         female=pack_obj.is_female, settings=resolved_settings,
-        landmarks=target_landmarks, source_alpha=source_alpha)
+        landmarks=target_landmarks, source_alpha=source_alpha,
+        target_alpha=target_alpha, head_fit=head_fit)
+
+    if target_alpha is not None:
+        for i, opacity in enumerate(target_alpha):
+            if opacity == 0:
+                start = i * 3
+                final_image.pixels[start:start + 3] = target_image.pixels[start:start + 3]
 
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    raster.write_png(final_image, out_path)
+    save_alpha = (target_alpha if target_alpha is not None else
+                  bytes([255]) * (final_image.width * final_image.height))
+    raster.write_png(final_image, out_path, alpha=save_alpha)
+    final_image, output_alpha = raster.read_png_rgba(out_path)
     out_sha = _sha256_file(out_path)
 
     reference_embedding = backend_obj.embed(source_image, source_box)
-    output_embedding = backend_obj.embed(final_image, None)
+    output_box = _output_box(backend_obj, final_image, box, head_fit)
+    output_embedding = backend_obj.embed(final_image, output_box)
     qa_block = qa.evaluate_qa(
         target_image, final_image, box,
         reference_embedding=reference_embedding,
@@ -154,7 +182,8 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         female_pack=pack_obj.is_female,
         settings=resolved_settings, landmarks=target_landmarks,
         source_image=source_image, source_box=source_box,
-        source_alpha=source_alpha)
+        source_alpha=source_alpha, target_alpha=target_alpha,
+        output_alpha=output_alpha, head_fit=head_fit, output_box=output_box)
 
     report_path_obj = (Path(report_path) if report_path is not None
                        else out_path.with_suffix(".swaprun.json"))
@@ -208,6 +237,9 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         "beard_removed": qa_block["beard_removed"],
         "hair_seam": qa_block["hair_seam"],
         "hair_transferred": qa_block["hair_transferred"],
+        "hair_coverage": qa_block["hair_coverage"],
+        "alpha_preserved": qa_block["alpha_preserved"],
+        "head_scale": qa_block["head_scale"],
         "composite": composite_info,
         "surface": surface_info,
         "drift": {
@@ -228,8 +260,10 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
     """Re-score an existing swapped image against a pack, target and backend."""
     resolved_settings = _resolved_settings(settings)
     pack_obj = identity.load_pack(pack)  # gate before backend
-    target_image = raster.read_png(target)
-    output_image = raster.read_png(out)
+    target_image, target_alpha = raster.read_png_rgba(target)
+    output_image, output_alpha = raster.read_png_rgba(out)
+    if (target_image.width, target_image.height) != (output_image.width, output_image.height):
+        raise ImageDecodeError("output resolution differs from target")
     target_sha = _sha256_file(target)
     out_sha = _sha256_file(out)
     backend_obj = _resolve(backend, backend_factory, resolved_settings)
@@ -240,7 +274,10 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
     source_box = pack_obj.face_box("front")
     source_alpha = pack_obj.front_alpha()
     reference_embedding = backend_obj.embed(source_image, source_box)
-    output_embedding = backend_obj.embed(output_image, None)
+    head_fit = body.fit_head(target_image, target_face.box, source_box, target_alpha,
+                             resolved_settings["head_scale"])
+    output_box = _output_box(backend_obj, output_image, target_face.box, head_fit)
+    output_embedding = backend_obj.embed(output_image, output_box)
     qa_block = qa.evaluate_qa(
         target_image, output_image, target_face.box,
         reference_embedding=reference_embedding,
@@ -248,7 +285,8 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
         female_pack=pack_obj.is_female,
         settings=resolved_settings, landmarks=target_face.landmarks,
         source_image=source_image, source_box=source_box,
-        source_alpha=source_alpha)
+        source_alpha=source_alpha, target_alpha=target_alpha,
+        output_alpha=output_alpha, head_fit=head_fit, output_box=output_box)
     result = {
         "schema_version": 1,
         "run_id": _run_id(pack_obj.identity_id + ":qa", target_sha,
@@ -288,6 +326,9 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
         "beard_removed": qa_block["beard_removed"],
         "hair_seam": qa_block["hair_seam"],
         "hair_transferred": qa_block["hair_transferred"],
+        "hair_coverage": qa_block["hair_coverage"],
+        "alpha_preserved": qa_block["alpha_preserved"],
+        "head_scale": qa_block["head_scale"],
         "drift": {
             "applicable": False,
             "reason": "image swap; temporal drift is W3 video",

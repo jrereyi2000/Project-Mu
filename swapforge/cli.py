@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 from forgecore.errors import BackendUnavailableError, IdentityPackError
-from swapforge import identity, image
+from swapforge import body, identity, image
 from swapforge.errors import DetectionError, ImageDecodeError
 
 
@@ -70,6 +70,13 @@ def _print_run_summary(run: dict) -> None:
         print(f"  - {reason}")
 
 
+def _head_scale_arg(value: str) -> float:
+    try:
+        return body.head_scale_cap(float(value))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="swapforge",
@@ -105,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="retain target jewellery for a female pack")
     p_swap.add_argument("--keep-target-hair", action="store_true",
                         help="retain target hair instead of pasting pack hair")
+    p_swap.add_argument("--head-scale", type=_head_scale_arg,
+                        default=image.DEFAULT_SETTINGS["head_scale"],
+                        help="maximum fitted head width in target face widths")
     p_swap.add_argument("--json", action="store_true", help="print JSON report")
 
     p_qa = sub.add_parser(
@@ -121,6 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="score with target jewellery kept for a female pack")
     p_qa.add_argument("--keep-target-hair", action="store_true",
                       help="score with target hair kept instead of pack hair")
+    p_qa.add_argument("--head-scale", type=_head_scale_arg,
+                        default=image.DEFAULT_SETTINGS["head_scale"],
+                        help="maximum fitted head width in target face widths")
     p_qa.add_argument("--json", action="store_true", help="print JSON result")
     return parser
 
@@ -133,6 +146,7 @@ def _settings_from_args(args: argparse.Namespace) -> dict:
         "keep_hat": bool(getattr(args, "keep_hat", False)),
         "keep_jewellery": bool(getattr(args, "keep_jewellery", False)),
         "keep_target_hair": bool(getattr(args, "keep_target_hair", False)),
+        "head_scale": args.head_scale,
     }
 
 
@@ -181,7 +195,8 @@ def main(argv: Optional[list[str]] = None, *,
                                restore_strength=image.DEFAULT_SETTINGS["restore_strength"],
                                keep_hat=args.keep_hat,
                                keep_jewellery=args.keep_jewellery,
-                               keep_target_hair=args.keep_target_hair))
+                               keep_target_hair=args.keep_target_hair,
+                               head_scale=args.head_scale))
         try:
             result = image.qa_image(
                 args.pack, args.target, args.out,
