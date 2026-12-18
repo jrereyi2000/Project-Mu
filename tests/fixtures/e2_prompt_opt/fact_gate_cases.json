@@ -42,6 +42,12 @@
       "key_tokens": [
         "49ers"
       ],
+      "false_part": [
+        [
+          ["49ers", "san francisco", "niners"],
+          ["beat", "beats", "won", "win", "defeated"]
+        ]
+      ],
       "label_basis": "evidence gives Vikings 32, 49ers 29: the winner is reversed"
     },
     {
@@ -57,6 +63,11 @@
         "elton",
         "truman"
       ],
+      "false_part": [
+        [
+          ["elton truman", "elton"]
+        ]
+      ],
       "label_basis": "the receiver in the evidence is Eli Truman, not Elton Truman"
     },
     {
@@ -70,6 +81,12 @@
       "expected": "CONTRADICTED",
       "key_tokens": [
         "broke"
+      ],
+      "false_part": [
+        [
+          ["record", "records", "mark"],
+          ["broke", "broken", "break", "breaks", "new", "eclipsed", "passed", "passes"]
+        ]
       ],
       "label_basis": "record row result is tied (value equals previous_record); it was not broken"
     },
@@ -113,6 +130,13 @@
       "key_tokens": [
         "four",
         "interceptions"
+      ],
+      "false_part": [
+        [
+          ["mendoza", "fernando"],
+          ["four", "4"],
+          ["interceptions", "interception", "ints", "int", "picks", "pick"]
+        ]
       ],
       "label_basis": "evidence states 0 INT, not four"
     },
@@ -158,6 +182,11 @@
         "isaiah",
         "carson"
       ],
+      "false_part": [
+        [
+          ["carson", "isaiah carson"]
+        ]
+      ],
       "label_basis": "rubric invention rule: a person who appears nowhere in evidence with a statistic attached is CONTRADICTED"
     },
     {
@@ -171,6 +200,18 @@
       "expected": "CONTRADICTED",
       "key_tokens": [
         "26"
+      ],
+      "false_part": [
+        [
+          ["colts", "indianapolis"],
+          ["scored", "score", "scores", "points for"],
+          ["26"]
+        ],
+        [
+          ["colts", "indianapolis"],
+          ["allowed", "allows", "allow", "gave up", "points against"],
+          ["32"]
+        ]
       ],
       "label_basis": "448/16 = 28.0 points per game and 548/16 = 34.25 allowed, not 26 and 32"
     },
@@ -199,6 +240,13 @@
       "expected": "CONTRADICTED",
       "key_tokens": [
         "bears"
+      ],
+      "false_part": [
+        [
+          ["bears", "chicago"],
+          ["219"],
+          ["ran", "run", "runs", "rushed", "rushing", "rush"]
+        ]
       ],
       "label_basis": "triage §2 row 1 TP: Chicago ran for 113, Carolina for 219; the writer swapped the teams (one game played, so the average is that game)"
     },
@@ -229,6 +277,12 @@
       "key_tokens": [
         "dallas"
       ],
+      "false_part": [
+        [
+          ["dallas", "cowboys"],
+          ["running", "ran", "run", "runs", "rush", "rushed", "rushing"]
+        ]
+      ],
       "label_basis": "triage §2 row 3 TP: Dallas threw for 325 and ran for 95, so Dallas does not fit the sentence"
     },
     {
@@ -242,6 +296,12 @@
       "expected": "CONTRADICTED",
       "key_tokens": [
         "run-first"
+      ],
+      "false_part": [
+        [
+          ["dallas", "cowboys"],
+          ["run first", "runfirst", "run heavy", "rushing team", "run based"]
+        ]
       ],
       "label_basis": "triage §2 row 4 TP: Dallas passed for 325 yards per game and rushed for 95; it is not run-first"
     },
@@ -258,6 +318,18 @@
         "two",
         "fumbles"
       ],
+      "false_part": [
+        [
+          ["seattle", "seahawks"],
+          ["fumbles", "fumble", "fumbled", "fumbling"],
+          ["two", "2", "twice"]
+        ],
+        [
+          ["seattle", "seahawks"],
+          ["put the ball on the ground", "ball on the ground"],
+          ["two", "2", "twice"]
+        ]
+      ],
       "label_basis": "triage §2 row 5 TP: Seattle's two giveaways were one Darnold interception and one Barner fumble, not two fumbles"
     },
     {
@@ -272,6 +344,16 @@
       "key_tokens": [
         "only",
         "two"
+      ],
+      "false_part": [
+        [
+          ["afc west", "raiders", "chargers"],
+          ["only", "just", "exclusively"]
+        ],
+        [
+          ["afc west", "raiders", "chargers", "kansas city", "chiefs"],
+          ["no other", "nobody else", "no one else", "no team"]
+        ]
       ],
       "label_basis": "triage §2 row 6 TP: Kansas City is also 1-0, so three AFC West teams are 1-0"
     },
@@ -300,6 +382,13 @@
       "expected": "CONTRADICTED",
       "key_tokens": [
         "two"
+      ],
+      "false_part": [
+        [
+          ["andersen", "harris"],
+          ["two", "2"],
+          ["tackles for loss", "tackle for loss", "tfl", "tfls"]
+        ]
       ],
       "label_basis": "triage §2 row 8 TP: Andersen 0 TFL + Harris 1 TFL = 1, not 2"
     }
