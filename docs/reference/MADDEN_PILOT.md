@@ -1374,6 +1374,42 @@ mid-iteration crash/relaunch: the iteration is void, the void names the repeat a
 unreadable `process` (PowerShell timing out) is unproven, not a second process: with `already_running: true`
 it passes a repeat 0 that passed.
 
+### 5.11 Seamless boot: pre-warming to pregame and the startup landing pointer (2026-12-18)
+
+Design and PC rehearsal: [`SEAMLESS_BOOT_PREWARM.md`](SEAMLESS_BOOT_PREWARM.md). The pipeline
+already knows the next game, so a prewarm arms on the game-preview key
+`(team, season, week, save sha256, pack fingerprint, presentation mode)` after a quiet period
+(or while Mu is hidden/absent) and runs the whole `boot-game --to pregame` path — pack, launch
+(default MMC, `--direct-exe` kept opt-in with its applied-pack proof and receipt), splash-helper
+dismissal, cold boot, save tile, hub verification, GAMEDAY → PLAY SEASON GAME → pregame card →
+`GAME_PREGAME_READY` — then stops looking, parks at READY and writes `prewarm_ready.json`. The
+Play click reveals that window (focus only; no launch, no key, no look) if the key still
+matches; a stale/failed key never reveals the old screen and falls back to the synchronous
+path. Measured on PC-1 with `Mu Base` on a fresh clone (`run 2026-12-18_0043_seamless_prewarm`):
+**150.9 s** start → READY (launch/process seen 46.0 s, first frame +15.5 s, cold boot to landing
++19.8 s, landing/list/re-entry +27.2 s, tile load +16.1 s, hub verify/hop +16.2 s, GAMEDAY → card
++6.1 s, card → READY +4.0 s), click focus 10.7 ms with Mu foreground (0.0 ms already
+foreground). **Focus steals interrupt on one desktop:** the driver refocuses Madden before every
+`look`/`key`; with a simulated Mu window returning every 3 s every return was stolen back at the
+next look (holds 0.28–4.15 s, median 0.92 s), and the launch itself moves foreground through
+tasklist/MMC/EA helper windows too. So the design requires a distinct desktop/seat, or a
+quiet/absence start plus a cooperative pause that never takes a look while Mu is foreground,
+and restoring focus when parking. The finished-feature bar is in the doc: click reveal ≤ 250 ms
+with zero keys/looks/launches, warm ≤ 180 s (≤ 420 s with pack apply), zero focus steals while
+Mu is foreground, stale key never revealed.
+
+Startup landing pointer: [`STARTUP_LANDING_POINTER.md`](STARTUP_LANDING_POINTER.md).
+`<install>\datapath` (consumed to `datapath.old`) picks the applied `ModData` pack; the
+last-save pointer is the first entry of the `RGGT` recent-franchise list in
+`Documents\Madden NFL 27\saves\PROFILE-MADDEN` (FBCHUNKS + zlib Blaze TDF): its `RGNI` save name
+and `RGST` pipe-delimited summary are what the `FRANCHISE_LANDING` LAST PLAYED/CONTINUE card
+draws. Proven by editing those strings between launches (`ADVMEM`/`Jaguars` →
+`PRWARM`/`Raiders`): landing OCR changed to `WEEK 3 VS RAIDERS` /
+`CAREER-TUNE-PRWARM-AUTOSAVE`, and a read-only resident-memory scan at landing found the same
+strings plus `PROFILE-MADDEN`/`datapath`/`ModData` in the process; the backup was restored
+byte-for-byte. `RGOR` is only a derived index (swapping it did not change the card); there is
+no fixed address — the signature is the `RGGT` list/strings in the profile.
+
 ## 6. Safety rules
 
 - **Space** is only pressed through `confirm_on`, only on labels in the screen's `confirm_ok`, and, where the highlight can be read, only with the highlight on that label. **Arrows** are read from the selection where the frame shows one. A screen may declare `unreadable_selection: stop` (today only `GAME_PREGAME_READY`): there an unreadable selection is re-read once and then stops the run before the first arrow — the target's own box being readable is not enough — because a blind press lands the cursor on whatever row happens to be next (M-1000 finding 2 pressed 12 Downs onto a pregame hand-over's ADVANCED SETTINGS, one Space from the settings menu). Every other screen keeps the measured blind press, because some selected rows never OCR: `QUIT_CONFIRM`'s NO is absent from Windows OCR on most captured quit frames and one Down is the measured way onto YES (audit-cp M-1052, 2026-11-13).
