@@ -68,11 +68,11 @@ pyproject.toml
 
 ## Waves
 
-- **W1 `faceforge-extract`** (builder): create `forgecore` IdentityPack schema and
-  move `likeness.py`/`style.py`/`likeness_hair.py`/`beauty_types.py` into
-  `faceforge/`; `tools/likeness.py` shim; golden prompt tests; no behavior change.
-- **W2 `swapforge-core`** (builder, after W1 freezes the contract): image swap on
-  InsightFace/FaceFusion local backend, identity gate enforcement, QA, CLI, one
+- **W1 `faceforge-extract`** — DONE `569a284e` (builder): `forgecore` schema and
+  `faceforge/` extraction, shims, golden prompts, no behavior change. 230 targeted
+  tests pass; CLI byte-identical; contract frozen.
+- **W2 `swapforge-core`** (builder, launched 2026-12-17): image swap on local
+  InsightFace `inswapper_128`, identity gate enforcement, QA, CLI, one captured
   fixture identity/target pair.
 - **W3** video: shot split, tracking, temporal pass, occlusion repair.
 - **W4** Mu adapter: profile/phone mapping and repository hooks.
