@@ -903,7 +903,10 @@ def in_place_media_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]
             continue
         norm = path.lower()
         if norm in rows:
-            continue
+            # A custom manifest may list a movie's chunk spec before its EBX spec; keep
+            # the owner's canonical `ebx_edit` row so qa.csv still requires both halves.
+            if rows[norm]["kind"] == "ebx_edit" or spec.kind != "ebx_edit":
+                continue
         rows[norm] = {
             "spec": spec.key,
             "kind": spec.kind,

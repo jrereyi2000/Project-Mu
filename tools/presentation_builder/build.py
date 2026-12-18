@@ -26,10 +26,14 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.3, §2.4, §2.5, and §5 U4:
 - ``run_build(...)``: drives validation, ``MmcHarness info`` preflight, staging,
   fresh-project assembly, export, header + preflight verification, and receipt /
   acceptance emission (or a pure ``dry_run=True`` plan with no disk/harness I/O).
+  Only after validation, `info` and staging pass does it move an existing mod and
+  its sibling receipt as a pair to `.previous` (rotating earlier `.previous` pairs
+  to numbered suffixes), so a refused early build never sidelines a good mod.
 - ``install_brief(...)``: refuses ``Mu Base`` unconditionally; in dry mode emits
   the Seat-1 ``CLAIM · Madden PC (Seat 1)`` install command + acceptance brief
   without touching ``Mods/`` or ``manager_config.json``; with ``apply=True``
-  delegates to ``tools.mod_builder.install.install``.
+  refuses a missing/corrupt/non-complete sibling receipt or a `fbmod_sha256`
+  mismatch and delegates to ``tools.mod_builder.install.install``.
 """
 
 from __future__ import annotations
@@ -1399,6 +1403,48 @@ def _harness_sha256() -> tuple[str, str | None]:
     return exe, None
 
 
+def _next_numbered_previous_paths(fbmod_path: Path, receipt_path: Path) -> tuple[Path, Path]:
+    """Return the next free numbered `.previous` pair used to rotate older backups."""
+    stem, suffix = fbmod_path.stem, fbmod_path.suffix
+    receipt_stem, receipt_suffix = receipt_path.stem, receipt_path.suffix
+    index = 1
+    while True:
+        numbered_fbmod = fbmod_path.with_name(f"{stem}.previous.{index}{suffix}")
+        numbered_receipt = receipt_path.with_name(
+            f"{receipt_stem}.previous.{index}{receipt_suffix}"
+        )
+        if not numbered_fbmod.exists() and not numbered_receipt.exists():
+            return numbered_fbmod, numbered_receipt
+        index += 1
+
+
+def _sideline_previous_build(fbmod_path: Path, receipt_path: Path) -> None:
+    """Move an existing mod and its receipt as a pair to `.previous` without overwriting.
+
+    N4 (audit-cp M-6188): the old `.previous` pair is rotated to `.previous.1`,
+    `.previous.2`, ... before a newer pair takes the `.previous` names, so repeated
+    builds never drop an earlier mod silently. The receipt moves beside its mod so a
+    refused rebuild leaves the old mod's receipt readable next to it.
+    """
+    if not fbmod_path.exists():
+        return
+    previous_fbmod = fbmod_path.with_name(f"{fbmod_path.stem}.previous{fbmod_path.suffix}")
+    previous_receipt = receipt_path.with_name(
+        f"{receipt_path.stem}.previous{receipt_path.suffix}"
+    )
+    if previous_fbmod.exists() or previous_receipt.exists():
+        numbered_fbmod, numbered_receipt = _next_numbered_previous_paths(
+            fbmod_path, receipt_path
+        )
+        if previous_fbmod.exists():
+            previous_fbmod.replace(numbered_fbmod)
+        if previous_receipt.exists():
+            previous_receipt.replace(numbered_receipt)
+    fbmod_path.replace(previous_fbmod)
+    if receipt_path.exists():
+        receipt_path.replace(previous_receipt)
+
+
 def run_build(
     *,
     manifest_path: str | Path | None = None,
@@ -1414,12 +1460,7 @@ def run_build(
     build_path = Path(build_dir) if build_dir is not None else DEFAULT_BUILD_DIR
     project_path = build_path / "mu_presentation.fbproject"
     fbmod_path = build_path / "mu_presentation.fbmod"
-    previous_fbmod_path = fbmod_path.with_name(f"{fbmod_path.stem}.previous{fbmod_path.suffix}")
     rejected_fbmod_path = fbmod_path.with_name(f"{fbmod_path.stem}.rejected{fbmod_path.suffix}")
-    # N1 (audit-cp M-6179): move any old artifact aside at build start so a failed or
-    # refused rebuild cannot leave the previous mod installable beside a refused receipt.
-    if not dry_run and fbmod_path.exists():
-        fbmod_path.replace(previous_fbmod_path)
 
     if manifest_path is not None:
         specs = load_manifest(manifest_path)
@@ -1556,6 +1597,11 @@ def run_build(
 
     build_path.mkdir(parents=True, exist_ok=True)
     (build_path / "work" / "readback").mkdir(parents=True, exist_ok=True)
+    # N1/N4 (audit-cp M-6179/M-6188): nothing moves until manifest validation, `info`
+    # and staging have passed; then move the old mod and receipt as a pair to `.previous`
+    # (rotating any older pair) so an early refusal never sidelines a good mod and a
+    # later refused rebuild keeps the old receipt readable beside its `.previous` mod.
+    _sideline_previous_build(fbmod_path, build_path / "build_receipt.json")
     # Delete any stale .fbproject so every build starts from a fresh vanilla graph.
     if project_path.exists():
         project_path.unlink()
@@ -1768,7 +1814,8 @@ def install_brief(
     if sibling_receipt.is_file():
         try:
             loaded = json.loads(sibling_receipt.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
+            # ValueError also covers UnicodeDecodeError from a non-UTF-8 receipt.
             loaded = None
             warning = (
                 f"sibling build_receipt.json could not be read ({exc}); cannot verify the mod "
@@ -1828,9 +1875,13 @@ def install_brief(
                     warnings.append(warning)
                     receipt_error = receipt_error or warning
     else:
-        warnings.append(
+        warning = (
             "no sibling build_receipt.json found; cannot verify the mod matches a complete build receipt"
         )
+        warnings.append(warning)
+        # N5 (audit-cp M-6188): absence of a receipt is not evidence; --apply refuses it
+        # like a corrupt or non-complete receipt (dry mode still reports the warning).
+        receipt_error = receipt_error or warning
 
     if apply and receipt_error is not None:
         raise mod_install.InstallError(f"refusing --apply: {receipt_error}")

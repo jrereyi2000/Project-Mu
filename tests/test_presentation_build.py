@@ -1211,11 +1211,14 @@ class TestAuditCp6160Fixes:
                 res = base_harness(cmd)
                 destination = str(res.get("destination") or "").strip().lower()
                 should_unflag = False
-                if cmd[0] in ("import-res", "import-cas"):
-                    if omit_norm is not None and destination == omit_norm:
-                        should_unflag = True
-                    if unflag_command is not None and unflag_command(cmd):
-                        should_unflag = True
+                if (
+                    cmd[0] in ("import-res", "import-cas")
+                    and omit_norm is not None
+                    and destination == omit_norm
+                ):
+                    should_unflag = True
+                if unflag_command is not None and unflag_command(cmd):
+                    should_unflag = True
                 if should_unflag:
                     res["original_identity_overwrite"] = False
                 return res
@@ -1259,6 +1262,31 @@ class TestAuditCp6160Fixes:
         assert "halftime_p" in acceptance
         assert "afternoon_cbs_fox_media" in acceptance
         assert "mnf_matchup_background" in acceptance
+
+    def test_qa_csv_marks_an_unflagged_original_identity_row_deferred(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6188 N3: the 17 original-identity rows honour the overwrite flag too."""
+        original = (
+            "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/"
+            "scorehud_mh_darktab_cbs"
+        )
+        assert original in ORIGINAL_IDENTITY_OVERWRITES
+        receipt = self._run_default_mocked(
+            tmp_path,
+            monkeypatch,
+            unflag_command=lambda c: (
+                c[0] in ("texture-clone", "import-texture")
+                and any(str(part).strip().lower() == original for part in c)
+            ),
+            build_name="orig_unflag",
+        )
+        with Path(receipt["qa_csv_path"]).open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        by_file = {row["file"].strip().lower(): row for row in rows}
+        assert len(rows) == 42
+        assert by_file[original]["status"] == pb_build.DEFERRED_STATUS
+        assert sum(1 for row in rows if row["status"] == "written") == 41
 
     def test_qa_csv_marks_an_unreported_media_path_not_written(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1730,6 +1758,18 @@ class TestInstallBrief:
 
         monkeypatch.setattr(mod_install, "install", _fake_install)
         mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_bytes = b"presentation-installable-bytes"
+        mod_path.write_bytes(mod_bytes)
+        (tmp_path / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": 275,
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(mod_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
         res = pb_build.install_brief(
             mod_path=mod_path,
             pack="Mu Test",
@@ -1758,9 +1798,22 @@ class TestInstallBrief:
             raise AssertionError("install must not run when preflight is not MATCH")
 
         monkeypatch.setattr(mod_install, "install", _forbid_install)
+        mod_bytes = b"presentation-preflight-bytes"
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(mod_bytes)
+        (tmp_path / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": 275,
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(mod_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
         with pytest.raises(mod_install.InstallError, match="refusing --apply"):
             pb_build.install_brief(
-                mod_path=tmp_path / "mu_presentation.fbmod",
+                mod_path=mod_path,
                 pack="Mu Test",
                 apply=True,
                 preflight_result={"verdict": verdict, "reasons": ["x"]},
@@ -1774,12 +1827,32 @@ class TestInstallBrief:
             raise AssertionError("install must not run without a MATCH preflight")
 
         monkeypatch.setattr(mod_install, "install", _forbid_install)
-        # No fbmod on disk => preflight.check_stamp reports NO_GAME_DATA, so --apply refuses
-        # rather than installing an unverified artifact.
+        mod_bytes = b"presentation-no-stamp-bytes"
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(mod_bytes)
+        (tmp_path / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": 275,
+                    "status": "complete",
+                    "fbmod_sha256": _sha256_bytes(mod_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
+        stamp_calls = []
+
+        def _no_game_data(path, info=None):
+            stamp_calls.append((path, info))
+            return {
+                "verdict": preflight.VERDICT_NO_GAME_DATA,
+                "reasons": ["no game data"],
+            }
+
+        monkeypatch.setattr(preflight, "check_stamp", _no_game_data)
         with pytest.raises(mod_install.InstallError, match="refusing --apply"):
-            pb_build.install_brief(
-                mod_path=tmp_path / "missing.fbmod", pack="Mu Test", apply=True
-            )
+            pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=True)
+        assert len(stamp_calls) == 1
 
 
 class TestRunBuildD35:
@@ -2211,6 +2284,426 @@ def test_validate_staged_receipt_checks_owned_generated_dds_tampering(tmp_path: 
     bad_spec = manifest_mod.AssetSpec(**{**spec.__dict__, "metadata": bad_meta})
     with pytest.raises(pb_build.BuildError, match="owned generated texture SHA-256 mismatch"):
         pb_build._validate_staged_receipt([bad_spec], {spec.key: entry})
+
+class TestAuditCp6188Followups:
+    """Offline regressions for audit-cp M-6188 (N3 tests, N4, N5 and report nits)."""
+
+    @staticmethod
+    def _write_ebx_dump(cmd: list[str]) -> None:
+        out = Path(cmd[2])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("{}", encoding="utf-8")
+
+    @classmethod
+    def _success_harness(cls, payload: bytes):
+        def _harness(cmd: list[str]) -> dict[str, Any]:
+            if cmd[0] == "ebx-dump":
+                cls._write_ebx_dump(cmd)
+            elif cmd[0] == "export-mod":
+                Path(cmd[2]).write_bytes(payload)
+            return {"ok": True}
+
+        return _harness
+
+    @classmethod
+    def _refusing_harness(cls):
+        from tools.mod_builder import harness as mod_harness
+
+        def _harness(cmd: list[str]) -> dict[str, Any]:
+            if cmd[0] == "import-cas":
+                raise mod_harness.HarnessError("simulated import-cas refusal")
+            if cmd[0] == "ebx-dump":
+                cls._write_ebx_dump(cmd)
+            return {"ok": True}
+
+        return _harness
+
+    @staticmethod
+    def _plant_mod_and_receipt(
+        build_dir: Path, mod_bytes: bytes, receipt: dict[str, Any]
+    ) -> tuple[Path, Path]:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        mod_path = build_dir / "mu_presentation.fbmod"
+        mod_path.write_bytes(mod_bytes)
+        receipt_path = build_dir / "build_receipt.json"
+        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        return mod_path, receipt_path
+
+    def test_dry_run_leaves_existing_mod_in_place_without_previous(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6188 N3: a dry run never sidelines an existing .fbmod."""
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "mini")
+        build_dir = tmp_path / "dry_previous"
+        old_bytes = b"EXISTING_MOD_BYTES"
+        old_receipt = {
+            "manifest_count": len(specs),
+            "status": "complete",
+            "fbmod_sha256": _sha256_bytes(old_bytes),
+        }
+        mod_path, receipt_path = self._plant_mod_and_receipt(
+            build_dir, old_bytes, old_receipt
+        )
+        old_receipt_text = receipt_path.read_text(encoding="utf-8")
+        pb_build.run_build(
+            manifest_path=manifest_path,
+            build_dir=build_dir,
+            assets_root=assets_root,
+            dry_run=True,
+        )
+        assert mod_path.read_bytes() == old_bytes
+        assert receipt_path.read_text(encoding="utf-8") == old_receipt_text
+        assert not (build_dir / "mu_presentation.previous.fbmod").exists()
+        assert not list(build_dir.glob("*.previous*"))
+
+    @pytest.mark.parametrize(
+        "failure", ["missing_manifest", "invalid_manifest", "ebx_readable_false"]
+    )
+    def test_early_build_failures_leave_existing_mod_and_receipt_untouched(
+        self, tmp_path: Path, failure: str
+    ):
+        """Audit-cp M-6188 N4: nothing moves before validation, info and staging pass."""
+        import copy
+
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "mini")
+        build_dir = tmp_path / failure
+        old_bytes = b"OLD_GOOD_MOD_BYTES"
+        old_receipt = {
+            "marker": "OLD_RECEIPT",
+            "manifest_count": len(specs),
+            "status": "complete",
+            "fbmod_sha256": _sha256_bytes(old_bytes),
+        }
+        mod_path, receipt_path = self._plant_mod_and_receipt(
+            build_dir, old_bytes, old_receipt
+        )
+        old_receipt_text = receipt_path.read_text(encoding="utf-8")
+        if failure == "missing_manifest":
+            with pytest.raises(FileNotFoundError):
+                pb_build.run_build(
+                    manifest_path=tmp_path / "does_not_exist_manifest.json",
+                    build_dir=build_dir,
+                    assets_root=assets_root,
+                    info_data=_make_info(),
+                )
+        elif failure == "invalid_manifest":
+            movie = next(
+                spec
+                for spec in specs
+                if spec.kind == "ebx_edit" and spec.asset_class == "movie"
+            )
+            bad_movie = copy.deepcopy(movie)
+            bad_movie.payload_sha256 = "not-a-sha"
+            bad_manifest = tmp_path / "invalid_manifest.json"
+            save_manifest([bad_movie], bad_manifest)
+            with pytest.raises(pb_build.BuildError, match="Manifest validation failed"):
+                pb_build.run_build(
+                    manifest_path=bad_manifest,
+                    build_dir=build_dir,
+                    assets_root=assets_root,
+                    info_data=_make_info(),
+                )
+        else:
+            with pytest.raises(pb_build.BuildVerificationError, match="ebx_readable"):
+                pb_build.run_build(
+                    manifest_path=manifest_path,
+                    build_dir=build_dir,
+                    assets_root=assets_root,
+                    info_data=_make_info(ebx_readable=False),
+                )
+        assert mod_path.read_bytes() == old_bytes
+        assert receipt_path.read_text(encoding="utf-8") == old_receipt_text
+        assert not list(build_dir.glob("*.previous*"))
+
+    def test_refused_rebuild_keeps_old_receipt_beside_previous_mod(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6188 N4: the old mod and its receipt move as a pair to `.previous`."""
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "mini")
+        build_dir = tmp_path / "refused_pair"
+        old_bytes = b"OLD_MOD_WITH_RECEIPT"
+        old_receipt = {
+            "marker": "OLD_RECEIPT",
+            "manifest_count": len(specs),
+            "status": "complete",
+            "fbmod_sha256": _sha256_bytes(old_bytes),
+        }
+        mod_path, receipt_path = self._plant_mod_and_receipt(
+            build_dir, old_bytes, old_receipt
+        )
+        with pytest.raises(pb_build.BuildError, match="import-cas"):
+            pb_build.run_build(
+                manifest_path=manifest_path,
+                build_dir=build_dir,
+                assets_root=assets_root,
+                harness_runner=self._refusing_harness(),
+                info_data=_make_info(),
+            )
+        assert not mod_path.exists()
+        assert (build_dir / "mu_presentation.previous.fbmod").read_bytes() == old_bytes
+        previous_receipt = build_dir / "build_receipt.previous.json"
+        assert previous_receipt.is_file()
+        assert json.loads(previous_receipt.read_text(encoding="utf-8"))["marker"] == "OLD_RECEIPT"
+        refused = json.loads(receipt_path.read_text(encoding="utf-8"))
+        assert refused["status"] == "refused"
+
+    def test_repeated_builds_rotate_previous_pair_without_dropping_a_mod(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6188 N4: GOOD then two more builds preserves every earlier mod."""
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "mini")
+        build_dir = tmp_path / "rotate"
+        old_bytes = b"OLD_MOD_BYTES"
+        old_receipt = {
+            "marker": "OLD_RECEIPT",
+            "manifest_count": len(specs),
+            "status": "complete",
+            "fbmod_sha256": _sha256_bytes(old_bytes),
+        }
+        self._plant_mod_and_receipt(build_dir, old_bytes, old_receipt)
+        good_a = _make_synthetic_fbmod_bytes(media_specs=specs, title="GOOD_A")
+        good_b = _make_synthetic_fbmod_bytes(media_specs=specs, title="GOOD_B")
+        assert good_a != good_b
+
+        receipt_a = pb_build.run_build(
+            manifest_path=manifest_path,
+            build_dir=build_dir,
+            assets_root=assets_root,
+            harness_runner=self._success_harness(good_a),
+            info_data=_make_info(),
+        )
+        assert receipt_a["status"] == "complete"
+        assert (build_dir / "mu_presentation.fbmod").read_bytes() == good_a
+        assert (build_dir / "mu_presentation.previous.fbmod").read_bytes() == old_bytes
+        assert (
+            json.loads((build_dir / "build_receipt.previous.json").read_text(encoding="utf-8"))[
+                "marker"
+            ]
+            == "OLD_RECEIPT"
+        )
+
+        receipt_b = pb_build.run_build(
+            manifest_path=manifest_path,
+            build_dir=build_dir,
+            assets_root=assets_root,
+            harness_runner=self._success_harness(good_b),
+            info_data=_make_info(),
+        )
+        assert receipt_b["status"] == "complete"
+        assert (build_dir / "mu_presentation.fbmod").read_bytes() == good_b
+        assert (build_dir / "mu_presentation.previous.fbmod").read_bytes() == good_a
+        assert (build_dir / "mu_presentation.previous.1.fbmod").read_bytes() == old_bytes
+        assert (
+            json.loads(
+                (build_dir / "build_receipt.previous.1.json").read_text(encoding="utf-8")
+            )["marker"]
+            == "OLD_RECEIPT"
+        )
+
+        with pytest.raises(pb_build.BuildError, match="import-cas"):
+            pb_build.run_build(
+                manifest_path=manifest_path,
+                build_dir=build_dir,
+                assets_root=assets_root,
+                harness_runner=self._refusing_harness(),
+                info_data=_make_info(),
+            )
+        assert not (build_dir / "mu_presentation.fbmod").exists()
+        assert (build_dir / "mu_presentation.previous.fbmod").read_bytes() == good_b
+        assert (build_dir / "mu_presentation.previous.1.fbmod").read_bytes() == old_bytes
+        assert (build_dir / "mu_presentation.previous.2.fbmod").read_bytes() == good_a
+        assert (
+            json.loads(
+                (build_dir / "build_receipt.previous.2.json").read_text(encoding="utf-8")
+            )["status"]
+            == "complete"
+        )
+        preserved = {path.read_bytes() for path in build_dir.glob("*.fbmod")}
+        assert {old_bytes, good_a, good_b} <= preserved
+
+    def test_write_qa_csv_movie_with_only_ebx_step_is_deferred(self, tmp_path: Path):
+        """Audit-cp M-6188 N3: a movie with no chunk step is never counted written."""
+        owner = "content/fmv/ig/high/bumper_nfl_tn_high"
+        rows = [
+            {
+                "spec": "mnf.movie_ebx.bumper_nfl_tn_high",
+                "kind": "ebx_edit",
+                "file": owner,
+                "original_path": owner,
+            }
+        ]
+        ebx_step = {
+            "verb": "import-cas",
+            "status": "ok",
+            "dest_asset": owner,
+            "command": ["import-cas", "--kind", "ebx"],
+            "result": {"original_identity_overwrite": True, "destination": owner},
+        }
+        split_by_owner = Path(pb_build.write_qa_csv(rows, [ebx_step], tmp_path / "only_ebx"))
+        with split_by_owner.open(encoding="utf-8", newline="") as handle:
+            assert list(csv.DictReader(handle))[0]["status"] == pb_build.DEFERRED_STATUS
+        chunk_step = {
+            "verb": "import-cas",
+            "status": "ok",
+            "dest_asset": owner + "#chunk:1eab2fd6-c7d4-71eb-3903-54276e5973ec",
+            "command": ["import-cas", "--kind", "chunk"],
+            "result": {"original_identity_overwrite": True, "destination": owner},
+        }
+        both = Path(
+            pb_build.write_qa_csv(rows, [ebx_step, chunk_step], tmp_path / "both_steps")
+        )
+        with both.open(encoding="utf-8", newline="") as handle:
+            assert list(csv.DictReader(handle))[0]["status"] == pb_build.OVERWRITE_WRITTEN
+
+    def test_custom_manifest_chunk_before_ebx_still_requires_both_halves(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6188 nit: owner row kind stays ebx_edit even when chunk lists first."""
+        specs = generate_default_manifest()
+        owner = "content/fmv/ig/high/bumper_nfl_tn_high"
+        chunk = next(
+            spec
+            for spec in specs
+            if spec.kind == "movie_chunk"
+            and spec.dest_asset.strip().lower().startswith(owner + "#chunk:")
+        )
+        ebx = next(
+            spec
+            for spec in specs
+            if spec.kind == "ebx_edit" and spec.dest_asset.strip().lower() == owner
+        )
+        ordered = [chunk, ebx] + [
+            spec for spec in specs if spec is not chunk and spec is not ebx
+        ]
+        rows = in_place_media_overwrites(ordered)
+        row = next(
+            item for item in rows if item["file"].strip().lower() == owner
+        )
+        assert row["kind"] == "ebx_edit"
+        ebx_step = {
+            "verb": "import-cas",
+            "status": "ok",
+            "dest_asset": owner,
+            "command": ["import-cas", "--kind", "ebx"],
+            "result": {"original_identity_overwrite": False, "destination": owner},
+        }
+        chunk_step = {
+            "verb": "import-cas",
+            "status": "ok",
+            "dest_asset": chunk.dest_asset,
+            "command": ["import-cas", "--kind", "chunk"],
+            "result": {"original_identity_overwrite": True, "destination": owner},
+        }
+        path = Path(pb_build.write_qa_csv([row], [ebx_step, chunk_step], tmp_path))
+        with path.open(encoding="utf-8", newline="") as handle:
+            assert list(csv.DictReader(handle))[0]["status"] == pb_build.DEFERRED_STATUS
+
+    def test_apply_refuses_partial_receipt_with_matching_sha(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6188 N3: a non-complete receipt is refused even when its SHA matches."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_bytes = b"presentation-partial-bytes"
+        mod_path.write_bytes(mod_bytes)
+        (tmp_path / "build_receipt.json").write_text(
+            json.dumps(
+                {
+                    "manifest_count": 275,
+                    "status": "partial",
+                    "fbmod_sha256": _sha256_bytes(mod_bytes),
+                }
+            ),
+            encoding="utf-8",
+        )
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=mod_path,
+                pack="Mu Test",
+                apply=True,
+                preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+            )
+        assert called == []
+
+    @pytest.mark.parametrize("receipt_bytes", [b"{not-json", b"not-utf8:\xff\xfe"])
+    def test_apply_refuses_corrupt_or_unreadable_receipt(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        receipt_bytes: bytes,
+    ):
+        """Audit-cp M-6188 N3 + nit: corrupt and non-UTF-8 receipts are clean refusals."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(b"presentation-bytes")
+        (tmp_path / "build_receipt.json").write_bytes(receipt_bytes)
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        dry = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
+        assert any("could not be read" in warning for warning in dry["warnings"])
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=mod_path,
+                pack="Mu Test",
+                apply=True,
+                preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+            )
+        assert called == []
+
+    def test_install_brief_no_sibling_receipt_warns_then_refuses_apply(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6188 N5: a missing sibling receipt warns in dry mode and refuses --apply."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(b"presentation-no-receipt-bytes")
+        dry = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
+        assert any(
+            "no sibling build_receipt.json" in warning for warning in dry["warnings"]
+        )
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        with pytest.raises(mod_install.InstallError, match="no sibling build_receipt.json"):
+            pb_build.install_brief(
+                mod_path=mod_path,
+                pack="Mu Test",
+                apply=True,
+                preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+            )
+        assert called == []
+
+    def test_apply_refuses_build_killed_after_export_in_fresh_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6188 N5: a fresh folder left with only a .fbmod is refused by --apply."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        mod_path.write_bytes(_make_synthetic_fbmod_bytes())
+        called = []
+        monkeypatch.setattr(
+            mod_install,
+            "install",
+            lambda *a, **k: called.append((a, k)) or {"mod": "FAKE"},
+        )
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=mod_path,
+                pack="Mu Test",
+                apply=True,
+                preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+            )
+        assert called == []
+
 
 class TestCliMain:
     def test_cli_manifest_json_and_out(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
