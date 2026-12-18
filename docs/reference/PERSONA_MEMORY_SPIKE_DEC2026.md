@@ -1,10 +1,13 @@
 # Spike 9 — Persona State, Typed Memory Provenance and Eval Slice (P1/P3/P5)
 
-**Date:** 2026-12-17 (audit fixes 2026-12-18; recheck fixes 2026-12-18)
+**Date:** 2026-12-17 (audit fixes 2026-12-18; recheck fixes 2026-12-18; JR policy answers M-6245, 2026-12-18)
 **Session:** `spike-p1p3p5-memory` (`deepseek-v4.1-flash`, offline), HANDOFF M-5738 from `orchestrator-19`, implementing
 Spike 9 in `docs/reference/WRITING_FRONTIER_RESEARCH_DEC2026.md` §6/§9 (M-5618); first audit fixes by
-`fix-p1p3p5-memory` from audit-cp verdict **M-5799** (1 HIGH, 10 MED, 7 LOW), and recheck fixes by
-`fix2-persona-memory` (HANDOFF M-5980) from audit-cp recheck **M-5930** (12/18 closed, 6 MED, 5 LOW, no HIGH).
+`fix-p1p3p5-memory` from audit-cp verdict **M-5799** (1 HIGH, 10 MED, 7 LOW), recheck fixes by
+`fix2-persona-memory` (HANDOFF M-5980) from audit-cp recheck **M-5930** (12/18 closed, 6 MED, 5 LOW, no HIGH),
+and JR's persona-memory policy answers implemented by `persona-memory-policy` (HANDOFF M-6245: across-week takes are
+history where the newest stands, outlook/focus/relationships carry across seasons, same-person accounts are one
+opinion identity sharing one consistent take history).
 **Scope:** additive offline prototype, tests and fixtures only. No PC/Madden/save/PostgreSQL write, no paid API, no live
 model call, no new dependency. No production module (`agent_memory.py`, `relationships.py`, `personas.py`,
 `opinion_desk.py`, configs or migrations) was edited; the new modules have no production caller and their feature flags
@@ -28,7 +31,10 @@ production code calls `enabled()`.
    with the same key **at or before the update's date**; when no earlier entry exists, the earliest later same-key entry
    without a supersedes link is linked to the backfill, so all insertion orders leave one active version at every week
    (`W2 <- W3 <- W7`; 0 of 24 permutations fail in all three layers and across seasons). Same content on the same date is
-   a no-op (reruns do not fork the chain); a backdated explicit supersede of a later entry is refused. Verified is only
+   a no-op (reruns do not fork the chain); a backdated explicit supersede of a later entry is refused. Reads are
+   as-of before the publication week: **outlook, focus and relationships carry across seasons** (an entry from any
+   earlier `(season, week)` stays visible until superseded, so a season's week-1 read does not reset them), while
+   `graded_picks` and `change_notes` remain same-season as-of reads. Verified is only
    allowed for ledger-sourced `graded_picks` (`source="graded_ledger"`), and a real boolean; loaded entries with a
    non-boolean or non-ledger flag render OPINION. One active entry per non-empty graded ref: a PENDING/None entry never
    outranks a result, an identical result is a no-op, and a changed result supersedes.
@@ -56,17 +62,23 @@ production code calls `enabled()`.
    output. Reads keep the before-publication-week rule and validate `season`/`week` (a `None` or zero week raises).
    CertMem-style resolution returns `certain`, `opinion`, `conflicted`, `stale_dependency` or `unknown_dependency`,
    propagating dependency state with an iterative walk (long chains do not hit recursion limits; conflicted/unknown
-   dependencies and dependency cycles are never certain). Repeated TAKES collapse to the newest only when every active
-   take has the same non-zero lean; older same-lean takes stay as history and render prints their count. Opposing leans
-   conflict; takes with missing/zero/mixed leans stay all visible under an explicit `[UNRESOLVED: no consistent lean]`
-   marker instead of dropping the older side. Supersede cycles resolve `conflicted` and render a non-empty marker naming
-   the count of conflict groups with no active record. `MemoryVault.query` resolves the account's full visible record
-   set first, then selects groups, so a kind/subject filter cannot hide a superseder or dependency; superseders inherit
-   the subject, explicit keys are found by subject, and multiple matches are reported (`status="multiple"`,
-   `matches`/`keys`) rather than silently picking one. `MemoryVault` registers `account_id -> person_key`; loaded records
-   go through the same owner, person, link, verified and poisoning checks as writes (including a backdated supersede
-   refusal and re-screening a raw poisoned record); returned records are copies; same-content reruns are idempotent
-   no-ops and unknown vs foreign ids give the same error. Every caller string is screened on a matching copy (NFKC,
+   dependencies and dependency cycles are never certain). Repeated TAKES on the same subject across weeks (any lean,
+   including missing/zero/mixed) are history where the newest stands: older takes move to history and render prints the
+   count not shown (`[+N older take(s) not shown]`). A true same-window (same season and week) opposing non-zero lean
+   pair stays unresolved conflict with all sides visible. Supersede cycles resolve `conflicted` and render a non-empty
+   marker naming the count of conflict groups with no active record. `MemoryVault.query` resolves the account's full
+   visible record set first, then selects groups, so a kind/subject filter cannot hide a superseder or dependency;
+   superseders inherit the subject, explicit keys are found by subject, and multiple matches are reported
+   (`status="multiple"`, `matches`/`keys`) rather than silently picking one. `MemoryVault` registers
+   `account_id -> person_key`; **a person's accounts are one opinion identity sharing one consistent take history**
+   (reads/resolve/query/render pool every account registered to the same person by default; different people stay
+   strictly isolated; `allow_person_scope` remains for API compatibility but does not split a person; **no
+   account-vs-account supersession** — an explicit `supersedes`/`depends_on` pointer and record-id lookup stay inside
+   the writing account, and a newer take from another account of the same person stands through history ordering, not
+   a cross-account link). Loaded records go through the same owner, person, link, verified and poisoning checks as
+   writes (including a backdated supersede refusal, a cross-account link refusal and re-screening a raw poisoned
+   record); returned records are copies; same-content reruns are idempotent no-ops and unknown vs foreign ids give the
+   same error. Every caller string is screened on a matching copy (NFKC,
    casefold then confusable folding, CR/NEL→space, invisible/ZWJ-between-letters dropped, Hangul fillers→space; broader
    ignore/disregard/override/new-instruction/exfiltration patterns and narrow role/heading rules that do not quarantine
    normal football prose), while stored/rendered text keeps the caller's names, fractions, scripts, emoji ZWJ and
@@ -116,7 +128,9 @@ production code calls `enabled()`.
   supersede works for every insertion order (backfill older than everything links the earliest later same-key entry with
   no supersedes; same content on the same date is a no-op). One active entry per non-empty graded `ref`: PENDING/None
   never outranks a result, identical result is a no-op, changed result supersedes; empty-ref results all survive.
-- Reads: `visible_entries`, `resolve_layer` -> active/history/conflicts (both verify the identity hash). Outlooks with
+- Reads: `visible_entries`, `resolve_layer` -> active/history/conflicts (both verify the identity hash). Outlook,
+  focus and relationships use cross-season as-of visibility (`(entry.season, entry.week) < (season, week)`) and carry
+  into a new season's week 1; graded picks and change notes keep same-season `week < W`. Outlooks with
   key `""` are checked for conflicts; change notes and empty-ref graded picks are not treated as competing versions.
 - Render: `render_state_block(state, season=, week=, tags=, subjects=, max_chars=1200, include_identity=True)`.
   Layer order is fixed (outlook, focus, relationships, graded_picks, change_notes); per-layer caps: outlook 1, focus 3,
@@ -136,11 +150,16 @@ production code calls `enabled()`.
   Supersedes requires a non-empty `change_note`; verified/opinion rules above; text capped at 280 (`TAKE`/`PREDICTION`)
   or 600 (`PRESS_MEMORY`); all strings flattened/sanitised and poisoning flags recorded.
 - `as_of_visible`, `owner_matches`, `resolve_records(records, season=, week=)`, `render_memory_block(records,
-  account_id=, person_key=, season=, week=, max_chars=1200, allow_person_scope=False, max_items_per_kind=8, tags=,
+  account_id=, person_key=, season=, week=, max_chars=1200, allow_person_scope=True, max_items_per_kind=8, tags=,
   subjects=)`. `resolve_records` groups include `quarantined` ids and propagate dependency status transitively.
+  Repeated TAKES across weeks (or across same-person accounts) collapse to newest history; only a same-season-and-week
+  opposing non-zero lean pair conflicts.
 - `MemoryVault(accounts, records=None)`: `.register`, `.write(...)`, `.read(...)`, `.resolve(...)`, `.query(...)`,
-  `.render(...)`. Read default is strict per-account isolation; `allow_person_scope=True` includes same-`person_key`
-  accounts only. `read`/`resolve`/`query`/`render` validate `season >= 0`/`week >= 1` (None/0 raise). All returned
+  `.render(...)`. Reads default to the whole person: accounts sharing one `person_key` are one opinion identity and
+  share one consistent take history, while different people stay strictly isolated (`allow_person_scope` is kept for
+  API compatibility). No account-vs-account supersession: an explicit `supersedes`/`depends_on` link must target the
+  same `account_id`, and listed records with cross-account links are refused on load. `read`/`resolve`/`query`/`render`
+  validate `season >= 0`/`week >= 1` (None/0 raise). All returned
   records are copies. A same-content rerun returns the stored record; an explicit id belonging to another account and
   unknown/foreign link targets all raise the same `IsolationError`. `render` labels verified facts `VERIFIED FACT` and
   opinions `OPINION`, includes week/source/speaker/confidence, `[changed: ...]` on a superseding take, the
@@ -209,18 +228,20 @@ EPA/DVOA in a fan voice. Fixture facts are now week-plausible (Bills 4-1 at week
 Bayless/Barnwell voice regexes match `frauds`, `regressed` and `45%`, `hot_skip` is a distinct synthetic radio pundit
 (not Skip Bayless), and `held_factuality_good_beat` no longer invents a locker-room quote.
 
-Tests in `tests/test_persona_memory_spike.py` (143 passed after M-5930 regressions; 79 before them; offline, no DB/network/model):
+Tests in `tests/test_persona_memory_spike.py` (146 passed after M-6245 policy regressions; 143 after M-5930 regressions;
+79 before them; offline, no DB/network/model):
 - P1: default-off flag, identity immutability/hash/tamper detection (incl. reads), copy-on-write, provenance/field/
   reserved-field validation, supersede history with as-of reads, future updates/supersedes not leaking back (incl.
-  cross-season week 8), backdated backfills in all three layers, explicit backdated supersede refused, identity-first
-  and relevance order with omission markers, character budget/truncation/tiny-budget markers, atomic conflict caps and
-  budget sweeps, same-key outlook conflicts, PENDING->CORRECT graded supersede and empty-ref results, every rendered
-  field injection/sanitisation, int-key slider JSON round trip.
+  cross-season carry and no future-season leak), backdated backfills in all three layers, explicit backdated supersede
+  refused, identity-first and relevance order with omission markers, character budget/truncation/tiny-budget markers,
+  atomic conflict caps and budget sweeps, same-key outlook conflicts, PENDING->CORRECT graded supersede and empty-ref
+  results, every rendered field injection/sanitisation, int-key slider JSON round trip.
 - P3: typed record validation/truncation, verified-source rule table and load path, before-publication-week reads,
   supersedes/version/change-note as-of resolution, backdated supersede refusal and rerun idempotence, CertMem conflict/
-  cycle, transitive stale/conflicted/unknown dependencies and dependency cycles, same-lean history vs opposing conflict,
-  query-by-key/subject/kind agreement and multiple matches, prediction/press sections, strict per-account/same-person
-  opt-in isolation, loaded-record owner/person/link/poison validation and JSON round trip, returned-copy immutability,
+  cycle, transitive stale/conflicted/unknown dependencies and dependency cycles, across-week newest-stands history vs
+  same-window opposing-lean conflict, query-by-key/subject/kind agreement and multiple matches, prediction/press
+  sections, same-person shared history by default and strict different-person isolation, no account-vs-account
+  supersession, loaded-record owner/person/link/poison validation and JSON round trip, returned-copy immutability,
   no id oracle, poisoning variant/false-positive tables, quarantined superseder not certain + withheld reporting,
   render-budget/caps conflict-atomic sweeps, 270 wrong-guess zero-leak probe, week validation.
 - P5: full fixture scoring, individual scorers (word/suffix/ordered-score/claim factuality, all-of must_include,
@@ -295,7 +316,13 @@ outputs, blank-as-unanswered, case-id/category/isolation checks and per-account/
 regex, label and fixture corrections (recomputed 11/18, mean 0.6157); M10 verified-source/kind backing rules; LOWs:
 commit trailer noted in the fix commit, tiny-budget markers, identity hash checks + slider key normalisation and
 limitation documented, no-effect flag documented, idempotent reruns/no id oracle, week validation, test holes closed.
-Still open for JR (the builder did not guess final policy beyond the audit-suggested safe defaults): whether repeated
-same-lean takes should be history or conflict (currently history, newest stands, older count shown), whether persona
-layers should carry across seasons (currently per-season as-of reads), and whether one person's two accounts can
-replace each other's takes (person scope remains opt-in and cannot resolve conflicts).
+**JR policy answers (2026-12-18, HANDOFF M-6245) — implemented by `persona-memory-policy`:**
+1. Repeated/several takes on one team across weeks = history where the newest stands (not a conflict; history count kept
+   as `[+N older take(s) not shown]`); a true same-season-and-week opposing non-zero lean pair remains unresolved
+   conflict with all sides shown.
+2. Outlook, focus and relationships carry across seasons (a new season's week-1 read does not reset them); graded picks
+   and change notes stay per-season as-of reads.
+3. A person's two accounts are one consistent opinion identity sharing one take history (reads/resolve/query/render
+   pool same-person accounts by default; the newer take stands per #1), with no account-vs-account supersession (an
+   explicit supersedes/depends_on link stays inside the writing account).
+The flags remain OFF and no production caller imports either module.

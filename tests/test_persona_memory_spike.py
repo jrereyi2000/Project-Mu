@@ -127,10 +127,13 @@ class TestPersonaState:
         at8 = ps.render_state_block(state, season=5, week=8)
         assert "Week 2 view." in at6 and "Week 7 view." not in at6
         assert "Week 7 view." in at8 and "Week 2 view." not in at8
-        # a different season does not see this season's layers (including week 8 after the season boundary)
-        assert "Week 2 view." not in ps.render_state_block(state, season=6, week=2)
+        # outlook carries across seasons: a later season sees the latest prior-season view, never a superseded one
+        assert "Week 7 view." in ps.render_state_block(state, season=6, week=2)
         assert "Week 2 view." not in ps.render_state_block(state, season=6, week=8)
-        assert "Week 7 view." not in ps.render_state_block(state, season=6, week=8)
+        assert "Week 7 view." in ps.render_state_block(state, season=6, week=8)
+        # an earlier season than an update never sees it (no future leak backwards across the boundary)
+        state = ps.set_outlook(state, "Season 7 view.", season=7, week=2, source="editor")
+        assert "Season 7 view." not in ps.render_state_block(state, season=6, week=8)
 
     def test_identity_first_and_relevance_order_with_omission_marker(self):
         state = fresh_state()
@@ -243,15 +246,29 @@ class TestMemoryProvenance:
         assert "[changed: I was wrong: they fixed the line.]" in rendered6
 
     def test_conflict_semantics_do_not_pick_a_winner(self):
+        # Across weeks a changed take is history where the newest stands, not a conflict.
         vault = self.vault()
         vault.write("acct_a", "TAKE", "Buy the Bills.", season=5, week=2, source="TWEET", subject_type="team",
                     subject_id=1, lean=1)
         vault.write("acct_a", "TAKE", "Sell the Bills.", season=5, week=4, source="TWEET", subject_type="team",
                     subject_id=1, lean=-1)
         group = vault.query("acct_a", season=5, week=6, key="TAKE:team:1")
-        assert group["status"] == "conflicted" and group["certain"] is False and group["conflict"] is True
-        assert len(group["active"]) == 2
+        assert group["status"] == "opinion" and group["conflict"] is False
+        assert [r["text"] for r in group["active"]] == ["Sell the Bills."]
+        assert [r["text"] for r in group["history"]] == ["Buy the Bills."]
         block = vault.render("acct_a", season=5, week=6)
+        assert "CONFLICT" not in block and "Sell the Bills." in block and "Buy the Bills." not in block
+        assert "+1 older take(s) not shown" in block
+        # A true same-window (same season and week) opposing non-zero lean pair stays unresolved conflict.
+        same_window = self.vault()
+        same_window.write("acct_a", "TAKE", "Buy the Bills.", season=5, week=4, source="TWEET",
+                          subject_type="team", subject_id=1, lean=1)
+        same_window.write("acct_a", "TAKE", "Sell the Bills.", season=5, week=4, source="TWEET",
+                          subject_type="team", subject_id=1, lean=-1)
+        conflict = same_window.query("acct_a", season=5, week=6, key="TAKE:team:1")
+        assert conflict["status"] == "conflicted" and conflict["certain"] is False and conflict["conflict"] is True
+        assert len(conflict["active"]) == 2
+        block = same_window.render("acct_a", season=5, week=6)
         assert "CONFLICT (unresolved versions" in block
         assert "Buy the Bills." in block and "Sell the Bills." in block
 
@@ -310,7 +327,9 @@ class TestMemoryProvenance:
                             subject_type="team", subject_id=1)
         assert vault.read("acct_b", season=5, week=6) == []
         assert vault.render("acct_b", season=5, week=6) == ""
-        assert vault.read("acct_a2", season=5, week=6) == []             # same person, strict per-account default
+        # same person's accounts are one opinion identity sharing one consistent history by default
+        assert len(vault.read("acct_a2", season=5, week=6)) == 1
+        assert vault.read("acct_a2", season=5, week=6)[0]["account_id"] == "acct_a"
         assert len(vault.read("acct_a2", season=5, week=6, allow_person_scope=True)) == 1
         assert vault.read("acct_a2", season=5, week=6, allow_person_scope=True)[0]["account_id"] == "acct_a"
         assert vault.read("unknown_account", season=5, week=6) == []
@@ -813,7 +832,7 @@ class TestAuditDependencyAndCapsM3M4:
 
     def test_p3_conflict_caps_never_show_one_side(self):
         vault = mp.MemoryVault({"a": "pa"})
-        vault.write("a", "TAKE", "Buy the Bills.", season=5, week=2, source="ARTICLE", subject_type="team",
+        vault.write("a", "TAKE", "Buy the Bills.", season=5, week=4, source="ARTICLE", subject_type="team",
                     subject_id=1, lean=1)
         vault.write("a", "TAKE", "Sell the Bills.", season=5, week=4, source="ARTICLE", subject_type="team",
                     subject_id=1, lean=-1)
@@ -873,7 +892,7 @@ class TestAuditConflictDetectionM5:
 
     def test_p3_opposite_lean_still_conflicts(self):
         vault = mp.MemoryVault({"a": "pa"})
-        vault.write("a", "TAKE", "Buy.", season=5, week=2, source="ARTICLE", subject_type="team", subject_id=1,
+        vault.write("a", "TAKE", "Buy.", season=5, week=4, source="ARTICLE", subject_type="team", subject_id=1,
                     lean=1)
         vault.write("a", "TAKE", "Sell.", season=5, week=4, source="ARTICLE", subject_type="team", subject_id=1,
                     lean=-1)
@@ -1363,6 +1382,8 @@ class TestAuditRecheckM5930M1InsertionOrders:
 
 class TestAuditRecheckM5930M5Orders:
     def test_p3_takes_without_lean_show_or_count_the_older_take(self):
+        # Across weeks every take (any lean, including missing/zero/opposing) is history: the newest stands
+        # and the older take is counted, never a conflict or a silent drop.
         for leans in ((None, None), (0, 1), (0, -1), (None, 1), (1, -1)):
             vault = mp.MemoryVault({"a": "pa"})
             vault.write("a", "TAKE", "Buy the Bills.", season=5, week=2, source="ARTICLE",
@@ -1371,15 +1392,19 @@ class TestAuditRecheckM5930M5Orders:
                         subject_type="team", subject_id=1, lean=leans[1])
             group = vault.resolve("a", season=5, week=6)[0]
             block = vault.render("a", season=5, week=6)
-            assert "Buy the Bills." in block and "Sell the Bills." in block, leans
-            assert group["status"] in ("opinion", "certain", "conflicted")
-        # same-lean history prints a count of takes not shown
+            assert group["conflict"] is False and group["status"] in ("opinion", "certain"), leans
+            assert [r["text"] for r in group["active"]] == ["Sell the Bills."], leans
+            assert [r["text"] for r in group["history"]] == ["Buy the Bills."], leans
+            assert group["collapsed_history"] == 1, leans
+            assert "Sell the Bills." in block and "Buy the Bills." not in block, leans
+            assert "CONFLICT" not in block and "+1 older take(s) not shown" in block, leans
+        # repeated takes print the count of older takes not shown
         vault = mp.MemoryVault({"a": "pa"})
         for week in (2, 3, 4):
             vault.write("a", "TAKE", f"Still in on the Bills {week}", season=5, week=week, source="ARTICLE",
                         subject_type="team", subject_id=1, lean=1)
         block = vault.render("a", season=5, week=6)
-        assert "older same-lean take(s) not shown" in block and "+2" in block
+        assert "older take(s) not shown" in block and "+2" in block
 
     def test_p1_graded_results_one_active_and_no_false_conflict(self):
         sequences = [
@@ -1722,3 +1747,125 @@ class TestAuditRecheckM5930N2N3N4N5:
         assert "10/18" in doc and "0.6018" in doc and "0.5222" in doc
         assert "11/18" in doc and "0.6157" in doc
         assert "8-4" in doc or "8–4" in doc
+
+
+# ---------------------------------------------------- JR 2026-12-18 persona-memory policy answers (M-6245) ---
+
+class TestPersonaMemoryPolicyM6245:
+    def test_p3_across_week_takes_are_history_newest_stands_same_window_conflict(self):
+        vault = mp.MemoryVault({"a": "pa"})
+        vault.write("a", "TAKE", "W2: Buy the Bills.", season=5, week=2, source="ARTICLE",
+                    subject_type="team", subject_id=1, lean=1)
+        vault.write("a", "TAKE", "W3: Still buying the Bills.", season=5, week=3, source="ARTICLE",
+                    subject_type="team", subject_id=1, lean=1)
+        vault.write("a", "TAKE", "W4: Sell the Bills.", season=5, week=4, source="ARTICLE",
+                    subject_type="team", subject_id=1, lean=-1)
+        group = vault.query("a", season=5, week=6, key="TAKE:team:1")
+        assert group["status"] == "opinion" and group["conflict"] is False and group["certain"] is False
+        assert [r["text"] for r in group["active"]] == ["W4: Sell the Bills."]
+        assert [r["text"] for r in group["history"]] == ["W2: Buy the Bills.", "W3: Still buying the Bills."]
+        assert group["collapsed_history"] == 2
+        block = vault.render("a", season=5, week=6)
+        assert "W4: Sell the Bills." in block and "W2: Buy the Bills." not in block
+        assert "CONFLICT" not in block and "+2 older take(s) not shown" in block
+
+        # same window (same season and week), opposing non-zero leans stay a true conflict with all sides shown
+        win = mp.MemoryVault({"a": "pa"})
+        win.write("a", "TAKE", "Buy.", season=5, week=4, source="ARTICLE", subject_type="team", subject_id=1,
+                  lean=1)
+        win.write("a", "TAKE", "Sell.", season=5, week=4, source="ARTICLE", subject_type="team", subject_id=1,
+                  lean=-1)
+        conflict = win.query("a", season=5, week=6, key="TAKE:team:1")
+        assert conflict["status"] == "conflicted" and conflict["conflict"] is True
+        assert {r["text"] for r in conflict["active"]} == {"Buy.", "Sell."}
+        rendered = win.render("a", season=5, week=6)
+        assert "CONFLICT" in rendered and "Buy." in rendered and "Sell." in rendered
+
+    def test_p3_same_person_accounts_are_one_consistent_take_history(self):
+        vault = mp.MemoryVault({"col": "skip_person", "radio": "skip_person", "other": "other_person"})
+        first = vault.write("col", "TAKE", "Column: Buy the Bills.", season=5, week=2, source="ARTICLE",
+                            subject_type="team", subject_id=1, lean=1)
+        # the person's other account reads the shared history by default (no opt-in needed)
+        assert [r["record_id"] for r in vault.read("radio", season=5, week=5)] == [first["record_id"]]
+        assert vault.read("radio", season=5, week=5, allow_person_scope=True)[0]["account_id"] == "col"
+        assert "Column: Buy the Bills." in vault.render("radio", season=5, week=5)
+        # the newer take from the second account stands; the older account's take is counted history, no conflict
+        second = vault.write("radio", "TAKE", "Radio: Sell the Bills.", season=5, week=4, source="TWEET",
+                             subject_type="team", subject_id=1, lean=-1)
+        assert second["account_id"] == "radio" and second["person_key"] == "skip_person"
+        for account in ("col", "radio"):
+            group = vault.query(account, season=5, week=6, key="TAKE:team:1")
+            assert group["status"] == "opinion" and group["conflict"] is False
+            assert [r["text"] for r in group["active"]] == ["Radio: Sell the Bills."]
+            assert [r["text"] for r in group["history"]] == ["Column: Buy the Bills."]
+            assert group["collapsed_history"] == 1
+            rendered = vault.render(account, season=5, week=6)
+            assert "Radio: Sell the Bills." in rendered and "Column: Buy the Bills." not in rendered
+            assert "CONFLICT" not in rendered and "+1 older take(s) not shown" in rendered
+        # a different person stays strictly isolated even on the same subject
+        assert vault.read("other", season=5, week=6) == []
+        vault.write("other", "TAKE", "Other person: Buy the Bills.", season=5, week=5, source="ARTICLE",
+                    subject_type="team", subject_id=1, lean=1)
+        assert [r["account_id"] for r in vault.read("col", season=5, week=6)] == ["col", "radio"]
+        # no account-vs-account supersession: explicit supersedes links stay inside the writing account
+        with pytest.raises(mp.IsolationError):
+            vault.write("radio", "TAKE", "Replace column take.", season=5, week=7, source="TWEET",
+                        supersedes=first["record_id"], change_note="x")
+        # loaded cross-account same-person supersedes links are refused as well
+        raw_col = copy.deepcopy(vault.read("col", season=5, week=7)[0])
+        assert raw_col["account_id"] == "col"
+        raw_cross = mp.make_record(
+            "TAKE", "Cross-account link", account_id="radio", person_key="skip_person", season=5, week=5,
+            source="ARTICLE", subject_type="team", subject_id=1, supersedes=first["record_id"],
+            change_note="x", record_id="cross-link")
+        with pytest.raises(mp.IsolationError):
+            mp.MemoryVault({"col": "skip_person", "radio": "skip_person"},
+                           records=[copy.deepcopy(first), raw_cross])
+        # same person's two accounts in the same week with opposing leans is still a same-window conflict
+        win = mp.MemoryVault({"col": "skip_person", "radio": "skip_person"})
+        win.write("col", "TAKE", "Column Buy.", season=5, week=4, source="ARTICLE", subject_type="team",
+                  subject_id=1, lean=1)
+        win.write("radio", "TAKE", "Radio Sell.", season=5, week=4, source="TWEET", subject_type="team",
+                  subject_id=1, lean=-1)
+        conflict = win.query("radio", season=5, week=6, key="TAKE:team:1")
+        assert conflict["status"] == "conflicted" and conflict["conflict"] is True
+        assert {r["text"] for r in conflict["active"]} == {"Column Buy.", "Radio Sell."}
+        rendered = win.render("col", season=5, week=6)
+        assert "CONFLICT" in rendered and "Column Buy." in rendered and "Radio Sell." in rendered
+
+    def test_p1_outlook_focus_relationships_carry_across_seasons(self):
+        state = fresh_state()
+        state = ps.set_outlook(state, "S5 view", season=5, week=10, source="editor")
+        state = ps.set_focus(state, "BUF", text="S5 focus", season=5, week=10, source="editor")
+        state = ps.set_relationship(state, "team", 1, trust=0.3, evidence="S5 rel", tags=["RIVAL"],
+                                    season=5, week=10, source="relationships")
+        state = ps.record_graded_result(state, "S5 pick", season=5, week=10, result="CORRECT", ref="p1")
+        state = ps.add_change_note(state, "S5 note", season=5, week=10, source="editor")
+        # Week 1 of the next season does not reset outlook/focus/relationships.
+        for layer, expected_text in (("outlook", "S5 view"), ("focus", "S5 focus")):
+            assert [e["text"] for e in ps.resolve_layer(state, layer, season=6, week=1)["active"]] == [expected_text]
+        rel = ps.resolve_layer(state, "relationships", season=6, week=1)["active"]
+        assert [e["evidence"] for e in rel] == ["S5 rel"]
+        carried = ps.render_state_block(state, season=6, week=1)
+        assert "S5 view" in carried and "S5 focus" in carried and "team:1" in carried
+        # Graded picks and change notes stay per-season as-of reads (do not leak into next season week 1).
+        assert ps.resolve_layer(state, "graded_picks", season=6, week=1)["active"] == []
+        assert ps.resolve_layer(state, "change_notes", season=6, week=1)["active"] == []
+        # A new-season update supersedes the carried entry; the prior season read still sees the old one.
+        next_state = ps.set_outlook(state, "S6 view", season=6, week=2, source="editor")
+        next_state = ps.set_focus(next_state, "BUF", text="S6 focus", season=6, week=2, source="editor")
+        next_state = ps.set_relationship(next_state, "team", 1, trust=0.9, evidence="S6 rel", tags=["RIVAL"],
+                                         season=6, week=2, source="relationships")
+        assert [e["text"] for e in ps.resolve_layer(next_state, "outlook", season=6, week=1)["active"]] == ["S5 view"]
+        assert [e["text"] for e in ps.resolve_layer(next_state, "outlook", season=6, week=3)["active"]] == ["S6 view"]
+        assert [e["text"] for e in ps.resolve_layer(next_state, "focus", season=6, week=3)["active"]] == ["S6 focus"]
+        assert [e["evidence"] for e in
+                ps.resolve_layer(next_state, "relationships", season=6, week=3)["active"]] == ["S6 rel"]
+        # Earlier-season reads never see the future-season supersedes.
+        assert [e["text"] for e in ps.visible_entries(next_state, "outlook", season=5, week=11)] == ["S5 view"]
+        assert [e["text"] for e in ps.resolve_layer(next_state, "focus", season=5, week=11)["active"]] == ["S5 focus"]
+        assert [e["evidence"] for e in
+                ps.resolve_layer(next_state, "relationships", season=5, week=11)["active"]] == ["S5 rel"]
+        rendered_next = ps.render_state_block(next_state, season=6, week=3)
+        assert "S6 view" in rendered_next and "S6 focus" in rendered_next and "team:1: trust +0.90" in rendered_next
+        assert "S5 view" not in rendered_next and "S5 focus" not in rendered_next

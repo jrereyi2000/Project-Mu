@@ -18,7 +18,9 @@ appended rather than editing history. A layer entry may ``supersede`` an earlier
 update helpers default to superseding the latest active entry at or before the update's date with the same key,
 so history records evolution and a backdated backfill slots into an existing chain instead of forking it).
 Reads are **as of before the publication week** — the same ``week < W`` rule as ``newsroom/agent_memory.py`` — so
-regenerating an old week cannot see a later update or a future supersede.
+regenerating an old week cannot see a later update or a future supersede. Outlook, focus and relationships carry
+across seasons (an entry from any earlier ``(season, week)`` stays visible and a week-1 read does not reset them);
+graded picks and change notes remain per-season as-of reads.
 
 Every caller-supplied string is flattened and sanitised at write and every interpolated field again at render,
 so a field cannot forge a new prompt line or heading. ``render_state_block`` turns a state into a prompt block by
@@ -39,6 +41,7 @@ SCHEMA_VERSION = "persona-state-v1"
 
 IDENTITY = "identity"
 MUTABLE_LAYERS = ("outlook", "focus", "relationships", "graded_picks", "change_notes")
+CROSS_SEASON_LAYERS = ("outlook", "focus", "relationships")
 LAYERS = (IDENTITY,) + MUTABLE_LAYERS
 CONFIDENCE_LEVELS = ("low", "medium", "high")
 FOCUS_KINDS = ("focus", "grudge", "watch")
@@ -475,8 +478,21 @@ def update_layer(state: dict, layer: str, fields: dict, *, season: int, week: in
 
 # --------------------------------------------------------------------------------------------- reads ---
 
+def _entry_visible(entry: dict, layer: str, season: int, week: int) -> bool:
+    """Before-publication-week visibility: outlook/focus/relationships carry across seasons; graded picks and
+    change notes stay per-season as-of reads."""
+    if layer in CROSS_SEASON_LAYERS:
+        return (int(entry["season"]), int(entry["week"])) < (season, week)
+    return entry["season"] == season and entry["week"] < week
+
+
 def visible_entries(state: dict, layer: str, *, season: int, week: int) -> list:
-    """Entries visible strictly before the publication week (same season) and not yet superseded by a visible entry."""
+    """Entries visible before the publication point and not yet superseded by a visible entry.
+
+    Outlook, focus and relationships carry across seasons: an earlier season's entry stays visible until a
+    newer visible entry supersedes it (so a season's week 1 read does not reset them). Graded picks and change
+    notes remain same-season as-of reads.
+    """
     if layer == IDENTITY:
         raise PersonaStateError("read the identity root with assert_identity/identity_digest")
     if layer not in MUTABLE_LAYERS:
@@ -484,7 +500,7 @@ def visible_entries(state: dict, layer: str, *, season: int, week: int) -> list:
     assert_identity(state)
     season, week = _week_pair(season, week)
     entries = state["layers"][layer]
-    visible = [e for e in entries if e["season"] == season and e["week"] < week]
+    visible = [e for e in entries if _entry_visible(e, layer, season, week)]
     superseded = {e.get("supersedes") for e in visible if e.get("supersedes")}
     return [e for e in visible if e["id"] not in superseded]
 
@@ -498,7 +514,7 @@ def resolve_layer(state: dict, layer: str, *, season: int, week: int) -> dict:
     assert_identity(state)
     season, week = _week_pair(season, week)
     entries = state["layers"][layer]
-    visible = [e for e in entries if e["season"] == season and e["week"] < week]
+    visible = [e for e in entries if _entry_visible(e, layer, season, week)]
     superseded_ids = {e.get("supersedes") for e in visible if e.get("supersedes")}
     active = [e for e in visible if e["id"] not in superseded_ids]
     history = [e for e in visible if e["id"] in superseded_ids]
@@ -548,7 +564,11 @@ def _entry_relevance(entry: dict, tags: set, subjects: set, season: int, week: i
     subject_hits = len(entry_subjects & subjects)
     tag_hits = len(entry_tags & tags)
     score = LAYER_PRIORITY.get(layer, 1) + subject_hits * 4 + tag_hits * 2
-    age = max(0, week - int(entry.get("week", 0)))
+    entry_season, entry_week = int(entry.get("season", season)), int(entry.get("week", 0))
+    if entry_season == season:
+        age = max(0, week - entry_week)
+    else:
+        age = max(1, (season - entry_season) * 24 + week - entry_week)
     score += max(0.0, 1.0 - age / 10.0)
     if _entry_is_verified(layer, entry):
         score += 0.25

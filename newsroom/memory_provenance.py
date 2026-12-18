@@ -26,15 +26,20 @@ Conflict semantics (CertMem-style, arXiv:2612.24625): a memory is returned with 
   conflicted         opposing active versions for the same key (for TAKES, opposing non-zero lean), or a cycle
   stale_dependency   the record or a transitive dependency was superseded, conflicted or changed
   unknown_dependency a dependency (or a transitive dependency) is not visible as of this week
-Repeated agreeing TAKES (same non-zero lean) are kept as history (the newest stands) instead of a false conflict.
+Repeated TAKES on the same subject across weeks (regardless of lean) are history where the newest stands
+(older takes are counted as history, not a conflict). A true same-window (same season and week) opposing
+non-zero lean pair stays conflicted with both sides visible.
 A conflicted or stale group never silently picks a winning version; the prompt block lists the unresolved
 versions with an explicit CONFLICT marker (future supersedes do not leak: an update recorded after the
 publication week is invisible to an earlier read, so the prior version remains active).
 
 Isolation and poisoning guards:
   * MemoryVault registers accounts -> person keys. Writes are forced to the registered owner; supersedes and
-    depends_on pointers and reads never cross accounts. Same-person reads (existing Skip Bayless two-account
-    behaviour) are opt-in via ``allow_person_scope=True``; the default is strict per-account isolation. Loaded
+    depends_on pointers never cross accounts. Same-person accounts (e.g. existing Skip Bayless two-account
+    behaviour) are one opinion identity sharing one consistent take history: reads, resolve, query and render
+    pool every account registered to the person by default (``allow_person_scope`` is kept for API compatibility
+    and does not split a person), while different people stay strictly isolated. There is no account-vs-account
+    supersession link (an explicit supersedes pointer must stay inside the writing account). Loaded
     records go through the same owner, link, verified-source and poisoning checks as writes, and every API
     returns copies rather than live references.
   * Every caller-supplied string is screened (NFKC-normalised, confusables folded, Cf/C1/control characters
@@ -528,11 +533,15 @@ def as_of_visible(record: dict, season: int, week: int) -> bool:
         return False
 
 
-def owner_matches(record: dict, account_id: str, person_key: str = None, allow_person_scope: bool = False) -> bool:
-    """Per-account isolation predicate. Same-person reads are opt-in only (existing multi-account writers)."""
+def owner_matches(record: dict, account_id: str, person_key: str = None, allow_person_scope: bool = True) -> bool:
+    """Isolation predicate: own records plus same-person records (a person's accounts are one opinion identity).
+
+    Different people never match. ``allow_person_scope`` is retained for API compatibility; a person's accounts
+    always share one consistent history.
+    """
     if record.get("account_id") == account_id:
         return True
-    if allow_person_scope and person_key and record.get("person_key") == person_key:
+    if person_key and record.get("person_key") == person_key:
         return True
     return False
 
@@ -564,24 +573,23 @@ def _has_supersedes_cycle(r: dict, by_id: dict) -> bool:
 def _apply_same_lean_history(active: list) -> tuple:
     """Return `(effective_active, extra_history, conflict, unresolved_no_lean)` for active group members.
 
-    Repeated TAKES collapse to the newest only when every active take has the same non-zero lean; those older
-    takes stay as history and are counted at render. Opposing non-zero leans conflict and all sides are shown.
-    Takes with no consistent non-zero lean (missing/zero/mixed leans) stay all active and are marked unresolved
-    instead of silently dropping the older side.
+    TAKES are one consistent history: repeated takes on the same subject across weeks — and across accounts of
+    the same person — collapse to the newest, with the older ones kept as counted history. Only a true
+    same-window (same season and week) opposing non-zero lean pair is a conflict, with both sides kept visible.
+    Missing/zero/mixed leans never manufacture a conflict: the newest take stands and the older ones are history.
+    Non-TAKE records with the same key still conflict when more than one is active.
     """
     if len(active) <= 1:
         return list(active), [], False, False
     if all(r.get("kind") == "TAKE" for r in active):
-        leans = [r.get("lean") for r in active]
-        plus = any(lean == 1 for lean in leans)
-        minus = any(lean == -1 for lean in leans)
-        if plus and minus:
-            return list(active), [], True, False
-        nonzero = 1 if plus else (-1 if minus else 0)
-        if nonzero and all(lean == nonzero for lean in leans):
-            ordered = sorted(active, key=lambda r: (r["season"], r["week"], r["version"], r["record_id"]))
-            return [ordered[-1]], ordered[:-1], False, False
-        return list(active), [], False, True
+        by_window = {}
+        for rec in active:
+            by_window.setdefault((rec.get("season"), rec.get("week")), set()).add(rec.get("lean"))
+        for leans in by_window.values():
+            if 1 in leans and -1 in leans:
+                return list(active), [], True, False
+        ordered = sorted(active, key=lambda r: (r["season"], r["week"], r["version"], r["record_id"]))
+        return [ordered[-1]], ordered[:-1], False, False
     return list(active), [], True, False
 
 
@@ -609,7 +617,7 @@ def resolve_records(records: list, *, season: int, week: int) -> list:
             key = _supersedes_key(r, all_by_id)
             quarantined_by_key.setdefault(key, []).append(r["record_id"])
 
-    # First pass: group membership, cycles and effective active entries (same-lean TAKES collapse to newest).
+    # First pass: group membership, cycles and effective active entries (TAKES collapse to newest as history).
     group_state = {}
     for key in sorted(groups):
         members = sorted(groups[key], key=lambda r: (r["season"], r["week"], r["version"], r["record_id"]))
@@ -636,7 +644,7 @@ def resolve_records(records: list, *, season: int, week: int) -> list:
 
     def _init_frame(k):
         st = group_state[k]
-        if st["cycle"] or st["lean_conflict"] or (len(st["active"]) > 1 and not st.get("unresolved_no_lean")):
+        if st["cycle"] or st["lean_conflict"] or len(st["active"]) > 1:
             return {"key": k, "base": "conflicted", "pending": [], "idx": 0, "terminal": "conflicted"}
         if not st["active"]:
             return {"key": k, "base": "unknown", "pending": [], "idx": 0, "terminal": "unknown"}
@@ -799,7 +807,7 @@ def _tiny_truncate(out: str, max_chars: int, *, identity_dropped: bool = False) 
 
 
 def render_memory_block(records: list, *, account_id: str, person_key: str = None, season: int, week: int,
-                        max_chars: int = DEFAULT_MAX_CHARS, allow_person_scope: bool = False,
+                        max_chars: int = DEFAULT_MAX_CHARS, allow_person_scope: bool = True,
                         max_items_per_kind: int = DEFAULT_MAX_ITEMS_PER_KIND, tags=(), subjects=()) -> str:
     """Render a compact, isolated, as-of-week memory block for one account. Empty string when nothing is visible.
 
@@ -843,8 +851,6 @@ def render_memory_block(records: list, *, account_id: str, person_key: str = Non
             score += max(0.0, 1.0 - max(0, week - int(rec["week"])) / 10.0)
             score += 0.25 if _record_is_verified(rec) else 0.0
             prefix = ""
-            if group.get("unresolved_no_lean"):
-                prefix += "[UNRESOLVED: no consistent lean] "
             if group["status"] in ("stale_dependency", "unknown_dependency"):
                 prefix += f"[UNSETTLED: {group['status'].replace('_', ' ')}] "
             line = prefix + _record_line(rec, forced_conflict=is_conflict)
@@ -920,7 +926,7 @@ def render_memory_block(records: list, *, account_id: str, person_key: str = Non
     if inactive_conflict_groups:
         parts.append(f"[unresolved {inactive_conflict_groups} conflict group(s) with no active record]")
     if shown_collapsed:
-        parts.append(f"[+{shown_collapsed} older same-lean take(s) not shown]")
+        parts.append(f"[+{shown_collapsed} older take(s) not shown]")
     if withheld_note:
         parts.append(withheld_note)
     out = "\n\n".join(p for p in parts if p)
@@ -945,7 +951,10 @@ class MemoryVault:
     """Per-account memory store with provenance, conflict resolution and poisoning guards.
 
     accounts is a mapping ``account_id -> person_key`` (or ``{"person_key": ...}``). Writes are only accepted for
-    registered accounts and always take the registered owner; reads default to strict per-account isolation.
+    registered accounts and always take the registered owner. Accounts registered to the same person are one
+    opinion identity and share one consistent read/take history; different people stay strictly isolated.
+    Explicit supersedes/depends_on links and record-id lookups stay inside the writing account (no
+    account-vs-account supersession).
     """
 
     def __init__(self, accounts: dict = None, records: list = None):
@@ -1184,8 +1193,8 @@ class MemoryVault:
         return copy.deepcopy(rec)
 
     def read(self, account_id: str, *, season: int, week: int, kind: str = None, subject_type: str = None,
-             subject_id=None, include_quarantined: bool = False, allow_person_scope: bool = False) -> list:
-        """As-of-week records visible to `account_id` only (or the same person's accounts when opted in)."""
+             subject_id=None, include_quarantined: bool = False, allow_person_scope: bool = True) -> list:
+        """As-of-week records visible to `account_id` and every account of the same person (never another person)."""
         season, week = _validate_window(season, week)
         aid = str(account_id or "").strip()
         if aid not in self.accounts:
@@ -1208,7 +1217,7 @@ class MemoryVault:
             out.append(copy.deepcopy(rec))
         return sorted(out, key=lambda r: (r["season"], r["week"], r["version"], r["record_id"]))
 
-    def resolve(self, account_id: str, *, season: int, week: int, allow_person_scope: bool = False) -> list:
+    def resolve(self, account_id: str, *, season: int, week: int, allow_person_scope: bool = True) -> list:
         season, week = _validate_window(season, week)
         groups = resolve_records(self.read(account_id, season=season, week=week,
                                            include_quarantined=True,
@@ -1216,7 +1225,7 @@ class MemoryVault:
         return copy.deepcopy(groups)
 
     def query(self, account_id: str, *, season: int, week: int, key: str = None, subject_type: str = None,
-              subject_id=None, kind: str = None, allow_person_scope: bool = False) -> dict:
+              subject_id=None, kind: str = None, allow_person_scope: bool = True) -> dict:
         """Resolve all visible records first, then select a group, so a superseder/dependency filter cannot hide
         a conflict or make a take look like an unknown dependency. Multiple matches are flagged, never silently
         reduced to one."""
@@ -1267,7 +1276,7 @@ class MemoryVault:
         return {**copy.deepcopy(matches[0]), "found": True, "multiple": False}
 
     def render(self, account_id: str, *, season: int, week: int, max_chars: int = DEFAULT_MAX_CHARS,
-               allow_person_scope: bool = False, max_items_per_kind: int = DEFAULT_MAX_ITEMS_PER_KIND,
+               allow_person_scope: bool = True, max_items_per_kind: int = DEFAULT_MAX_ITEMS_PER_KIND,
                tags=(), subjects=()) -> str:
         season, week = _validate_window(season, week)
         return render_memory_block(self.records, account_id=account_id, person_key=self.accounts.get(account_id),
