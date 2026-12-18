@@ -17,7 +17,7 @@ from newsroom.roster_moves import (brief_block, cap_line, is_starter_rank, new_t
 from newsroom.local_portfolio import PRIMER as LOCAL_PRIMER, plan_local_portfolio
 from newsroom.season_landscape import (REGULAR_SEASON_FINAL_WEEK, division_standings,
                                        head_coach_lines, head_coaches, records_by_team)
-from newsroom import agent_memory, fact_gate, personas as persona_lib
+from newsroom import agent_memory, fact_gate, fact_gate_agreement, personas as persona_lib
 from newsroom import media_guard
 from newsroom.article_jobs import ArticleJob, reserve_feed_ids, run_article_jobs
 from newsroom.playoff_overrides import find_active_override, normalize_temporal_mode, validate_playoff_overrides
@@ -2455,6 +2455,10 @@ If you need specific stats, use your database tools before producing your final 
         `validate` is the article type's structural check (R5a F5): a rewrite that breaks it is
         discarded like one that made the article worse.
         """
+        # F4 dispatcher seam: `fact_gate` below delegates every attribute to the real module except
+        # `.check`, which goes through `fact_gate_agreement.maybe_check` (flag off = the unchanged
+        # `fact_gate.check`; flag on = two-reader agreement).
+        fact_gate = fact_gate_agreement.dispatcher_gate()
         # R4's switch. Unset or "1" means the correction pass runs; 0/off/false means judge and flag only.
         rewrite_disabled = (not rewrite_allowed or
                             os.environ.get("FACT_GATE_REWRITE", "").strip().lower() in ("0", "off", "false"))
@@ -2479,6 +2483,13 @@ If you need specific stats, use your database tools before producing your final 
             print(f"⚠️  [FACT GATE] skipped: {gate.get('skipped')}")
             return "skipped", None, text
 
+        def _gate_extras(gate_result: dict) -> dict:
+            """Additive agreement payload keys, only when the result carries them (flag off = none)."""
+            if not any(k in (gate_result or {})
+                       for k in ("certificates", "evidence_ledger", "agreement")):
+                return {}
+            return fact_gate_agreement.payload_extras(gate_result)
+
         model = gate.get("model")
         first_counts = dict(gate.get("counts") or {})
         first_contradicted = int(first_counts.get("CONTRADICTED") or 0)
@@ -2494,10 +2505,12 @@ If you need specific stats, use your database tools before producing your final 
         first_truncation = dict(gate.get("truncation") or {})
         first_provenance = list(gate.get("quote_provenance") or [])
         first_grounding = dict(gate.get("grounding") or {})
+        first_extras = _gate_extras(gate)
         attempts = [{"counts": first_counts, "model": model, "truncated": first_truncated}]
         kept, kept_counts, kept_claims = text, first_counts, list(gate.get("claims") or [])
         kept_truncated, kept_truncation = first_truncated, first_truncation
         kept_provenance, kept_grounding = first_provenance, first_grounding
+        kept_extras = first_extras
         # `rewritten` means the published text IS the rewrite (adopted), not that one was attempted:
         # a discarded, empty or failed rewrite leaves the original in place, and the payload must say so
         # (R5a F5). `rewrite_attempted` records the attempt separately.
@@ -2543,7 +2556,14 @@ If you need specific stats, use your database tools before producing your final 
                     second_counts = dict(second.get("counts") or {})
                     attempts.append({"counts": second_counts, "model": second.get("model"),
                                      "truncated": bool(second.get("truncated"))})
-                    adopted = int(second_counts.get("CONTRADICTED") or 0) < first_contradicted
+                    # A re-check CONTRADICTED drop caused only by a second-reader disagreement
+                    # downgrade is not evidence the rewrite corrected the article (F4).
+                    second_disagreements = sum(
+                        1 for c in (second.get("claims") or [])
+                        if isinstance(c, dict) and c.get("guard") == "two_reader_disagreement")
+                    second_effective = (int(second_counts.get("CONTRADICTED") or 0)
+                                        + second_disagreements)
+                    adopted = second_effective < first_contradicted
                     broken = []
                     if adopted and validate is not None:
                         # A rewrite that breaks a stored-shape article is not a correction (R5a F5).
@@ -2560,6 +2580,7 @@ If you need specific stats, use your database tools before producing your final 
                         kept_truncation = dict(second.get("truncation") or {})
                         kept_provenance = list(second.get("quote_provenance") or [])
                         kept_grounding = dict(second.get("grounding") or {})
+                        kept_extras = _gate_extras(second)
                         rewritten = True
             else:
                 print("   -> The rewrite returned no text; the contradicting article stands (flagged).")
@@ -2581,11 +2602,16 @@ If you need specific stats, use your database tools before producing your final 
             # Additive keys (triage §6.3/§6.4; PROJECT_SPEC §7.3): the draft's contradicted claims and
             # the checker's cut state. Nothing the frontend reads today changes.
             "claims_first": first_claims,
-            # What the machine rule removed: a CONTRADICTED claim the per-game guard downgraded is
-            # no longer in `claims`, so the payload must carry it or the downgrade is invisible
-            # (triage §6.4). The checker's own verdict rides on each item.
-            "guarded": [{"claim": c.get("claim"), "evidence": c.get("evidence")}
-                        for c in kept_claims if c.get("guard") == "per_game"],
+            # What the machine rule removed: a CONTRADICTED claim the per-game guard or the
+            # two-reader disagreement guard downgraded is no longer in `claims`, so the payload must
+            # carry it (F4); per-game entries keep their old shape and two-reader entries name their
+            # guard. The checker's own verdict rides on each item.
+            "guarded": [
+                {**{"claim": c.get("claim"), "evidence": c.get("evidence")},
+                 **({"guard": c.get("guard")} if c.get("guard") != "per_game" else {})}
+                for c in kept_claims
+                if c.get("guard") in ("per_game", "two_reader_disagreement")
+            ],
             "truncated": kept_truncated,
             "truncation": kept_truncation,
             "attempts": attempts,
@@ -2598,7 +2624,13 @@ If you need specific stats, use your database tools before producing your final 
             # deterministic identity/record/quote findings for the published text.
             "quote_provenance": kept_provenance,
             "grounding": kept_grounding,
+            **kept_extras,
         }
+        two_reader_guarded = [c for c in kept_claims
+                              if c.get("guard") == "two_reader_disagreement"]
+        if two_reader_guarded:
+            print(f"   [FACT GATE] {len(two_reader_guarded)} claim(s) downgraded by "
+                  "two_reader_disagreement (second reader disagreed; kept as UNSUPPORTED)")
         mark = "⚠️ " if status == "flagged" else "✅"
         print(f"{mark} [FACT GATE] {status}: {kept_contradicted} contradicted claim(s) kept of "
               f"{first_contradicted} found")

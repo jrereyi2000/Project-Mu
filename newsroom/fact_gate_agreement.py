@@ -20,15 +20,24 @@ Rules preserved from the existing gate:
 
 - **Deterministic findings stay hard.** Groundedness findings (quote provenance, identity, records,
   G1 scores/stats/standings/awards/injuries/transactions) are never sent to the second reader and are
-  never downgraded. A deterministic finding that duplicates an LLM claim marks that claim hard too.
+  never downgraded. A deterministic finding that duplicates an LLM claim marks that claim hard too,
+  matching ``fact_gate.merge_grounding_findings``' own rule: equal claim norm OR quote containment in
+  either direction (empty norms never match).
 - **Two readers only on LLM ``CONTRADICTED`` claims.** A clean article makes no second-reader call.
-  The second reader is one extra call per flagged article (claims batched, claim-scoped prompt).
+  The second reader is one extra call per flagged article (claims batched, claim-scoped prompt,
+  numbered ids). Replies are matched by ``id`` and compatible text, never by position; a missing,
+  duplicate-conflicting, incompatible or unreadable reply is ``second_reader_unavailable`` (fail-open
+  keeps the first verdict) for that claim, counted per claim in ``agreement.unavailable``.
 - **Fail-open.** A checker outage still returns the skipped shape. A second-reader outage (no client,
   transport error, unparsable answer) keeps the first reader's verdict and records
-  ``second_reader_unavailable`` rather than hiding a possible real contradiction or raising. An
-  explicit second-reader disagreement (``SUPPORTED``/``UNSUPPORTED``) downgrades the claim to
-  ``UNSUPPORTED`` with ``checker_verdict: "CONTRADICTED"`` and ``guard: "two_reader_disagreement"``,
-  so ``rewrite_prompt`` and the dispatcher's rewrite flow no longer see it.
+  ``second_reader_unavailable`` rather than hiding a possible real contradiction or raising. Only an
+  exact ``SUPPORTED``/``UNSUPPORTED`` (after stripping punctuation/markdown) downgrades the claim to
+  ``UNSUPPORTED`` with ``checker_verdict: "CONTRADICTED"`` and
+  ``guard: "two_reader_disagreement"``, so ``rewrite_prompt`` and the dispatcher's rewrite flow no
+  longer see it.
+- **Certificates index the shown window.** Evidence spans are verified against
+  ``fact_gate.window_evidence_detail(evidence)[0]`` (the window the checker actually saw), with token
+  boundaries on exact matches and numeric tokens keeping their sign and decimal point.
 - **Off by default for production callers.** ``fact_gate.check`` is untouched; ``maybe_check`` only
   runs agreement when ``FACT_GATE_TWO_READER`` is ``1``/``on``/``true``/``yes``.
 """
@@ -60,13 +69,31 @@ _CATEGORY_CHECK_TYPE = {
     "transaction": "transaction",
 }
 
-# Structured `key: value` / `key=value` and underscore-key space forms in evidence quotes.
+# Shared rules: the second reader must carry the same grounding rules as the first (F3). These exact
+# strings are subtests of fact_gate.build_rubric() (asserted by the test suite).
+SHARED_READER_RULES = (
+    fact_gate.ROOKIE_RULE,
+    'a head coach may be quoted ONLY word for word from a press conference transcript in the '
+    'evidence (`press_conference` or `get_press_conference`).',
+    'every "record", "all-time record" or "most ever" claim must match the record book in the '
+    'evidence (the reconciled value, never a stale book_value).',
+    'Never use outside knowledge about real NFL players or teams; this league is fictional.',
+)
+
+# Structured `key: value` / `key=value` and underscore-key space forms in evidence quotes. A value
+# keeps a W-L pair (`12-5`) together instead of reading the hyphen as a minus sign (F6).
+_VALUE = r"-?\d[\d,]*(?:\.\d+)?(?:-\d[\d,]*(?:\.\d+)?)?"
 _KEYED_NUMBER = re.compile(
-    r"([A-Za-z_][A-Za-z0-9_]*)\s*[\"']?\s*[:=]\s*[\"']?\s*(-?\d[\d,]*(?:\.\d+)?)")
+    rf"([A-Za-z_][A-Za-z0-9_]*)\s*[\"']?\s*[:=]\s*[\"']?\s*({_VALUE})")
 _SPACED_KEY_NUMBER = re.compile(
-    r"\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\s+(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
-_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
-_TOKEN = re.compile(r"[A-Za-z0-9]+")
+    rf"\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\s+({_VALUE})", re.IGNORECASE)
+# A digit-hyphen-digit is a pair, never a negative sign: a minus sign is only read when it starts a
+# number (not immediately after a word character or decimal point).
+_NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+# Normalised span tokens keep numeric signs and decimal points intact; commas stay separators so
+# `won 1 204` still matches `won 1,204`.
+_TOKEN = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?|[A-Za-z0-9]+")
+_SECOND_VERDICTS = frozenset({"SUPPORTED", "CONTRADICTED", "UNSUPPORTED"})
 
 # Evidence quotes the checker uses as a marker instead of an evidence span.
 _NON_SPAN_PREFIXES = (
@@ -112,6 +139,22 @@ class EvidenceIndex:
         for i, (token, _start, _end) in enumerate(self.tokens):
             self._by_first.setdefault(token, []).append(i)
 
+    def _exact_span(self, candidate: str):
+        """First exact occurrence with token boundaries at both alphanumeric ends (F8)."""
+        start = 0
+        while True:
+            idx = self.evidence.find(candidate, start)
+            if idx < 0:
+                return None
+            end = idx + len(candidate)
+            left_ok = (idx == 0 or not candidate[0].isalnum()
+                       or not self.evidence[idx - 1].isalnum())
+            right_ok = (end == len(self.evidence) or not candidate[-1].isalnum()
+                        or not self.evidence[end].isalnum())
+            if left_ok and right_ok:
+                return idx, end
+            start = idx + 1
+
     def span(self, quote: str) -> dict:
         text = str(quote or "").strip()
         if not text:
@@ -126,10 +169,11 @@ class EvidenceIndex:
         for candidate in candidates:
             if not candidate:
                 continue
-            idx = self.evidence.find(candidate)
-            if idx >= 0:
+            found = self._exact_span(candidate)
+            if found is not None:
+                idx, end = found
                 return {"status": "verified", "verified": True, "match": "exact",
-                        "quote_status": "verified", "start": idx, "end": idx + len(candidate),
+                        "quote_status": "verified", "start": idx, "end": end,
                         "span": candidate}
         q_tokens = [m.group(0).lower() for m in _TOKEN.finditer(text)]
         if not q_tokens:
@@ -150,12 +194,23 @@ class EvidenceIndex:
                 "quote_status": "unverified", "start": None, "end": None, "span": ""}
 
 
+def _skip_source_key(key: str) -> bool:
+    low = str(key or "").strip().lower()
+    return low in {"id", "week", "wk", "season", "year"} or low.endswith("_id")
+
+
 def extract_source_fields(quote: str) -> list:
-    """Structured numeric fields a checker quote names (`key: value`, `key=value`, `key value`)."""
+    """Structured numeric fields a checker quote names (`key: value`, `key=value`, `key value`).
+
+    Identifier keys (`ID`, `*_id`) and week/season/year keys are not source statistics and are not
+    reported (F6).
+    """
     fields, seen = [], set()
     text = str(quote or "")
     for match in _KEYED_NUMBER.finditer(text):
         key, value = match.group(1), match.group(2)
+        if _skip_source_key(key):
+            continue
         signature = ("kv", key, value)
         if signature in seen:
             continue
@@ -164,6 +219,8 @@ def extract_source_fields(quote: str) -> list:
                        "per_game": key.lower().endswith("_per_game"), "form": "key:value"})
     for match in _SPACED_KEY_NUMBER.finditer(text):
         key, value = match.group(1), match.group(2)
+        if _skip_source_key(key):
+            continue
         signature = ("space", key, value)
         if signature in seen:
             continue
@@ -171,6 +228,32 @@ def extract_source_fields(quote: str) -> list:
         fields.append({"key": key, "value": value, "number": _number(value),
                        "per_game": key.lower().endswith("_per_game"), "form": "key value"})
     return fields
+
+
+def _number_values(text: str) -> list:
+    """Numbers in a claim/quote as pairs, excluding identifiers and week/season/year context."""
+    raw = str(text or "")
+    excluded = []
+    for pattern in (_KEYED_NUMBER, _SPACED_KEY_NUMBER):
+        for match in pattern.finditer(raw):
+            if _skip_source_key(match.group(1)):
+                excluded.append(match.span(2))
+    values = []
+    for match in _NUMBER.finditer(raw):
+        start, end = match.span()
+        if any(a <= start and end <= b for a, b in excluded):
+            continue
+        prefix = raw[max(0, start - 24):start]
+        if re.search(r"\b(?:week|wk|season|year)\s*$", prefix, re.IGNORECASE):
+            continue
+        token = match.group(0)
+        if re.fullmatch(r"(?:19|20)\d\d", token.lstrip("-")) and re.search(
+                r"\b(?:in|since|during|of|through|until|before|after|by)\s*$", prefix, re.IGNORECASE):
+            continue
+        value = _number(token)
+        if value is not None:
+            values.append(value)
+    return values
 
 
 def classify_check_type(claim_text: str, category: str | None = None, check: str | None = None) -> str:
@@ -214,12 +297,13 @@ def classify_check_type(claim_text: str, category: str | None = None, check: str
 
 
 def _numeric_check(claim_text: str, quote: str, fields: list, span: dict) -> dict:
-    claim_numbers = [n for n in (_number(m.group(0)) for m in _NUMBER.finditer(claim_text or ""))
-                     if n is not None]
-    quote_numbers = [n for n in (_number(m.group(0)) for m in _NUMBER.finditer(quote or ""))
-                     if n is not None]
+    claim_numbers = _number_values(claim_text)
+    quote_numbers = _number_values(quote)
     source_numbers = [f["number"] for f in fields if f.get("number") is not None]
-    pool = source_numbers if source_numbers else quote_numbers
+    # Compare against EVERY quote number (not only keyed values), excluding identifiers and
+    # week/season context; report keyed matches separately (F6).
+    pool = quote_numbers if quote_numbers else source_numbers
+    keyed_matches = [n for n in claim_numbers if n in source_numbers]
     if not claim_numbers:
         status, matched, missing = "no_claim_number", [], []
     elif not pool:
@@ -240,6 +324,7 @@ def _numeric_check(claim_text: str, quote: str, fields: list, span: dict) -> dic
         "source_numbers": source_numbers,
         "matched": matched,
         "missing": missing,
+        "keyed_matches": keyed_matches,
         "source_fields": fields,
         "span_verified": bool(span.get("verified")),
     }
@@ -290,25 +375,53 @@ def build_certificate(claim: dict, index: EvidenceIndex, deterministic: bool = F
     }
 
 
-def deterministic_claim_norms(result: dict) -> set:
-    """Normalized claim texts of the deterministic groundedness findings in a gate/result payload."""
-    norms = set()
+def deterministic_claim_matchers(result: dict) -> dict:
+    """Hard-finding matchers mirroring ``fact_gate.merge_grounding_findings`` (F1).
+
+    A deterministic finding merged into an LLM claim stays hard: a CONTRADICTED claim is hard when
+    its normalised text equals a deterministic issue's claim norm OR a non-empty normalised issue
+    quote is contained in it or contains it either way (the merge's own duplicate rule).
+    """
+    norms, quotes = set(), set()
     grounding = (result or {}).get("grounding") or {}
     for issue in grounding.get("issues") or []:
-        if isinstance(issue, dict) and issue.get("claim"):
-            norms.add(_claim_norm(issue.get("claim")))
+        if not isinstance(issue, dict):
+            continue
+        norm = _claim_norm(issue.get("claim"))
+        if norm:
+            norms.add(norm)
+        quote_norm = _claim_norm(issue.get("quote"))
+        if quote_norm and issue.get("already_claimed"):
+            quotes.add(quote_norm)
     for claim in (result or {}).get("claims") or []:
         if not isinstance(claim, dict):
             continue
         if claim.get("category") in HARD_CATEGORIES and claim.get("check"):
-            norms.add(_claim_norm(claim.get("claim")))
-    return norms
+            norm = _claim_norm(claim.get("claim"))
+            if norm:
+                norms.add(norm)
+    return {"norms": norms, "quotes": quotes}
 
 
-def _is_hard(claim: dict, hard_norms: set) -> bool:
+def deterministic_claim_norms(result: dict) -> set:
+    """Normalized claim texts of the deterministic groundedness findings in a gate/result payload."""
+    return set(deterministic_claim_matchers(result)["norms"])
+
+
+def _is_hard(claim: dict, hard_matchers) -> bool:
     if claim.get("category") in HARD_CATEGORIES and claim.get("check"):
         return True
-    return _claim_norm(claim.get("claim")) in hard_norms
+    norm = _claim_norm(claim.get("claim"))
+    if not norm:
+        return False
+    if isinstance(hard_matchers, dict):
+        if norm in (hard_matchers.get("norms") or ()):
+            return True
+        for quote in hard_matchers.get("quotes") or ():
+            if quote and (quote in norm or norm in quote):
+                return True
+        return False
+    return norm in (hard_matchers or ())
 
 
 # ---------------------------------------------------------------------------------- second reader
@@ -327,33 +440,39 @@ nowhere in the evidence, with the quote "not in evidence"). Never infer a contra
 Rules:
 - Quote the evidence line for every SUPPORTED or CONTRADICTED claim, 12 words maximum.
 - {per_game_rule}
-- Keep the exact claim text as given so the two answers can be matched.
+- Shared grounding rules:
+  {shared_rules}
+- Each claim below carries an "id". Echo that exact "id" and the claim text as given so the two \
+answers are matched by id; a reply with no id, a conflicting duplicate id, incompatible claim text or \
+a verdict other than exactly SUPPORTED, CONTRADICTED or UNSUPPORTED is treated as no answer.
 - Set "check_type" to one of: score_result, stat_line, standings, record, quote_provenance, \
 identity_role, award_status, injury_status, transaction, chronology, other.
 - Reply with JSON only:
-{"claims": [{"claim": "exact claim text", "verdict": "SUPPORTED|CONTRADICTED|UNSUPPORTED", \
+{"claims": [{"id": 1, "claim": "exact claim text", "verdict": "SUPPORTED|CONTRADICTED|UNSUPPORTED", \
 "evidence": "...", "check_type": "stat_line", "derived": false}], "note": "one sentence"}"""
 
 
 def second_reader_rubric(truncated: bool = False, per_game_keys: list | None = None) -> str:
     named = (", ".join(f"`{key}`" for key in per_game_keys) if per_game_keys
              else "any evidence key ending in `_per_game`")
-    rubric = SECOND_READER_TEMPLATE.replace(
-        "{per_game_rule}", fact_gate.PER_GAME_RULE.replace("{keys}", named))
+    shared = "\n".join(f"  - {rule}" for rule in SHARED_READER_RULES)
+    rubric = (SECOND_READER_TEMPLATE
+              .replace("{per_game_rule}", fact_gate.PER_GAME_RULE.replace("{keys}", named))
+              .replace("{shared_rules}", shared))
     if truncated:
         rubric += "\n\n" + fact_gate.TRUNCATION_RULE
     return rubric
 
 
 def second_reader_prompt(evidence: str, contested: list) -> str:
-    """Claim-scoped second-reader prompt: evidence window + only the contested claims."""
+    """Claim-scoped second-reader prompt: evidence window + only the contested claims, each numbered."""
     shown, _cut, _missing = fact_gate.window_evidence_detail(evidence)
     lines = ["EVIDENCE THE WRITER RETRIEVED (the only facts the article may use):",
              shown.strip(), "",
-             "CLAIMS THE FIRST CHECKER MARKED CONTRADICTED (judge each independently):"]
+             "CLAIMS THE FIRST CHECKER MARKED CONTRADICTED (judge each independently; match by id):"]
     for i, claim in enumerate(contested or [], 1):
         quote = str(claim.get("evidence") or "").strip() or "not in evidence"
-        lines.append(f"{i}. CLAIM: {str(claim.get('claim') or '').strip()} | "
+        lines.append(f"{i}. [id={i}] CLAIM: {str(claim.get('claim') or '').strip()} | "
                      f"FIRST-CHECKER EVIDENCE: {quote}")
     return "\n".join(lines)
 
@@ -391,25 +510,85 @@ def judge_second(client, model: str, prompt: str, truncated: bool = False,
                              truncated=truncated, per_game_keys=per_game_keys, stats=stats)
 
 
+def _clean_second_verdict(raw) -> str | None:
+    """Only an exact SUPPORTED/CONTRADICTED/UNSUPPORTED after punctuation/markdown strip is valid."""
+    if not isinstance(raw, str):
+        return None
+    token = re.sub(r"[^A-Za-z]+", "", raw.strip().upper())
+    return token if token in _SECOND_VERDICTS else None
+
+
+def _claim_id(raw) -> str | None:
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return str(raw)
+    if isinstance(raw, str) and re.fullmatch(r"\s*\d+\s*", raw):
+        return str(int(raw))
+    return None
+
+
+def _text_compatible(entry_text, target_claim, all_norms: list) -> bool:
+    """Whether an entry's text is compatible with the claim its id points at (F2)."""
+    entry_norm = _claim_norm(entry_text)
+    target_norm = _claim_norm(target_claim)
+    if not entry_norm or not target_norm:
+        return False
+    if entry_norm == target_norm:
+        return True
+    if any(other and other != target_norm and entry_norm == other for other in all_norms):
+        return False
+    entry_tokens = {t for t in re.findall(r"[a-z0-9]+", entry_norm)
+                    if len(t) > 1 or t.isdigit()}
+    target_tokens = {t for t in re.findall(r"[a-z0-9]+", target_norm)
+                     if len(t) > 1 or t.isdigit()}
+    if not entry_tokens or not target_tokens:
+        return False
+    overlap = len(entry_tokens & target_tokens)
+    if overlap <= 0:
+        return False
+    for other in all_norms:
+        if not other or other == target_norm:
+            continue
+        other_tokens = {t for t in re.findall(r"[a-z0-9]+", other)
+                        if len(t) > 1 or t.isdigit()}
+        if len(entry_tokens & other_tokens) > overlap:
+            return False
+    return True
+
+
 def _match_second(contested: list, answer: dict) -> dict:
-    """Map each contested claim index to the second reader's entry (exact text, else position)."""
+    """Match each contested claim index to the second reader's entry by id + compatible text (F2).
+
+    Returns ``{pos: {"entry": entry, "verdict": normalized}}`` or ``{pos: {"error": reason}}``.
+    Entry ids are 1-based against the prompt's numbered claims; the position fallback is gone.
+    """
     entries = [c for c in (answer or {}).get("claims") or [] if isinstance(c, dict)]
-    matched, used = {}, set()
-    by_norm = {}
+    by_id: dict[str, list] = {}
     for entry in entries:
-        by_norm.setdefault(_claim_norm(entry.get("claim")), []).append(entry)
-    for i, claim in enumerate(contested):
-        norm = _claim_norm(claim.get("claim"))
-        for entry in by_norm.get(norm, ()):
-            if id(entry) not in used:
-                matched[i] = entry
-                used.add(id(entry))
-                break
-    if len(entries) == len(contested):
-        for i in range(len(contested)):
-            if i not in matched and id(entries[i]) not in used:
-                matched[i] = entries[i]
-                used.add(id(entries[i]))
+        cid = _claim_id(entry.get("id"))
+        if cid is not None:
+            by_id.setdefault(cid, []).append(entry)
+    norms = [_claim_norm(c.get("claim")) for c in contested]
+    matched: dict = {}
+    for pos, claim in enumerate(contested):
+        group = by_id.get(str(pos + 1)) or []
+        if not group:
+            matched[pos] = {"error": "missing"}
+            continue
+        verdicts = [_clean_second_verdict(entry.get("verdict")) for entry in group]
+        if len(group) > 1 and len(set(verdicts)) > 1:
+            matched[pos] = {"error": "conflict"}
+            continue
+        verdict = verdicts[0]
+        if verdict is None:
+            matched[pos] = {"error": "unreadable"}
+            continue
+        if not all(_text_compatible(entry.get("claim"), claim.get("claim"), norms)
+                   for entry in group):
+            matched[pos] = {"error": "incompatible"}
+            continue
+        matched[pos] = {"entry": group[0], "verdict": verdict}
     return matched
 
 
@@ -431,19 +610,20 @@ def resolve_second_model(model: str | None = None, second_model: str | None = No
 
 def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_model: str,
                      require_agreement: bool = True, second_client=None, second_model=None,
-                     second_session=None) -> dict:
+                     second_session=None, preserve_counts: bool = False) -> dict:
     """Annotate a first-reader result with certificates, agreement and the evidence ledger."""
-    index = EvidenceIndex(evidence)
-    hard_norms = deterministic_claim_norms(first_result)
+    shown, _cut, _missing = fact_gate.window_evidence_detail(evidence)
+    index = EvidenceIndex(shown)
+    hard_matchers = deterministic_claim_matchers(first_result)
     claims = [dict(c) for c in (first_result.get("claims") or []) if isinstance(c, dict)]
-    hard_flags = [_is_hard(c, hard_norms) for c in claims]
+    hard_flags = [_is_hard(c, hard_matchers) for c in claims]
     contested_indices = [i for i, c in enumerate(claims)
                          if str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"
                          and not hard_flags[i]]
     stats = {"calls": 0, "prompt_chars": 0, "answer_chars": 0}
     second_model_resolved = resolve_second_model(resolved_model, second_model)
     outcomes: dict[int, dict] = {}
-    unavailable = False
+    call_unavailable = False
     answer = None
     matched: dict = {}
     if require_agreement and contested_indices:
@@ -457,7 +637,7 @@ def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_mode
         except Exception:
             client2 = None
         if client2 is None:
-            unavailable = True
+            call_unavailable = True
         else:
             prompt = second_reader_prompt(evidence, contested)
             truncated = bool(first_result.get("truncated")
@@ -469,45 +649,45 @@ def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_mode
                                       stats=stats)
             except Exception:
                 answer = None
-                unavailable = True
-            if not unavailable:
+                call_unavailable = True
+            if not call_unavailable:
                 if not isinstance(answer, dict) or not isinstance(answer.get("claims"), list):
-                    unavailable = True
+                    call_unavailable = True
                 else:
                     matched = _match_second(contested, answer)
-    agreed = disagreed = downgraded = 0
+    agreed = disagreed = downgraded = unavailable_claims = 0
     for pos, i in enumerate(contested_indices):
-        if unavailable:
-            rule, agreed_flag = "second_reader_unavailable", None
-            reader2 = None
-            led = {"rule": rule, "agreed": agreed_flag, "reader2": reader2}
-            # Fail-open: keep the first reader's verdict when the second reader could not answer.
-        elif pos not in matched:
-            rule, agreed_flag = "second_reader_unavailable", None
-            led = {"rule": rule, "agreed": agreed_flag, "reader2": None}
-        else:
-            raw = matched[pos]
-            verdict2 = str(raw.get("verdict") or "").strip().upper()
-            reader2 = {
-                "model": second_model_resolved,
-                "verdict": verdict2 or "UNSUPPORTED",
-                "evidence": str(raw.get("evidence") or "").strip(),
-                "check_type": str(raw.get("check_type") or "").strip() or None,
-            }
-            if verdict2 == "CONTRADICTED":
-                rule, agreed_flag = "two_reader_agree", True
-                agreed += 1
-            else:
-                rule, agreed_flag = "two_reader_no_agreement", False
-                disagreed += 1
-                downgraded += 1
-                claims[i]["checker_verdict"] = str(claims[i].get("verdict") or "CONTRADICTED")
-                claims[i]["verdict"] = "UNSUPPORTED"
-                claims[i]["guard"] = "two_reader_disagreement"
-                claims[i]["agreement"] = False
-                claims[i]["reader2_verdict"] = verdict2 or "UNSUPPORTED"
-                claims[i]["ledger_rule"] = rule
-            led = {"rule": rule, "agreed": agreed_flag, "reader2": reader2}
+        rule, agreed_flag, reader2 = "second_reader_unavailable", None, None
+        if not call_unavailable:
+            result_entry = matched.get(pos)
+            if isinstance(result_entry, dict) and "error" not in result_entry:
+                entry = result_entry.get("entry") if "entry" in result_entry else result_entry
+                raw_verdict = (result_entry.get("verdict") if "entry" in result_entry
+                               else _clean_second_verdict(entry.get("verdict")))
+                verdict2 = _clean_second_verdict(raw_verdict) if raw_verdict else None
+                if verdict2 is not None:
+                    reader2 = {
+                        "model": second_model_resolved,
+                        "verdict": verdict2,
+                        "evidence": str(entry.get("evidence") or "").strip(),
+                        "check_type": str(entry.get("check_type") or "").strip() or None,
+                    }
+                    if verdict2 == "CONTRADICTED":
+                        rule, agreed_flag = "two_reader_agree", True
+                        agreed += 1
+                    else:
+                        rule, agreed_flag = "two_reader_no_agreement", False
+                        disagreed += 1
+                        downgraded += 1
+                        claims[i]["checker_verdict"] = str(claims[i].get("verdict") or "CONTRADICTED")
+                        claims[i]["verdict"] = "UNSUPPORTED"
+                        claims[i]["guard"] = "two_reader_disagreement"
+                        claims[i]["agreement"] = False
+                        claims[i]["reader2_verdict"] = verdict2
+                        claims[i]["ledger_rule"] = rule
+        if rule == "second_reader_unavailable":
+            unavailable_claims += 1
+        led = {"rule": rule, "agreed": agreed_flag, "reader2": reader2}
         outcomes[i] = led
         if agreed_flag is not None:
             claims[i]["agreement"] = agreed_flag
@@ -561,7 +741,13 @@ def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_mode
             "check_type": cert.get("check_type"),
             "span_verified": bool(cert.get("span_verified")),
         })
-    counts = fact_gate.count_claims(claims)
+    if preserve_counts:
+        counts = dict((first_result or {}).get("counts") or fact_gate.count_claims(claims))
+        ok = (bool(first_result.get("ok")) if "ok" in (first_result or {})
+              else counts.get("CONTRADICTED", 0) == 0)
+    else:
+        counts = fact_gate.count_claims(claims)
+        ok = counts["CONTRADICTED"] == 0
     try:
         prompt, detail = fact_gate.render_prompt_detail(text, evidence)
         first_prompt_chars = len(prompt)
@@ -580,7 +766,7 @@ def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_mode
         "agreed": agreed,
         "disagreed": disagreed,
         "downgraded": downgraded,
-        "unavailable": 1 if unavailable else 0,
+        "unavailable": unavailable_claims,
         "second_reader_calls": int(stats.get("calls") or 0),
         "second_reader_prompt_chars": int(stats.get("prompt_chars") or 0),
         "second_reader_answer_chars": int(stats.get("answer_chars") or 0),
@@ -596,7 +782,7 @@ def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_mode
     out.update({
         "claims": claims,
         "counts": counts,
-        "ok": counts["CONTRADICTED"] == 0,
+        "ok": ok,
         "certificates": certificates,
         "evidence_ledger": ledger,
         "agreement": agreement,
@@ -606,10 +792,30 @@ def _apply_agreement(first_result: dict, text: str, evidence: str, resolved_mode
     return out
 
 
+class _DispatcherGate:
+    """Facade used only inside `SwarmDispatcher._apply_fact_gate` (F4 dispatcher seam).
+
+    Exposes the real `fact_gate` module's attributes except `.check`, which goes through
+    `maybe_check` so the flag-off path is `fact_gate.check` unchanged and the flag-on path runs the
+    two-reader agreement.
+    """
+
+    def check(self, text: str, evidence: str, **kwargs) -> dict:
+        return maybe_check(text, evidence, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(fact_gate, name)
+
+
+def dispatcher_gate() -> _DispatcherGate:
+    return _DispatcherGate()
+
+
 def check(text: str, evidence: str, model: str | None = None, client=None,
           grounding: bool = True, strict_named=None, session=None,
           second_client=None, second_model: str | None = None, second_session=None,
-          require_agreement: bool = True) -> dict:
+          require_agreement: bool = True, ledger_quotes=None, ledger_only: bool = False,
+          partial: bool = False) -> dict:
     """Two-reader fact gate: `fact_gate.check()` plus agreement, ledger and certificates.
 
     Never raises. Same result keys as `fact_gate.check()` (so `_apply_fact_gate`'s rewrite flow can
@@ -618,8 +824,11 @@ def check(text: str, evidence: str, model: str | None = None, client=None,
     replay of stored payloads). A skipped first reader returns the skipped shape unchanged.
     """
     resolved = fact_gate.resolve_model(model)
+    gate_kwargs = {"ledger_quotes": ledger_quotes, "ledger_only": ledger_only}
+    if partial:
+        gate_kwargs["partial"] = True
     first = fact_gate.check(text, evidence, model=model, client=client, grounding=grounding,
-                            strict_named=strict_named, session=session)
+                            strict_named=strict_named, session=session, **gate_kwargs)
     if first.get("skipped"):
         return first
     try:
@@ -639,7 +848,8 @@ def maybe_check(text: str, evidence: str, **kwargs) -> dict:
     """Production seam: unchanged `fact_gate.check` unless `FACT_GATE_TWO_READER` is on."""
     if not agreement_enabled():
         call_kwargs = {k: v for k, v in kwargs.items()
-                       if k in ("model", "client", "grounding", "strict_named", "session")}
+                       if k in ("model", "client", "grounding", "strict_named", "session",
+                                "ledger_quotes", "ledger_only", "partial")}
         return fact_gate.check(text, evidence, **call_kwargs)
     return check(text, evidence, **kwargs)
 
@@ -647,14 +857,28 @@ def maybe_check(text: str, evidence: str, **kwargs) -> dict:
 def certify_result(result: dict, evidence: str) -> dict:
     """Annotate an existing gate result (e.g. a stored payload) with certificates and a ledger.
 
-    Single-reader mode: verdicts and counts are never changed. Never raises.
+    Single-reader mode: verdicts and counts are never changed. A verdict-less claim list is the
+    dispatcher's stored shape (only CONTRADICTED claims are stored), so those claims are treated as
+    CONTRADICTED for the certificates/ledger while the input counts and ok are preserved (F5).
+    Never raises.
     """
     if not isinstance(result, dict) or "claims" not in result:
         return result
     try:
-        return _apply_agreement(dict(result), "", evidence,
+        prepared = dict(result)
+        claims = []
+        for claim in result.get("claims") or []:
+            if isinstance(claim, dict):
+                item = dict(claim)
+                if not str(item.get("verdict") or "").strip():
+                    item["verdict"] = "CONTRADICTED"
+                claims.append(item)
+            else:
+                claims.append(claim)
+        prepared["claims"] = claims
+        return _apply_agreement(prepared, "", evidence,
                                 str(result.get("model") or ""),
-                                require_agreement=False)
+                                require_agreement=False, preserve_counts=True)
     except Exception:
         return result
 

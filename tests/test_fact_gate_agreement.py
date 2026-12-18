@@ -7,6 +7,7 @@ Run: .venv/bin/pytest -m "not integration" tests/test_fact_gate_agreement.py
 """
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -51,8 +52,11 @@ def _answer(claims, note="ok"):
     return json.dumps({"claims": claims, "note": note})
 
 
-def _claim(claim, verdict, evidence, derived=False):
-    return {"claim": claim, "verdict": verdict, "evidence": evidence, "derived": derived}
+def _claim(claim, verdict, evidence, derived=False, claim_id=None):
+    item = {"claim": claim, "verdict": verdict, "evidence": evidence, "derived": derived}
+    if claim_id is not None:
+        item["id"] = claim_id
+    return item
 
 
 CARSON_CLAIM = "Isaiah Carson caught 121 passes for 1,755 yards and 20 touchdowns as a rookie."
@@ -126,7 +130,7 @@ def test_second_reader_sees_only_llm_contradictions_not_deterministic_ones():
         _claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence"),
         _claim("Sunday's game was played.", "SUPPORTED", "Week 17"),
     ]))
-    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
+    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence", claim_id=1)]))
 
     result = fga.check(GAME_ARTICLE + "\n\n" + CARSON_ARTICLE, GAME_EVIDENCE,
                        model="fake-checker", client=first, second_client=second)
@@ -144,7 +148,7 @@ def test_second_reader_sees_only_llm_contradictions_not_deterministic_ones():
 
 def test_second_reader_confirms_llm_contradiction_with_ledger_and_certificates():
     first = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
-    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
+    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence", claim_id=1)]))
 
     result = fga.check(CARSON_ARTICLE, CARSON_EVIDENCE, model="fake-checker",
                        client=first, second_client=second)
@@ -186,7 +190,7 @@ def test_second_reader_confirms_llm_contradiction_with_ledger_and_certificates()
 
 def test_second_reader_disagreement_downgrades_and_stops_the_rewrite():
     first = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
-    second = _Client(_answer([_claim(CARSON_CLAIM, "SUPPORTED", "Roster includes a receiver")]))
+    second = _Client(_answer([_claim(CARSON_CLAIM, "SUPPORTED", "Roster includes a receiver", claim_id=1)]))
 
     result = fga.check(CARSON_ARTICLE, CARSON_EVIDENCE, model="fake-checker",
                        client=first, second_client=second)
@@ -216,7 +220,7 @@ def test_second_reader_disagreement_downgrades_and_stops_the_rewrite():
 
 def test_second_reader_abstain_is_no_agreement_not_a_contradiction():
     first = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
-    second = _Client(_answer([_claim(CARSON_CLAIM, "UNSUPPORTED", "")]))
+    second = _Client(_answer([_claim(CARSON_CLAIM, "UNSUPPORTED", "", claim_id=1)]))
     result = fga.check(CARSON_ARTICLE, CARSON_EVIDENCE, model="fake-checker",
                        client=first, second_client=second)
     assert result["counts"]["CONTRADICTED"] == 0
@@ -243,7 +247,7 @@ def test_second_reader_error_fails_open_and_keeps_first_verdict():
 
 def test_second_reader_retry_once_then_confirms(monkeypatch):
     first = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
-    second = _Client("not json at all", _answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
+    second = _Client("not json at all", _answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence", claim_id=1)]))
 
     result = fga.check(CARSON_ARTICLE, CARSON_EVIDENCE, model="fake-checker",
                        client=first, second_client=second)
@@ -401,7 +405,7 @@ def test_check_type_inferred_from_claim_text(claim_text, expected):
 
 def test_check_result_has_fact_gate_core_shape_plus_additive_fields():
     first = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
-    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
+    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence", claim_id=1)]))
     baseline = fact_gate.check(CARSON_ARTICLE, CARSON_EVIDENCE, model="fake-checker",
                                client=_Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED",
                                                                 "not in evidence")])))
@@ -448,7 +452,7 @@ def test_maybe_check_is_off_by_default_and_returns_fact_gate_shape(monkeypatch):
 
     monkeypatch.setenv(fga.AGREEMENT_ENV, "1")
     first2 = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
-    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence")]))
+    second = _Client(_answer([_claim(CARSON_CLAIM, "CONTRADICTED", "not in evidence", claim_id=1)]))
     result2 = fga.maybe_check(CARSON_ARTICLE, CARSON_EVIDENCE, model="fake-checker",
                               client=first2, second_client=second)
     assert result2["agreement"]["enabled"] is True
@@ -512,6 +516,521 @@ def test_stored_payload_sample_certificates_are_complete():
 
 ARCHIVE_RESULTS = (Path(__file__).resolve().parent.parent / "verify_output" / "model_compare"
                    / "20261112_053537" / "results.jsonl")
+
+
+# ---------------------------------------------------------------- M-5798 audit regressions
+# F1: a deterministic groundedness finding merged into an LLM claim by quote (not equal text)
+# remains hard and is never sent to the second reader.
+
+HEAD_COACH_EV = ('ASSIGNMENT BRIEF:\n{"press_conference": "We will line up and play."}\n'
+                 'TOOL get_team():\nCarolina Panthers head coach: Dave Canales')
+HEAD_COACH_ART = ('Head coach Dave Canales said, "We are going to win the Super Bowl this year."')
+HEAD_COACH_LLM = 'Head coach Dave Canales said "We are going to win the Super Bowl this year."'
+
+
+def test_quote_merged_deterministic_finding_stays_hard_and_never_calls_second_reader():
+    first = _Client(_answer([_claim(HEAD_COACH_LLM, "CONTRADICTED",
+                                    "not in press conference transcript")]))
+    second = _Client()  # no answers: any call raises
+
+    result = fga.check(HEAD_COACH_ART, HEAD_COACH_EV, model="fake-checker",
+                       client=first, second_client=second)
+
+    assert result["counts"]["CONTRADICTED"] == 1
+    assert result["ok"] is False
+    claim = result["claims"][0]
+    assert claim["verdict"] == "CONTRADICTED"
+    assert claim["hard"] is True
+    assert claim["ledger_rule"] == "deterministic_hard"
+    assert claim["certificate"]["deterministic"] is True
+    assert result["agreement"]["hard"] == 1
+    assert result["agreement"]["second_reader_calls"] == 0
+    assert result["agreement"]["extra_call_triggered"] is False
+    assert second.models.prompts == []
+    assert result["evidence_ledger"][0]["code_rule"] == "deterministic_hard"
+    # The merge really was the quote rule rather than equal claim text.
+    issue = result["grounding"]["issues"][0]
+    assert issue["already_claimed"] is True
+    assert issue["check"] == "head_coach_quote"
+    assert fga._claim_norm(issue["quote"]) in fga._claim_norm(HEAD_COACH_LLM)
+
+
+def test_reverse_quote_containment_is_hard_too():
+    # The LLM claim is a shorter phrase contained inside the deterministic issue's quote.
+    first = _Client(_answer([_claim("going to win the Super Bowl", "CONTRADICTED",
+                                    "not in evidence")]))
+    second = _Client()
+
+    result = fga.check(HEAD_COACH_ART, HEAD_COACH_EV, model="fake-checker",
+                       client=first, second_client=second)
+
+    claim = result["claims"][0]
+    assert claim["verdict"] == "CONTRADICTED"
+    assert claim["hard"] is True
+    assert claim["ledger_rule"] == "deterministic_hard"
+    assert result["agreement"]["second_reader_calls"] == 0
+    assert second.models.prompts == []
+
+
+def test_quote_merge_hard_does_not_mark_an_unrelated_soft_claim_hard():
+    soft_claim = "The Panthers scored 869 points."
+    first = _Client(_answer([
+        _claim(HEAD_COACH_LLM, "CONTRADICTED", "not in press conference transcript"),
+        _claim(soft_claim, "CONTRADICTED", "not in evidence"),
+    ]))
+    second = _Client(_answer([_claim(soft_claim, "SUPPORTED", "Roster note", claim_id=1)]))
+
+    result = fga.check(HEAD_COACH_ART + "\n" + soft_claim, HEAD_COACH_EV + "\nPF 869",
+                       model="fake-checker", client=first, second_client=second)
+
+    by_claim = {c["claim"]: c for c in result["claims"]}
+    hard_claim = by_claim[HEAD_COACH_LLM]
+    soft = by_claim[soft_claim]
+    assert hard_claim["verdict"] == "CONTRADICTED"
+    assert hard_claim["hard"] is True
+    assert soft["verdict"] == "UNSUPPORTED"
+    assert soft["guard"] == "two_reader_disagreement"
+    assert soft["hard"] is False
+    assert result["agreement"]["contested"] == 1
+    assert result["agreement"]["second_reader_calls"] == 1
+    prompt = second.models.prompts[0]
+    assert soft_claim in prompt
+    assert "Super Bowl" not in prompt
+
+
+def test_two_invented_quotes_only_the_absorbed_one_goes_to_reader_2():
+    both = ('Head coach Dave Canales said, "We will run the ball." '
+            'Head coach Dave Canales said, "We will win the trophy."')
+    first = _Client(_answer([_claim(
+        'Head coach Dave Canales said "We will run the ball."', "CONTRADICTED",
+        "not in press conference transcript")]))
+    second = _Client()
+
+    result = fga.check(both, HEAD_COACH_EV, model="fake-checker",
+                       client=first, second_client=second)
+
+    assert result["counts"]["CONTRADICTED"] == 2
+    assert all(c["hard"] is True for c in result["claims"])
+    assert {c["ledger_rule"] for c in result["claims"]} == {"deterministic_hard"}
+    assert result["agreement"]["second_reader_calls"] == 0
+    assert second.models.prompts == []
+
+
+# F2: numbered ids, compatible text, no position fallback, exact verdicts, conflicting duplicates.
+
+ALPHA = "Alpha ran for 100 yards."
+BRAVO = "Bravo threw 4 touchdowns."
+DELTA = "Delta is a rookie."
+
+
+def _two_reader(claims, reply, grounding=False):
+    first = _Client(_answer([_claim(c, "CONTRADICTED", "not in evidence") for c in claims]))
+    second = _Client(_answer(reply) if isinstance(reply, list) else reply)
+    result = fga.check("article", "evidence text", model="fake-checker", grounding=grounding,
+                       client=first, second_client=second)
+    return result, second
+
+
+def test_second_reader_matches_by_id_not_position_or_rewording():
+    result, second = _two_reader([ALPHA, BRAVO], [
+        _claim("Bravo threw four TDs", "SUPPORTED", "roster", claim_id=2),
+        _claim("Alpha rushed for 100", "CONTRADICTED", "not in evidence", claim_id=1),
+    ])
+
+    prompt = second.models.prompts[0]
+    assert "[id=1] CLAIM: " + ALPHA in prompt
+    assert "[id=2] CLAIM: " + BRAVO in prompt
+    by_claim = {c["claim"]: c for c in result["claims"]}
+    assert by_claim[ALPHA]["verdict"] == "CONTRADICTED"
+    assert by_claim[ALPHA]["agreement"] is True
+    assert by_claim[BRAVO]["verdict"] == "UNSUPPORTED"
+    assert by_claim[BRAVO]["guard"] == "two_reader_disagreement"
+    assert by_claim[BRAVO]["reader2_verdict"] == "SUPPORTED"
+    agreement = result["agreement"]
+    assert (agreement["contested"], agreement["agreed"], agreement["downgraded"],
+            agreement["unavailable"]) == (2, 1, 1, 0)
+
+
+def test_second_reader_missing_or_incompatible_claim_is_unavailable_not_downgraded():
+    # B is never answered; an unrelated claim sits in its place under B's id.
+    result, _second = _two_reader([ALPHA, BRAVO], [
+        _claim(ALPHA, "CONTRADICTED", "not in evidence", claim_id=1),
+        _claim("Something else entirely", "UNSUPPORTED", "roster", claim_id=2),
+    ])
+
+    by_claim = {c["claim"]: c for c in result["claims"]}
+    assert by_claim[ALPHA]["verdict"] == "CONTRADICTED"
+    assert by_claim[BRAVO]["verdict"] == "CONTRADICTED"
+    assert by_claim[BRAVO]["ledger_rule"] == "second_reader_unavailable"
+    assert by_claim[BRAVO].get("guard") is None
+    agreement = result["agreement"]
+    assert (agreement["contested"], agreement["agreed"], agreement["downgraded"],
+            agreement["unavailable"]) == (2, 1, 0, 1)
+
+
+def test_second_reader_conflicting_duplicate_ids_are_unavailable():
+    result, _second = _two_reader([ALPHA, BRAVO], [
+        _claim(ALPHA, "CONTRADICTED", "not in evidence", claim_id=1),
+        _claim(ALPHA, "UNSUPPORTED", "roster", claim_id=1),
+    ])
+
+    assert result["counts"]["CONTRADICTED"] == 2
+    assert result["agreement"]["agreed"] == 0
+    assert result["agreement"]["downgraded"] == 0
+    assert result["agreement"]["unavailable"] == 2
+    assert all(c["ledger_rule"] == "second_reader_unavailable" for c in result["claims"])
+
+
+def test_second_reader_wrong_text_for_correct_id_is_unavailable():
+    result, _second = _two_reader([ALPHA, BRAVO], [
+        _claim(BRAVO, "CONTRADICTED", "not in evidence", claim_id=1),
+    ])
+
+    by_claim = {c["claim"]: c for c in result["claims"]}
+    assert by_claim[ALPHA]["verdict"] == "CONTRADICTED"
+    assert by_claim[ALPHA]["ledger_rule"] == "second_reader_unavailable"
+    assert by_claim[BRAVO]["verdict"] == "CONTRADICTED"
+    assert result["agreement"]["unavailable"] == 2
+
+
+def test_second_reader_accepts_string_ids_and_normalizes_exact_verdicts():
+    result, _second = _two_reader([ALPHA], [
+        _claim(ALPHA, "  supported  ", "roster", claim_id="1"),
+    ])
+    assert result["claims"][0]["verdict"] == "UNSUPPORTED"
+    assert result["claims"][0]["guard"] == "two_reader_disagreement"
+    assert result["agreement"]["downgraded"] == 1
+
+
+@pytest.mark.parametrize("raw_verdict,expected_verdict,expected_rule", [
+    ("CONTRADICTED.", "CONTRADICTED", "two_reader_agree"),
+    ("**CONTRADICTED**", "CONTRADICTED", "two_reader_agree"),
+    ("`supported`", "UNSUPPORTED", "two_reader_no_agreement"),
+    ("UNSUPPORTED.", "UNSUPPORTED", "two_reader_no_agreement"),
+    ("REFUTED", "CONTRADICTED", "second_reader_unavailable"),
+    ("", "CONTRADICTED", "second_reader_unavailable"),
+    ("N/A", "CONTRADICTED", "second_reader_unavailable"),
+])
+def test_second_reader_only_exact_verdicts_count(raw_verdict, expected_verdict, expected_rule):
+    result, _second = _two_reader([ALPHA], [
+        _claim(ALPHA, raw_verdict, "roster", claim_id=1),
+    ])
+    assert result["claims"][0]["verdict"] == expected_verdict
+    assert result["evidence_ledger"][0]["code_rule"] == expected_rule
+    if expected_rule == "two_reader_no_agreement":
+        assert result["claims"][0]["guard"] == "two_reader_disagreement"
+
+
+def test_second_reader_missing_verdict_key_is_unavailable():
+    result, _second = _two_reader([ALPHA], [{"id": 1, "claim": ALPHA}])
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+    assert result["claims"][0]["ledger_rule"] == "second_reader_unavailable"
+    assert result["agreement"]["unavailable"] == 1
+
+
+def test_second_reader_partial_and_empty_replies_count_unavailable_per_claim():
+    partial, _second = _two_reader([ALPHA, BRAVO], [
+        _claim(ALPHA, "CONTRADICTED", "not in evidence", claim_id=1),
+    ])
+    assert partial["counts"]["CONTRADICTED"] == 2
+    assert partial["agreement"]["unavailable"] == 1
+    assert partial["agreement"]["contested"] == 2
+    assert (partial["agreement"]["agreed"] + partial["agreement"]["downgraded"]
+            + partial["agreement"]["unavailable"]) == partial["agreement"]["contested"]
+
+    first = _Client(_answer([_claim(ALPHA, "CONTRADICTED", "not in evidence"),
+                             _claim(BRAVO, "CONTRADICTED", "not in evidence")]))
+    empty = _Client(_answer([]), _answer([]))
+    result = fga.check("article", "evidence", model="fake-checker", grounding=False,
+                       client=first, second_client=empty)
+    assert result["counts"]["CONTRADICTED"] == 2
+    assert result["agreement"]["second_reader_calls"] == 2
+    assert result["agreement"]["unavailable"] == 2
+    assert result["agreement"]["contested"] == 2
+
+
+# F3: shared grounding rules live in both rubrics, truncated or not.
+
+def test_shared_reader_rules_are_in_both_rubrics_with_and_without_truncation():
+    first_rubric = fact_gate.build_rubric()
+    second_rubric = fga.second_reader_rubric()
+    cut_rubric = fga.second_reader_rubric(truncated=True)
+    required = (
+        fact_gate.ROOKIE_RULE,
+        "head coach may be quoted ONLY",
+        "press conference transcript",
+        "never a stale book_value",
+        "Never use outside knowledge",
+    )
+    for rule in fga.SHARED_READER_RULES:
+        assert rule in first_rubric
+        assert rule in second_rubric
+        assert rule in cut_rubric
+    for fragment in required:
+        assert fragment in first_rubric
+        assert fragment in second_rubric
+        assert fragment in cut_rubric
+    assert fact_gate.TRUNCATION_RULE in cut_rubric
+
+
+# F4: real dispatcher seam — draft downgrade, re-check downgrade, discarded rewrite extras.
+
+class _Chat:
+    def __init__(self, reply="# Headline\n\nrewritten body"):
+        self.reply = reply
+        self.sent = []
+
+    def send_message(self, prompt):
+        self.sent.append(prompt)
+        return SimpleNamespace(text=self.reply)
+
+
+def _dispatcher_two_reader(monkeypatch, first_answers, second_answers):
+    from newsroom import swarm_dispatcher  # local import keeps module import light for unit tests
+
+    monkeypatch.setenv("FACT_GATE_TWO_READER", "1")
+    monkeypatch.setenv("FACT_GATE_MODEL", "fake-checker")
+    first = _Client(*first_answers)
+    second = _Client(*second_answers)
+    calls = []
+
+    def fake_client_for_model(model):
+        calls.append(model)
+        return (first if len(calls) == 1 else second), None
+
+    monkeypatch.setattr(fact_gate, "client_for_model", fake_client_for_model)
+    return swarm_dispatcher, first, second, calls
+
+
+def test_dispatcher_draft_downgrade_is_guarded_with_guard_name_and_extras(monkeypatch, capsys):
+    claim = "Draft error."
+    monkeypatch_dispatch, _first, second, _calls = _dispatcher_two_reader(
+        monkeypatch,
+        [_answer([_claim(claim, "CONTRADICTED", "not in evidence")])],
+        [_answer([_claim(claim, "UNSUPPORTED", "", claim_id=1)])],
+    )
+    status, payload, text = monkeypatch_dispatch.SwarmDispatcher._apply_fact_gate(
+        None, _Chat(), "# Headline\n\nbody", "evidence", [], rewrite_allowed=False)
+
+    assert status == "clean"              # pending JR Q4, but no longer silent
+    assert text == "# Headline\n\nbody"
+    assert payload["claims"] == []
+    assert payload["guarded"] == [{"claim": claim, "evidence": "not in evidence",
+                                   "guard": "two_reader_disagreement"}]
+    assert payload["agreement"]["downgraded"] == 1
+    assert payload["agreement"]["second_reader_calls"] == 1
+    assert payload["evidence_ledger"][0]["code_rule"] == "two_reader_no_agreement"
+    assert payload["certificates"][0]["verdict"] == "UNSUPPORTED"
+    assert "downgraded by two_reader_disagreement" in capsys.readouterr().out
+    assert second.models.prompts
+
+
+def test_dispatcher_recheck_downgrade_alone_does_not_adopt_the_rewrite(monkeypatch):
+    claim = "Draft error."
+    dispatcher, _first, _second, _calls = _dispatcher_two_reader(
+        monkeypatch,
+        [_answer([_claim(claim, "CONTRADICTED", "not in evidence")]),
+         _answer([_claim(claim, "CONTRADICTED", "not in evidence")])],
+        [_answer([_claim(claim, "CONTRADICTED", "not in evidence", claim_id=1)]),
+         _answer([_claim(claim, "UNSUPPORTED", "", claim_id=1)])],
+    )
+    status, payload, text = dispatcher.SwarmDispatcher._apply_fact_gate(
+        None, _Chat(), "# Headline\n\nfirst draft", "evidence", [])
+
+    assert status == "flagged"
+    assert text == "# Headline\n\nfirst draft"
+    assert payload["rewritten"] is False
+    assert payload["rewrite_attempted"] is True
+    assert len(payload["attempts"]) == 2
+    assert payload["contradicted_kept"] == 1
+    assert payload["evidence_ledger"][0]["code_rule"] == "two_reader_agree"
+    assert payload["agreement"]["downgraded"] == 0
+
+
+def test_dispatcher_discarded_rewrite_keeps_the_draft_extras(monkeypatch):
+    draft_claim = "Draft error."
+    rewrite_claim = "Rewrite error."
+    dispatcher, _first, _second, _calls = _dispatcher_two_reader(
+        monkeypatch,
+        [_answer([_claim(draft_claim, "CONTRADICTED", "not in evidence")]),
+         _answer([_claim(rewrite_claim, "CONTRADICTED", "not in evidence")])],
+        [_answer([_claim(draft_claim, "CONTRADICTED", "not in evidence", claim_id=1)]),
+         _answer([_claim(rewrite_claim, "CONTRADICTED", "not in evidence", claim_id=1)])],
+    )
+    status, payload, text = dispatcher.SwarmDispatcher._apply_fact_gate(
+        None, _Chat("# Headline\n\nrewritten draft"), "# Headline\n\nfirst draft", "evidence", [])
+
+    assert status == "flagged"
+    assert text == "# Headline\n\nfirst draft"
+    assert payload["rewritten"] is False
+    assert payload["claims"] == [{"claim": draft_claim, "evidence": "not in evidence"}]
+    assert payload["certificates"][0]["claim"] == draft_claim
+    assert payload["evidence_ledger"][0]["claim"] == draft_claim
+    assert payload["agreement"]["mode"] == "two_reader"
+
+
+# F5: certify_result keeps stored dispatcher counts/ok and certifies verdict-less stored claims.
+
+def test_certify_result_preserves_dispatcher_counts_and_certifies_stored_claims():
+    payload = {
+        "model": "deepseek-v4.1-flash",
+        "counts": {"SUPPORTED": 43, "CONTRADICTED": 2, "UNSUPPORTED": 1},
+        "claims": [
+            {"claim": "Washington is Dan Quinn's team", "evidence": "not in evidence"},
+            {"claim": "The Bears ran for 219 yards against Carolina",
+             "evidence": 'Bears "rush_yds_per_game": 113.0'},
+        ],
+        "claims_first": [],
+        "guarded": [],
+        "grounding": {"issues": []},
+        "ok": False,
+    }
+    result = fga.certify_result(payload, "ev")
+
+    assert result["counts"] == payload["counts"]
+    assert result["ok"] is False
+    assert len(result["evidence_ledger"]) == len(payload["claims"]) == 2
+    assert len(result["certificates"]) == 2
+    assert all(c["verdict"] == "CONTRADICTED" for c in result["claims"])
+    assert all(cert["verdict"] == "CONTRADICTED" for cert in result["certificates"])
+    assert result["certificates"][1]["numeric_check"]["status"] == "mismatch"
+
+
+def test_certify_result_on_a_real_dispatcher_payload_keeps_counts_and_ledgers_claims(monkeypatch):
+    claim = "Draft error."
+    dispatcher, _first, _second, _calls = _dispatcher_two_reader(
+        monkeypatch,
+        [_answer([_claim(claim, "CONTRADICTED", "not in evidence")])],
+        [_answer([_claim(claim, "CONTRADICTED", "not in evidence", claim_id=1)])],
+    )
+    status, payload, _text = dispatcher.SwarmDispatcher._apply_fact_gate(
+        None, _Chat(), "# Headline\n\nbody", "evidence", [], rewrite_allowed=False)
+    assert status == "flagged"
+    assert len(payload["claims"]) == 1
+
+    certified = fga.certify_result(payload, "evidence")
+    assert certified["counts"] == payload["counts"]
+    assert certified["counts"]["CONTRADICTED"] == 1
+    assert certified["ok"] is False
+    assert len(certified["evidence_ledger"]) == len(payload["claims"]) == 1
+    assert certified["certificates"][0]["claim"] == claim
+
+
+# F6: numeric certificates keep W-L pairs, compare all quote numbers, exclude identifiers/time.
+
+@pytest.mark.parametrize("claim_text,quote,expected", [
+    ("The Bengals finished 11-5.", "Cincinnati Bengals (ID: 24) 11-5, PF 460", "match"),
+    ("The Panthers went 16-0", "Carolina Panthers (ID: 11) 16-0, PF 869", "match"),
+    ("The Jets beat the Titans 24-21", "TEN 21 @ NYJ 24", "match"),
+    ("He had -4 yards", "margin: -4", "match"),
+    ("The Bengals finished 11-5.", "Cincinnati Bengals 10-6", "mismatch"),
+    ("The Bears ran for 219 yards", 'Bears "rush_yds_per_game": 113.0', "mismatch"),
+    ("Week 4: he ran for 88", "rush_yds: 88", "match"),
+    ("Ranked No. 3 in 2036", "rank: 3", "match"),
+])
+def test_numeric_certificate_scores_records_identifiers_and_time(claim_text, quote, expected):
+    cert = fga.build_certificate(
+        {"claim": claim_text, "verdict": "SUPPORTED", "evidence": quote},
+        fga.EvidenceIndex(quote))
+    assert cert["numeric_check"]["status"] == expected
+
+
+def test_numeric_certificate_keeps_true_negative_and_reports_keyed_matches_separately():
+    cert = fga.build_certificate(
+        {"claim": "He had -4 yards", "verdict": "SUPPORTED", "evidence": "margin: -4"},
+        fga.EvidenceIndex("margin: -4"))
+    numeric = cert["numeric_check"]
+    assert numeric["claim_numbers"] == [-4.0]
+    assert numeric["quote_numbers"] == [-4.0]
+    assert numeric["keyed_matches"] == [-4.0]
+    assert numeric["status"] == "match"
+
+    keyed = fga.build_certificate(
+        {"claim": "He threw for 300 yards in 2036", "verdict": "SUPPORTED",
+         "evidence": "season: 2036, pass_yds: 300, note: 12"},
+        fga.EvidenceIndex("season: 2036, pass_yds: 300, note: 12"))
+    knum = keyed["numeric_check"]
+    assert knum["claim_numbers"] == [300.0]
+    assert 300.0 in knum["quote_numbers"] and 2036.0 not in knum["quote_numbers"]
+    assert knum["keyed_matches"] == [300.0]
+    assert knum["status"] == "match"
+    fields = fga.extract_source_fields('Cincinnati Bengals (ID: 24) 11-5, PF 460')
+    assert all(f["key"].lower() != "id" for f in fields)
+
+
+# F7: the verified-set report drives fga.check and follows mutations in the agreement code.
+
+def test_verified_set_policies_are_driven_through_fga_check(monkeypatch):
+    seen = []
+    original = fga.check
+
+    def spy(*args, **kwargs):
+        seen.append((args, kwargs))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(fga, "check", spy)
+    report = eval_tool.verified_set_report()
+    assert len(seen) >= 50                       # 10 articles x 5 policies through check()
+    assert any("upper bound" in note for note in report["notes"])
+    oracle = next(r for r in report["scenarios"] if r["policy"] == "two_reader_oracle")
+    assert oracle["driven_by"] == "fga.check with fake first/second-reader clients"
+
+
+def test_verified_set_report_detects_broken_apply_agreement(monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("agreement broken")
+
+    monkeypatch.setattr(fga, "_apply_agreement", boom)
+    report = eval_tool.verified_set_report()
+    oracle = next(r for r in report["scenarios"] if r["policy"] == "two_reader_oracle")
+    # Fail-open returns the first verdicts, so the oracle policy no longer removes the 2 FPs.
+    assert oracle["fp"] == 2
+
+
+def test_verified_set_report_detects_always_soft_hard(monkeypatch):
+    monkeypatch.setattr(fga, "_is_hard", lambda claim, matchers: False)
+    report = eval_tool.verified_set_report()
+    deny = next(r for r in report["scenarios"] if r["policy"] == "two_reader_deny_all")
+    assert deny["tp"] == 0
+
+
+# F8: spans index the shown window, require token boundaries, and keep numeric signs/decimals.
+
+@pytest.mark.parametrize("evidence,quote", [
+    ("He had 124 yards", "24 yards"),
+    ("Rush 1240", "24"),
+    ("margin -4 points", "margin 4 points"),
+    ("avg 3.5 sacks", "avg 3-5 sacks"),
+    ("lost 13 - 5", "lost 13.5"),
+])
+def test_span_verification_rejects_embedded_matches_and_dropped_numeric_form(evidence, quote):
+    assert fga.EvidenceIndex(evidence).span(quote)["verified"] is False
+
+
+def test_span_verification_still_normalizes_comma_thousands():
+    span = fga.EvidenceIndex("He won 1,204 yards").span("He won 1 204 yards")
+    assert span["verified"] is True and span["match"] == "normalized"
+
+
+def test_certificate_spans_index_the_shown_cut_window():
+    evidence = "ASSIGNMENT\n\nTOOL t(a):\n" + "x " * 250000 + "SECRET LINE 42 yards" + " y" * 250000
+    shown, cut, _missing = fact_gate.window_evidence_detail(evidence)
+    assert cut is True and "SECRET LINE 42 yards" not in shown
+    first = _Client(_answer([_claim("He had 42 yards", "SUPPORTED", "SECRET LINE 42 yards")]))
+    result = fga.check("article", evidence, model="fake-checker", client=first,
+                       second_client=_Client())
+    cert = result["certificates"][0]
+    assert cert["span_verified"] is False
+
+    evidence2 = "ASSIGNMENT\n\nTOOL t(a):\n" + "x " * 250000 + "TAIL LINE 42 yards"
+    shown2, cut2, _missing2 = fact_gate.window_evidence_detail(evidence2)
+    assert cut2 is True and "TAIL LINE 42 yards" in shown2
+    first2 = _Client(_answer([_claim("He had 42 yards", "SUPPORTED", "TAIL LINE 42 yards")]))
+    result2 = fga.check("article", evidence2, model="fake-checker", client=first2,
+                        second_client=_Client())
+    cert2 = result2["certificates"][0]
+    assert cert2["span_verified"] is True
+    assert shown2[cert2["span_start"]:cert2["span_end"]] == "TAIL LINE 42 yards"
 
 
 @pytest.mark.skipif(not ARCHIVE_RESULTS.exists(), reason="archived comparison run not present")

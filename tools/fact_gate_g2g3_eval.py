@@ -4,9 +4,12 @@ Makes NO model calls and reads NO database. Two evidence sources:
 
 1. The hand-verified set in ``tests/fixtures/fact_gate_agreement/verified_set.json`` (the 8 claims
    from ``docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md`` §2 — 6 TP, 2 FP — plus known true
-   positives and clean controls). Reader 1's stored verdicts are scored against gold labels under
-   single-reader and mocked second-reader policies (oracle, agree-all, deny-all, unavailable), with
-   the extra second-reader call count/prompt size per policy.
+   positives and clean controls). Each policy is DRIVEN THROUGH ``fga.check`` with fake first- and
+   second-reader clients (never reimplemented from labels), and scored against gold labels under
+   single-reader, oracle, agree-all, deny-all and unavailable second readers, with the extra
+   second-reader call count/prompt size per policy. The oracle policy returns the gold label by
+   construction, so its 1.0/1.0 is an upper bound; reader 2 defaults to the same model at temp 0 and
+   sees reader 1's verdict/quote, so same-model agreement may be correlated.
 2. Stored fact-gate payloads from the archived comparison runs (git-ignored ``verify_output``,
    used when present): 22 articles total (18 from 2026-11-12 + 4 from the 2026-12-17 model-cast
    blind test), pairing each row's ``veracity.jsonl`` claims with its stored evidence. Runs the
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -60,63 +64,160 @@ def _ratio(numerator: int, denominator: int):
     return round(numerator / denominator, 4)
 
 
-def _prediction(policy: str, item: dict) -> tuple[bool, str | None]:
-    """(predicted contradiction, second-reader verdict used or None if no call)."""
-    first = str(item.get("first_verdict") or "").strip().upper()
-    flagged = first == "CONTRADICTED"
-    if policy == "single_reader":
-        return flagged, None
-    if not flagged or item.get("hard"):
-        return flagged, None
-    gold = bool(item.get("gold_contradicted"))
-    if policy == "two_reader_oracle":
-        second = "CONTRADICTED" if gold else "UNSUPPORTED"
-    elif policy == "two_reader_agree_all":
-        second = "CONTRADICTED"
-    elif policy == "two_reader_deny_all":
-        second = "UNSUPPORTED"
-    elif policy == "two_reader_unavailable":
-        return flagged, None             # fail-open keeps the first reader's verdict
-    else:
-        raise ValueError(f"unknown policy: {policy}")
-    return (second == "CONTRADICTED"), second
+class _FakeResponse:
+    def __init__(self, text):
+        self.text = text
+        self.candidates = []
 
 
-def simulate_policy(items: list, policy: str) -> dict:
-    """Precision/recall + extra-call cost of one agreement policy over the verified set."""
-    predictions = []
-    contested_by_article: dict[str, list] = {}
+class _FakeModels:
+    def __init__(self, responder):
+        self._responder = responder
+        self.prompts = []
+        self.configs = []
+        self.calls = 0
+
+    def generate_content(self, model=None, contents=None, config=None):
+        self.prompts.append(contents)
+        self.configs.append(config)
+        self.calls += 1
+        return _FakeResponse(self._responder(contents))
+
+
+class _FakeClient:
+    """Minimal google-genai client shape the gate uses, driven by a callable or an exception."""
+
+    def __init__(self, responder):
+        self.models = _FakeModels(responder)
+
+
+def _claim_norm(text) -> str:
+    return fga._claim_norm(text)
+
+
+def _articles(items: list) -> list:
+    grouped: dict[str, list] = {}
+    order = []
     for item in items:
-        pred, second = _prediction(policy, item)
-        predictions.append((item, pred))
-        first = str(item.get("first_verdict") or "").strip().upper()
-        if (policy != "single_reader" and first == "CONTRADICTED"
-                and not item.get("hard") and second is not None):
-            contested_by_article.setdefault(str(item.get("article") or item.get("id")),
-                                            []).append(item)
-        elif policy == "two_reader_unavailable" and first == "CONTRADICTED" and not item.get("hard"):
-            contested_by_article.setdefault(str(item.get("article") or item.get("id")),
-                                            []).append(item)
+        key = str(item.get("article") or item.get("id"))
+        if key not in grouped:
+            grouped[key] = []
+            order.append(key)
+        grouped[key].append(item)
+    return [(key, grouped[key]) for key in order]
+
+
+def _parse_prompt_claims(prompt: str) -> list:
+    """(id, claim) pairs from the second reader's numbered prompt."""
+    found = []
+    for line in str(prompt or "").splitlines():
+        match = re.match(r"\s*\d+\.\s+\[id=(\d+)\]\s+CLAIM:\s*(.*?)\s+\|\s+FIRST-CHECKER EVIDENCE:",
+                         line)
+        if match:
+            found.append((match.group(1), match.group(2)))
+    return found
+
+
+def _simulate_policy(items: list, policy: str) -> dict:
+    """Run one agreement policy through the real ``fga.check`` with fake clients (F7).
+
+    First reader: a fake model returns the fixture's stored first verdicts. Second reader: a fake model
+    (or an outage for ``two_reader_unavailable``) answers by claim id according to the policy. The
+    oracle policy returns the fixture's gold label by construction, so its 1.0/1.0 is an upper bound,
+    not a measured model rate.
+    """
+    predictions = []
+    calls = prompt_chars = 0
+    flagged_articles = 0
+    for article_key, group in _articles(items):
+        hard_item = next((i for i in group if i.get("hard")), None)
+        if hard_item is not None:
+            evidence = str(hard_item.get("evidence_window") or hard_item.get("evidence") or "")
+            article_text = str(hard_item.get("article_text") or hard_item.get("claim") or "")
+        else:
+            evidence = "\n".join(str(item.get("evidence") or "") for item in group)
+            article_text = "\n".join(str(item.get("claim") or "") for item in group)
+        gold_by_norm = {_claim_norm(item.get("claim")): item for item in group}
+        first_claims = []
+        for item in group:
+            if item.get("hard"):
+                continue
+            first_claims.append({
+                "claim": str(item.get("claim") or ""),
+                "verdict": str(item.get("first_verdict") or "UNSUPPORTED").upper(),
+                "evidence": str(item.get("evidence") or ""),
+                "derived": False,
+            })
+        if not first_claims:
+            first_claims.append({"claim": "Neutral roster note.", "verdict": "SUPPORTED",
+                                 "evidence": "", "derived": False})
+        first_answer = json.dumps({"claims": first_claims, "note": "ok"}, sort_keys=True)
+        first_client = _FakeClient(lambda _prompt, text=first_answer: text)
+
+        def second_responder(prompt):
+            if policy == "two_reader_unavailable":
+                raise RuntimeError("second reader unavailable")
+            answers = []
+            for cid, claim_text in _parse_prompt_claims(prompt):
+                if policy == "two_reader_oracle":
+                    item = gold_by_norm.get(_claim_norm(claim_text))
+                    gold = (bool(item.get("gold_contradicted")) if item is not None
+                            else bool((hard_item or {}).get("gold_contradicted")))
+                    verdict = "CONTRADICTED" if gold else "UNSUPPORTED"
+                elif policy == "two_reader_agree_all":
+                    verdict = "CONTRADICTED"
+                elif policy == "two_reader_deny_all":
+                    verdict = "UNSUPPORTED"
+                else:
+                    raise ValueError(f"unknown policy: {policy}")
+                answers.append({"id": int(cid), "claim": claim_text, "verdict": verdict,
+                                "evidence": "fixture evidence", "check_type": "other",
+                                "derived": False})
+            return json.dumps({"claims": answers, "note": "ok"}, sort_keys=True)
+
+        second_client = None if policy == "single_reader" else _FakeClient(second_responder)
+        result = fga.check(article_text, evidence, model="fake-checker",
+                           client=first_client, second_client=second_client,
+                           require_agreement=(policy != "single_reader"))
+        final_claims = [c for c in (result.get("claims") or []) if isinstance(c, dict)]
+        for item in group:
+            if item.get("hard"):
+                predicted = any(str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"
+                                for c in final_claims)
+            else:
+                norm = _claim_norm(item.get("claim"))
+                matching = [c for c in final_claims
+                            if _claim_norm(c.get("claim")) == norm]
+                predicted = any(str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"
+                                for c in matching)
+            predictions.append((item, predicted))
+        agreement = result.get("agreement") or {}
+        if agreement.get("extra_call_triggered"):
+            flagged_articles += 1
+        calls += int(agreement.get("second_reader_calls") or 0)
+        prompt_chars += int(agreement.get("second_reader_prompt_chars") or 0)
     tp = sum(1 for item, pred in predictions if pred and item.get("gold_contradicted"))
     fp = sum(1 for item, pred in predictions if pred and not item.get("gold_contradicted"))
     fn = sum(1 for item, pred in predictions if not pred and item.get("gold_contradicted"))
     tn = sum(1 for item, pred in predictions if not pred and not item.get("gold_contradicted"))
-    prompt_chars = 0
-    for article, contested in contested_by_article.items():
-        evidence = "\n".join(str(item.get("evidence") or "") for item in contested)
-        prompt_chars += len(fga.second_reader_prompt(evidence, contested))
-    articles = sorted({str(item.get("article") or item.get("id")) for item in items})
+    articles = len(_articles(items))
     return {
         "policy": policy,
         "tp": tp, "fp": fp, "fn": fn, "tn": tn,
         "precision": _ratio(tp, tp + fp),
         "recall": _ratio(tp, tp + fn),
-        "articles": len(articles),
-        "articles_flagged_for_second_call": len(contested_by_article),
-        "extra_second_reader_calls": len(contested_by_article),
+        "articles": articles,
+        "articles_flagged_for_second_call": flagged_articles,
+        "extra_second_reader_calls": calls,
         "extra_prompt_chars_est": prompt_chars,
         "extra_prompt_tokens_est": prompt_chars // 4,
+        "driven_by": "fga.check with fake first/second-reader clients",
     }
+
+
+def simulate_policy(items: list, policy: str) -> dict:
+    """Precision/recall + extra-call cost of one agreement policy over the verified set."""
+    return _simulate_policy(items, policy)
 
 
 def verified_set_report() -> dict:
@@ -137,6 +238,13 @@ def verified_set_report() -> dict:
             1 for i in items if str(i.get("first_verdict") or "").upper() == "CONTRADICTED"),
         "hard_items": sum(1 for i in items if i.get("hard")),
         "scenarios": [simulate_policy(items, policy) for policy in policies],
+        "notes": [
+            "Policies are driven through newsroom.fact_gate_agreement.check with fake clients.",
+            "two_reader_oracle returns the fixture's gold label by construction: 1.0/1.0 is an "
+            "upper bound, not a measured model rate.",
+            "Reader 2 defaults to the same model at temperature 0 and is shown reader 1's verdict and "
+            "quote; same-model agreement may be correlated.",
+        ],
     }
 
 

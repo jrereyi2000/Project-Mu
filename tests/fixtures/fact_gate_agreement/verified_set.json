@@ -131,6 +131,8 @@
       "source": "G1 deterministic game_winner (tests/test_groundedness_expansion.py)",
       "claim": "Wrong game result: the Jets beat the Titans 24-21 on Sunday.",
       "evidence": "TEN 24 @ NYJ 21",
+      "article_text": "The Jets beat the Titans 24-21 on Sunday.",
+      "evidence_window": "ASSIGNMENT BRIEF:\n{\"season\": 2036, \"calendar_week\": 18, \"recap_week\": 17, \"recap_slate\": {\"week\": 17, \"status\": \"COMPLETED\", \"all_games\": [{\"game_id\": 4082, \"matchup\": \"Titans 24 @ Jets 21\", \"away_team\": \"Titans (ID: 13)\", \"home_team\": \"Jets (ID: 18)\", \"away_score\": 24, \"home_score\": 21, \"margin\": 3}]}}",
       "first_verdict": "CONTRADICTED",
       "gold_contradicted": true,
       "hard": true,
