@@ -144,6 +144,12 @@ new `PLYR_ASSETNAME` (build-pinned to `3495249`, broken by title updates).
 Full detail and the four-route answer are in
 [`CELEBRATIONS.md`](CELEBRATIONS.md#reopened-question-2026-12-17-desk-check-is-the-resolver-data-or-code).
 
+**First-down celebrations (separate from signatures):** the player-named
+first-down clips are legacy/orphaned in Madden 27 — there is no live
+player-to-asset resolver, and the live first-down branch is generic behind
+the user/star post-play celebration chooser. See
+[`docs/reference/FIRST_DOWN_CELEBRATIONS.md`](../../reference/FIRST_DOWN_CELEBRATIONS.md).
+
 ## Sources
 
 - Operation Sports, "All Celebrations in Madden 27 & How to Do Them"
