@@ -617,6 +617,8 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
         "postgame_flows",
         "tnf_halftime_flows",
         "shared_generic_replay_wipe",
+        "afternoon_cbs_fox_media",
+        "mnf_matchup_background",
     }
     assert all(row["category"] and row["reason"] for row in residuals)
 
@@ -631,8 +633,8 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
     assert len(media_rows) == 25
     assert {row["file"] for row in media_rows} == set(IN_PLACE_MEDIA_OWNER_PATHS)
     assert all(row["original_path"] == row["file"] for row in media_rows)
-    # D35's 17 original-identity rows stay in qa.csv; the allow-list unions both exact sets:
-    # 17 original-identity + 25 in-place media owner paths = 42 exact paths (no wildcard/prefix).
+    # The allow-list unions both exact sets: 17 original-identity + 25 in-place media owner
+    # paths = 42 exact paths (no wildcard/prefix); qa.csv records all 42 rows (17 + 25).
     assert len(original_identity_overwrites(specs)) == 17
     allow_paths = allow_list_paths(specs)
     assert len(allow_paths) == 42
@@ -686,9 +688,11 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     assert len(VANILLA_EBX_CLONE_KEYS) == 18
     summary = source_summary(specs)
     assert summary == {
-        "vanilla": 225,
+        "vanilla": 176,
         "recovered_mod": 0,
         "recovered_mod_by_kind": {},
+        "recovered_media": 49,
+        "recovered_media_by_kind": {"ebx_edit": 24, "flow_res": 1, "movie_chunk": 24},
         "owned": 50,
         "owned_by_kind": {"ebx_clone": 15, "texture_clone": 35},
         "owned_by_group": {
@@ -722,6 +726,16 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
             assert spec.source_recovered and spec.source_recovered.strip()
             assert spec.payload_rel and spec.payload_sha256
             assert spec_deferred_reason(spec)
+        elif spec.source_origin == "recovered_media":
+            # Audit-cp M-6160 F2: the 49 Build 1B in-place media specs are third-party recovered
+            # payloads, never reported as vanilla. Each records its source mod provenance.
+            assert spec.source_vanilla == ""
+            assert spec.source_recovered and spec.source_recovered.strip()
+            assert spec.payload_rel and len(spec.payload_sha256) == 64
+            source = spec.metadata["recovered_media_source"]
+            assert source["title"] and source["version"] == "2.3"
+            assert source["author"] == "Icicle22" and source["game_build"] == 3468304
+            assert spec_deferred_reason(spec) is None
         elif spec.source_origin == "owned":
             owned = spec.metadata["owned_replacement"]
             assert spec.payload_rel == "" and spec.payload_sha256 == ""
@@ -743,10 +757,12 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     assert by_kind_origin[("ebx_clone", "owned")] == 15
     assert by_kind_origin[("texture_clone", "owned")] == 35
     assert by_kind_origin[("texture_clone", "vanilla")] == 33
-    # Build 1B: 49 approved in-place media specs are vanilla-sourced with pinned research payloads.
-    assert by_kind_origin[("flow_res", "vanilla")] == 1
-    assert by_kind_origin[("movie_chunk", "vanilla")] == 24
-    assert by_kind_origin[("ebx_edit", "vanilla")] == 26  # 2 handled shared edits + 24 movie EBX
+    # Build 1B: 49 approved in-place media specs are recovered third-party payloads.
+    assert by_kind_origin[("flow_res", "recovered_media")] == 1
+    assert by_kind_origin[("movie_chunk", "recovered_media")] == 24
+    assert by_kind_origin[("ebx_edit", "recovered_media")] == 24
+    assert by_kind_origin[("ebx_edit", "vanilla")] == 2  # handled shared ScoreHud/rimefontconfig edits
+    assert ("flow_res", "vanilla") not in by_kind_origin
 
     # The 50 font rows use the real vanilla Nordt-Medium template + staged recovered TTF bytes.
     font_res = [s for s in specs if s.kind == "res_clone"]
@@ -1771,3 +1787,61 @@ def test_texture_res_info_and_cas_decoders_cover_stored_zlib_oodle_and_errors():
     with pytest.raises(TextureCodecError, match="184 B"):
         texture_res_info(b"x" * 183)
 
+
+
+def test_in_place_media_specs_are_classified_recovered_media_not_vanilla():
+    """Audit-cp M-6160 F2: all 49 Build 1B media specs carry third-party provenance."""
+    from tools.presentation_builder.manifest import is_in_place_media_spec, source_summary
+
+    specs = generate_default_manifest()
+    media = [spec for spec in specs if is_in_place_media_spec(spec)]
+    assert len(media) == 49
+    assert all(spec.source_origin == "recovered_media" for spec in media)
+    assert all(spec.source_origin != "vanilla" for spec in media)
+    assert all(spec.source_vanilla == "" for spec in media)
+    assert all(spec.source_recovered and spec.source_recovered.strip() for spec in media)
+    assert all(spec.payload_rel and len(spec.payload_sha256) == 64 for spec in media)
+    assert all(spec.metadata["recovered_media_source"]["author"] == "Icicle22" for spec in media)
+    summary = source_summary(specs)
+    assert summary["vanilla"] == 176
+    assert summary["recovered_media"] == 49
+    assert summary["recovered_media_by_kind"] == {
+        "ebx_edit": 24,
+        "flow_res": 1,
+        "movie_chunk": 24,
+    }
+    assert summary["owned"] == 50
+    assert summary["recovered_mod"] == 0
+    assert summary["deferred"] == 0
+
+
+@pytest.mark.parametrize(
+    "mutations",
+    [
+        {"payload_sha256": ""},
+        {"payload_rel": "", "payload_sha256": ""},
+        {"payload_sha256": "not-a-sha"},
+    ],
+)
+def test_validate_manifest_rejects_unpinned_in_place_media_specs(mutations):
+    """Audit-cp M-6160 F5: an approved media spec without payload/SHA must be refused."""
+    import copy
+
+    from tools.presentation_builder.manifest import is_in_place_media_spec
+
+    specs = generate_default_manifest()
+    targets = [
+        next(
+            spec
+            for spec in specs
+            if is_in_place_media_spec(spec) and spec.kind == "ebx_edit"
+        ),
+        next(spec for spec in specs if spec.kind == "flow_res"),
+        next(spec for spec in specs if spec.kind == "movie_chunk"),
+    ]
+    for target in targets:
+        bad = copy.deepcopy(target)
+        for key, value in mutations.items():
+            setattr(bad, key, value)
+        errors = validate_manifest([bad])
+        assert any("in-place media spec requires" in error for error in errors), errors

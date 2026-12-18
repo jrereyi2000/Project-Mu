@@ -18,15 +18,17 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.1 & §2.2:
   requirement approved in place (Build 1B: 24 movie EBX owners + their 24 movie
   chunks + `shared.prg_sizzle_flow_p`; board M-6134/M-6135). The list stays an
   exact enumerated allow-list, never a prefix or wildcard.
-  `original_identity_overwrites` returns the 17 rows for `qa.csv`;
-  `in_place_media_destinations` enumerates the approved in-place media owner paths
+  `original_identity_overwrites` returns the 17 D35 rows and `in_place_media_overwrites`
+  the 25 in-place media owner rows; `build.run_build` records both sets in `qa.csv` (42
+  rows). `in_place_media_destinations` enumerates the approved in-place media owner paths
   (`import-res`/`import-cas` flow and movie rows), `allow_list_paths` unions both
   sets for the `--allow-original-file` file `build.run_build` writes (42 exact paths),
   and `known_media_gaps` / `known_media_gap_paths` record only unapproved in-place
   baseline specs (none after Build 1B). `out_of_scope_media_gaps` lists explicitly
-  what the retained primetime research sources do not cover (low-quality lookups,
-  day/dusk variants, postgame flows, unrecovered TNF halftime flows and the
-  intentionally untouched shared generic replay wipe).
+  what the retained research sources do not cover (low-quality lookups, primetime
+  day/dusk variants, postgame flows, unrecovered TNF halftime flows, the intentionally
+  untouched shared generic replay wipe, CBS/FOX afternoon media and MNF's missing
+  matchup background).
 - generate_default_manifest(out_path=None, assets_root=None): deterministic Build-1
   manifest derived from recovered r4/r5 artifacts (275 specs: verified CBS
   hud_selective closure 28 cloned + 17 original-identity EBX, 17 RES, 12 chunks,
@@ -210,10 +212,16 @@ _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 # - `owned`: a Mu-authored/generated D52 replacement (`source_vanilla` names the real vanilla
 #   3495249 structural template, `source_recovered` stays provenance only, no recovered payload
 #   is staged/imported, and `metadata["owned_replacement"]` records the recipe + pins).
+# - `recovered_media`: the 49 Build 1B in-place movie/flow specs whose payloads are recovered
+#   from Icicle22's MNF/SNF/TNF v2.3 mods (`payload_rel`/`payload_sha256` pinned, `source_vanilla`
+#   empty, `source_recovered` records the prior applied-baseline name, `metadata[
+#   "recovered_media_source"]` records the source mod title/version/author/capture build).
+#   It is a distinct origin from `recovered_mod` so the D51/D52 mapping/deferral path does not
+#   apply: these rows are raw in-place media imports, not rebuilt EBX graphs.
 # The 50 font `res_clone` rows keep a real vanilla template (`content/ui/Fonts/Nordt-Medium`)
 # and pin their recovered TTF bytes in `payload_rel`; the original baseline template name is
 # recorded in `source_recovered` for provenance.
-SOURCE_ORIGINS: tuple[str, ...] = ("vanilla", "recovered_mod", "owned")
+SOURCE_ORIGINS: tuple[str, ...] = ("vanilla", "recovered_mod", "owned", "recovered_media")
 RECOVERED_FONT_SOURCE = "content/ui/fonts/nordtmedium"
 VANILLA_FONT_TEMPLATE = "content/ui/Fonts/Nordt-Medium"
 
@@ -704,6 +712,31 @@ IN_PLACE_MEDIA_OWNER_PATHS: tuple[str, ...] = (
 )
 APPROVED_IN_PLACE_MEDIA_PATHS: frozenset[str] = frozenset(IN_PLACE_MEDIA_OWNER_PATHS)
 
+# F2 (audit-cp M-6160): provenance of the Build 1B recovered media payloads. Each network's
+# 16 movie `.casrecord` payloads match the SHA-1 declared in Icicle22's v2.3 mod header
+# (`g0/mod_inventory.json`, captured on game build 3468304); `merged_primetime_candidate.bin`
+# is Mu's merged pregame flow built from the same three mods' pregame flows.
+RECOVERED_MEDIA_SOURCE_MODS: dict[str, dict[str, Any]] = {
+    "mnf": {
+        "title": "M27  ESPN MNF Presentation Mod",
+        "version": "2.3",
+        "author": "Icicle22",
+        "game_build": 3468304,
+    },
+    "snf": {
+        "title": "M27 NBC Sunday Night Football Presentation Mod",
+        "version": "2.3",
+        "author": "Icicle22",
+        "game_build": 3468304,
+    },
+    "tnf": {
+        "title": "M27 Prime TNF Presentation Mod",
+        "version": "2.3",
+        "author": "Icicle22",
+        "game_build": 3468304,
+    },
+}
+
 # Explicit out-of-scope media residuals (Build 1B): the retained primetime research
 # payloads under r5/primetime_pregame cover only the 25 owner-path `_high` movie EBX/
 # chunk/flow specs above. These rows document what is deliberately not in this build
@@ -750,6 +783,24 @@ OUT_OF_SCOPE_MEDIA_GAPS: tuple[dict[str, str], ...] = (
             "overwritten globally because other game contexts share it"
         ),
     },
+    {
+        "id": "afternoon_cbs_fox_media",
+        "category": "movie",
+        "reason": (
+            "CBS/FOX afternoon Presentation media (14 high-quality movie/video-background "
+            "identities per network, including day/dusk halftime clips, matchup/replay/player/"
+            "team/touchdown media plus the existing-bundle alias registry and routing graphs) "
+            "is not in Build 1B's 25 primetime owner paths; it is the separate complete-plan U2 unit"
+        ),
+    },
+    {
+        "id": "mnf_matchup_background",
+        "category": "movie",
+        "reason": (
+            "the retained primetime sources have no MNF matchup background identity "
+            "(`opening_media_scope.json` lists MNF matchup_background as empty)"
+        ),
+    },
 )
 
 
@@ -766,9 +817,9 @@ def original_identity_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, s
     D35's allow-list is taken from the manifest itself rather than hard-coded at the call
     site, so the set the harness is handed is exactly the set the manifest declares; each
     row carries the spec key, the file written and the original EA path it lands on. This
-    keeps returning the 17 ``identity_mode == "original_identity"`` rows recorded in
-    ``qa.csv``; the in-place media import destinations are enumerated separately by
-    :func:`in_place_media_destinations` and unioned by :func:`allow_list_paths`.
+    keeps returning the 17 ``identity_mode == "original_identity"`` rows; the 25 in-place
+    media owner paths are enumerated by :func:`in_place_media_overwrites` and both sets are
+    recorded in ``qa.csv`` / unioned by :func:`allow_list_paths`.
     """
     rows: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -840,7 +891,8 @@ def in_place_media_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]
     """One row per distinct in-place media destination path, for the receipt/allow-list audit.
 
     Rows carry the same shape as :func:`original_identity_overwrites` (spec, kind, file,
-    original_path), but describe the in-place media imports rather than the 17 D35 clones.
+    original_path), but describe the 25 in-place media owner paths rather than the 17 D35
+    clones; ``build.run_build`` records both sets in ``qa.csv`` (42 rows).
     """
     rows: dict[str, dict[str, str]] = {}
     for spec in specs:
@@ -859,6 +911,46 @@ def in_place_media_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]
             "original_path": path,
         }
     return sorted(rows.values(), key=lambda row: (row["file"].lower(), row["spec"]))
+
+
+def in_place_media_export_requirements(specs: Sequence[AssetSpec]) -> dict[str, list[str]]:
+    """Exact resource names/GUIDs an exported mod must contain for in-place media specs.
+
+    Audit-cp M-6160 F6: ``verify_exported_fbmod`` checks the exported ``.fbmod`` against
+    these exact names so an export missing a movie EBX, the flow RES or a movie chunk GUID
+    is refused instead of reported as complete. Lists are sorted, lower-cased exact names
+    (no wildcard/prefix):
+    - ``ebx``: movie EBX owner paths (``kind == ebx_edit``);
+    - ``res``: flow RES destination paths (``kind == flow_res``);
+    - ``chunks``: the 24 movie chunk GUIDs (``metadata['chunk_guid']`` or ``#chunk:`` suffix).
+    """
+    ebx: set[str] = set()
+    res: set[str] = set()
+    chunks: set[str] = set()
+    for spec in specs:
+        if not is_in_place_media_spec(spec):
+            continue
+        owner = _in_place_media_owner_path(spec).strip()
+        if not owner:
+            continue
+        if spec.kind == "flow_res":
+            res.add((spec.res_name or owner).strip().lower())
+        elif spec.kind == "ebx_edit":
+            ebx.add(owner.lower())
+        elif spec.kind == "movie_chunk":
+            guid = str(spec.metadata.get("chunk_guid") or "").strip()
+            if not guid:
+                dest = spec.dest_asset.strip()
+                marker = dest.lower().find("#chunk:")
+                if marker >= 0:
+                    guid = dest[marker + len("#chunk:") :].strip()
+            if guid:
+                chunks.add(guid.lower())
+    return {
+        "ebx": sorted(ebx),
+        "res": sorted(res),
+        "chunks": sorted(chunks),
+    }
 
 
 def allow_list_paths(specs: Sequence[AssetSpec]) -> list[str]:
@@ -952,6 +1044,47 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                         f"{where}: source_origin 'recovered_mod' requires a pinned 'payload_sha256' "
                         "or a swap_override"
                     )
+        elif spec.source_origin == "recovered_media":
+            if isinstance(spec.source_vanilla, str) and spec.source_vanilla.strip():
+                errors.append(
+                    f"{where}: source_origin 'recovered_media' must not claim a vanilla asset "
+                    f"(source_vanilla={spec.source_vanilla!r}); record provenance in source_recovered"
+                )
+            if not isinstance(spec.source_recovered, str) or not spec.source_recovered.strip():
+                errors.append(
+                    f"{where}: source_origin 'recovered_media' requires a non-empty 'source_recovered'"
+                )
+            if not isinstance(spec.payload_rel, str) or not spec.payload_rel.strip():
+                errors.append(
+                    f"{where}: source_origin 'recovered_media' requires a pinned 'payload_rel'"
+                )
+            if (
+                not isinstance(spec.payload_sha256, str)
+                or not _SHA256_RE.match(spec.payload_sha256 or "")
+            ) and not spec.swap_override:
+                errors.append(
+                    f"{where}: source_origin 'recovered_media' requires a pinned 64-hex "
+                    "'payload_sha256' or a swap_override"
+                )
+            source_meta = (
+                spec.metadata.get("recovered_media_source")
+                if isinstance(spec.metadata, dict)
+                else None
+            )
+            if not isinstance(source_meta, dict):
+                errors.append(
+                    f"{where}: source_origin 'recovered_media' requires "
+                    "metadata['recovered_media_source'] (source mod title/version/author)"
+                )
+            else:
+                for field_name in ("title", "version", "author"):
+                    if not isinstance(source_meta.get(field_name), str) or not source_meta[
+                        field_name
+                    ].strip():
+                        errors.append(
+                            f"{where}: 'recovered_media_source' requires a non-empty "
+                            f"{field_name!r}"
+                        )
         elif spec.source_origin == "owned":
             if not isinstance(spec.source_vanilla, str) or not spec.source_vanilla.strip():
                 errors.append(
@@ -1192,6 +1325,22 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                     "its 17 original-identity paths plus Build 1B's exact 25 approved in-place "
                     "media owner paths (APPROVED_IN_PLACE_MEDIA_PATHS)"
                 )
+            # Audit-cp M-6160 F5: an in-place media spec must be pinned (payload_rel + valid
+            # 64-hex SHA-256) or carry a swap_override; an empty payload/SHA must never
+            # validate, dry-run complete or stage as a structural no-op.
+            if not spec.swap_override:
+                if not isinstance(spec.payload_rel, str) or not spec.payload_rel.strip():
+                    errors.append(
+                        f"{where}: in-place media spec requires a non-empty 'payload_rel' "
+                        "or a swap_override"
+                    )
+                if not isinstance(spec.payload_sha256, str) or not _SHA256_RE.match(
+                    spec.payload_sha256 or ""
+                ):
+                    errors.append(
+                        f"{where}: in-place media spec requires a pinned 64-hex "
+                        "'payload_sha256' or a swap_override"
+                    )
 
         # Bundle validation
         if not isinstance(spec.bundles, list) or not all(isinstance(b, str) for b in spec.bundles):
@@ -1720,6 +1869,9 @@ def source_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
     recovered_by_kind = Counter(
         spec.kind for spec in specs if spec.source_origin == "recovered_mod"
     )
+    recovered_media_by_kind = Counter(
+        spec.kind for spec in specs if spec.source_origin == "recovered_media"
+    )
     deferred_by_kind: Counter[str] = Counter()
     for spec in specs:
         if spec_deferred_reason(spec) is not None:
@@ -1740,6 +1892,8 @@ def source_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
         "vanilla": int(origins.get("vanilla", 0)),
         "recovered_mod": int(origins.get("recovered_mod", 0)),
         "recovered_mod_by_kind": dict(sorted(recovered_by_kind.items())),
+        "recovered_media": int(origins.get("recovered_media", 0)),
+        "recovered_media_by_kind": dict(sorted(recovered_media_by_kind.items())),
         "owned": int(origins.get("owned", 0)),
         "owned_by_kind": dict(sorted(owned_by_kind.items())),
         "owned_by_group": dict(sorted(owned_by_group.items())),
@@ -1770,6 +1924,38 @@ def _apply_source_model(spec: AssetSpec) -> AssetSpec:
     `content/ui/Fonts/Nordt-Medium` RimeTtfAsset template and record the recovered baseline
     template name for provenance.
     """
+    if is_in_place_media_spec(spec):
+        # Audit-cp M-6160 F2: the 49 Build 1B in-place media specs carry third-party recovered
+        # payloads (Icicle22 MNF/SNF/TNF v2.3 mods; flow merged from the three), never a vanilla
+        # game asset. Classify them as their own `recovered_media` origin so they count beside
+        # vanilla/owned and are not deferred like unmapped `recovered_mod` rows.
+        source_mod = RECOVERED_MEDIA_SOURCE_MODS.get(spec.network)
+        provenance: dict[str, Any]
+        if spec.kind == "flow_res":
+            provenance = {
+                "title": "M27 ESPN MNF / NBC Sunday Night Football / Prime TNF Presentation Mods "
+                "(merged pregame flow)",
+                "version": "2.3",
+                "author": "Icicle22",
+                "game_build": 3468304,
+                "source_mods": [
+                    dict(RECOVERED_MEDIA_SOURCE_MODS[network])
+                    for network in ("mnf", "snf", "tnf")
+                ],
+            }
+        elif source_mod is not None:
+            provenance = dict(source_mod)
+        else:
+            provenance = {
+                "title": "unknown recovered primetime media source",
+                "version": "",
+                "author": "",
+            }
+        spec.source_recovered = spec.source_vanilla or spec.dest_asset
+        spec.source_vanilla = ""
+        spec.source_origin = "recovered_media"
+        spec.metadata["recovered_media_source"] = provenance
+        return spec
     if spec.kind == "res_clone" and spec.source_vanilla.strip().lower() == RECOVERED_FONT_SOURCE:
         spec.source_recovered = spec.source_vanilla
         spec.source_vanilla = VANILLA_FONT_TEMPLATE

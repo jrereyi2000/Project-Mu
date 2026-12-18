@@ -18,7 +18,9 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.3, §2.4, §2.5, and §5 U4:
   ``tools.fbmod_inspect.parse_fbmod`` and enforces ``FMENC001`` encryption on
   every non-empty payload, required bundle presence (``1513049150``,
   ``1904190826``), zero unnamespaced replacements of conflicting shared textures
-  or timeout flows, and optional game-build / fingerprint header matching.
+  or timeout flows, optional game-build / fingerprint header matching, and the
+  expected in-place media EBX/flow RES names plus 24 movie chunk GUIDs (audit-cp
+  M-6160 F6).
 - ``build_acceptance_markdown(receipt)``: emits the Seat-1 PC acceptance brief
   reusing §2.5 of ``OWNED_PRESENTATION_MOD_PLAN.md``.
 - ``run_build(...)``: drives validation, ``MmcHarness info`` preflight, staging,
@@ -54,6 +56,7 @@ from .manifest import (
     AssetSpec,
     allow_list_paths,
     generate_default_manifest,
+    in_place_media_export_requirements,
     in_place_media_overwrites,
     is_in_place_media_spec,
     known_media_gaps,
@@ -84,9 +87,10 @@ REQUIRED_BUNDLES: tuple[int, ...] = (1513049150, 1904190826)
 
 # D35: the exact, enumerated set of original EA paths this build may write, handed to
 # MmcHarness with `--allow-original-file`. It is the manifest's 17 identity_mode ==
-# "original_identity" destinations (recorded in qa.csv) plus the exact in-place media owner
-# paths required by import-res/import-cas (flow RES, movie EBX/chunk owners). A change to
-# the list is a change to the manifest and shows up in the run's allow-list file.
+# "original_identity" destinations plus the exact in-place media owner paths required by
+# import-res/import-cas (flow RES, movie EBX/chunk owners); both sets are recorded in
+# qa.csv (42 rows). A change to the list is a change to the manifest and shows up in the
+# run's allow-list file.
 ALLOW_LIST_FILENAME = "original_identity_allow_list.txt"
 QA_CSV_FILENAME = "qa.csv"
 QA_CSV_HEADER = ("spec", "kind", "file", "original_path", "status")
@@ -169,8 +173,9 @@ def write_original_identity_allow_list(
     manifest's declared original-identity destinations plus any JR-approved exact in-place
     media owner paths — no prefix, no wildcard — so the harness can permit exactly those
     writes and refuse everything else. The returned rows are the 17
-    ``identity_mode == "original_identity"`` rows recorded in ``qa.csv``; the 25 Build 1B
-    in-place media owner paths are enumerated separately by ``in_place_media_overwrites``.
+    ``identity_mode == "original_identity"`` rows; the 25 Build 1B in-place media owner
+    paths are enumerated separately by ``in_place_media_overwrites`` and both sets are
+    recorded in ``qa.csv`` (42 rows).
     """
     rows = original_identity_overwrites(specs)
     path = allow_list_path(build_dir)
@@ -192,10 +197,12 @@ def write_qa_csv(
     executed_steps: Sequence[dict[str, Any]],
     build_dir: str | Path,
 ) -> Path:
-    """Record each original-identity overwrite (file, original path, spec) in ``qa.csv``.
+    """Record each approved overwrite (17 original-identity + 25 in-place media) in ``qa.csv``.
 
     That record is what replaced the old "never touch EA files" guarantee (D35): every
-    overwrite is auditable after the fact, next to the step that made it.
+    overwrite is auditable after the fact, next to the step that made it. Build 1B's 25
+    in-place media owner paths must be recorded here too (audit-cp M-6160 F3): 42 rows,
+    each ``written`` only when its harness step reported ``original_identity_overwrite``.
     """
     written_paths: set[str] = set()
     for step in executed_steps:
@@ -1060,6 +1067,7 @@ def verify_exported_fbmod(
     expected_game_build: int | None = None,
     expected_fingerprint: str | None = None,
     required_bundles: Sequence[int] | None = REQUIRED_BUNDLES,
+    expected_media: dict[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """Verify an exported ``.fbmod`` via ``tools.fbmod_inspect.parse_fbmod``.
 
@@ -1070,6 +1078,10 @@ def verify_exported_fbmod(
       ``CONFLICTING_TIMEOUT_FLOWS``.
     - Header ``game_version`` / ``header_hash`` match ``expected_game_build`` /
       ``expected_fingerprint`` when supplied.
+    - When ``expected_media`` is supplied (``{"ebx": [...], "res": [...],
+      "chunks": [...]}`` from ``manifest.in_place_media_export_requirements``), every
+      expected movie EBX owner, flow RES name and movie chunk GUID is present with the
+      matching resource type (audit-cp M-6160 F6).
 
     Raises ``BuildVerificationError`` if any check fails.
     """
@@ -1139,6 +1151,31 @@ def verify_exported_fbmod(
         if got_fp != exp_fp:
             errors.append(f"header_hash {got_fp!r} != expected_fingerprint {exp_fp!r}")
 
+    expected_media_norm: dict[str, list[str]] = {"ebx": [], "res": [], "chunks": []}
+    missing_media: list[str] = []
+    if expected_media is not None:
+        for key in ("ebx", "res", "chunks"):
+            values = expected_media.get(key) or ()
+            expected_media_norm[key] = sorted(
+                {str(value).strip().lower() for value in values if str(value).strip()}
+            )
+        names_by_type: dict[str, set[str]] = {"ebx": set(), "res": set(), "chunk": set()}
+        for res in resources:
+            rtype = str(res.get("type") or "")
+            if rtype in names_by_type:
+                name_norm = _norm(str(res.get("name") or ""))
+                if name_norm:
+                    names_by_type[rtype].add(name_norm)
+        for key, rtype in (("ebx", "ebx"), ("res", "res"), ("chunks", "chunk")):
+            for expected_name in expected_media_norm[key]:
+                if expected_name not in names_by_type[rtype]:
+                    missing_media.append(f"{rtype}:{expected_name}")
+        if missing_media:
+            errors.append(
+                f"exported .fbmod is missing expected in-place media resource(s) "
+                f"({len(missing_media)}): " + ", ".join(missing_media[:5])
+            )
+
     if errors:
         raise BuildVerificationError(
             f".fbmod verification failed for {path}: " + "; ".join(errors),
@@ -1166,6 +1203,8 @@ def verify_exported_fbmod(
         "encrypted_payloads": encrypted_payloads,
         "unencrypted_payloads": [],
         "conflicting_replacements": [],
+        "expected_media": expected_media_norm,
+        "missing_media": missing_media,
     }
 
 
@@ -1252,6 +1291,26 @@ def build_acceptance_markdown(receipt: dict[str, Any]) -> str:
                 "",
             ]
         )
+    residuals = (
+        receipt.get("out_of_scope_media_gaps")
+        if isinstance(receipt.get("out_of_scope_media_gaps"), list)
+        else []
+    )
+    if residuals:
+        lines.extend(
+            [
+                "## Out-of-Scope Media Residuals",
+                "",
+                f"This build records **{len(residuals)}** explicit `out_of_scope_media_gaps` "
+                "rows that are not in the generated manifest (no silent omission):",
+                "",
+            ]
+        )
+        for row in residuals:
+            row_id = row.get("id", "") if isinstance(row, dict) else str(row)
+            row_reason = row.get("reason", "") if isinstance(row, dict) else ""
+            lines.append(f"- `{row_id}` — {row_reason}")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -1319,6 +1378,39 @@ def run_build(
                 f"default manifest is missing {len(missing_media)} of Build 1B's 25 approved "
                 f"in-place media owner paths: {missing_media[:5]}"
             )
+        # F4 (audit-cp M-6160): owner paths alone do not catch a dropped movie EBX/chunk.
+        # Every Build 1B owner must retain its full spec shape: 24 movie owners have
+        # exactly one movie ebx_edit and one movie_chunk, plus exactly one flow_res.
+        media_specs = [s for s in specs if is_in_place_media_spec(s)]
+        flow_specs = [s for s in media_specs if s.kind == "flow_res"]
+        if len(flow_specs) != 1:
+            raise BuildError(
+                "default manifest must contain exactly 1 approved flow_res spec for Build 1B; "
+                f"found {len(flow_specs)}"
+            )
+        flow_owner = flow_specs[0].dest_asset.strip().lower()
+        ebx_owner_counts: Counter[str] = Counter()
+        chunk_owner_counts: Counter[str] = Counter()
+        for spec in media_specs:
+            owner = spec.dest_asset.split("#chunk:", 1)[0].strip().lower()
+            if spec.kind == "ebx_edit":
+                ebx_owner_counts[owner] += 1
+            elif spec.kind == "movie_chunk":
+                chunk_owner_counts[owner] += 1
+        movie_owner_paths = sorted(
+            {path.lower() for path in IN_PLACE_MEDIA_OWNER_PATHS} - {flow_owner}
+        )
+        for owner in movie_owner_paths:
+            if ebx_owner_counts[owner] != 1:
+                raise BuildError(
+                    f"default manifest must contain exactly 1 movie ebx_edit for owner {owner!r}; "
+                    f"found {ebx_owner_counts[owner]}"
+                )
+            if chunk_owner_counts[owner] != 1:
+                raise BuildError(
+                    f"default manifest must contain exactly 1 movie_chunk for owner {owner!r}; "
+                    f"found {chunk_owner_counts[owner]}"
+                )
 
     if dry_run:
         steps = plan_build(specs, build_path, staged_receipt=None, afc_ids=afc_ids)
@@ -1443,6 +1535,7 @@ def run_build(
         fbmod_path,
         expected_game_build=None if skip_preflight else info.get("game_build"),
         expected_fingerprint=None if skip_preflight else info.get("fingerprint"),
+        expected_media=in_place_media_export_requirements(specs),
     )
 
     preflight_result = preflight.check_stamp(fbmod_path, info=info)
@@ -1457,7 +1550,7 @@ def run_build(
     harness_exe, harness_sha256 = _harness_sha256()
     acceptance_path = build_path / "ACCEPTANCE.md"
     receipt_path = build_path / "build_receipt.json"
-    qa_csv_path = write_qa_csv(overwrite_rows, executed_steps, build_path)
+    qa_csv_path = write_qa_csv(overwrite_rows + media_overwrite_rows, executed_steps, build_path)
     # M1: a build plan that still contains any deferred spec is partial and must not claim
     # success; the default manifest now plans zero deferred steps.
     complete = len(deferred_steps) == 0
@@ -1561,12 +1654,24 @@ def install_brief(
         "fbmod_path": str(resolved_mod),
         "build_dir": str(resolved_mod.parent),
     }
+    warnings: list[str] = []
     sibling_receipt = resolved_mod.parent / "build_receipt.json"
     if sibling_receipt.is_file():
         try:
             loaded = json.loads(sibling_receipt.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 receipt_for_md = loaded
+                receipt_manifest_count = loaded.get("manifest_count")
+                current_manifest_count = len(generate_default_manifest())
+                if (
+                    isinstance(receipt_manifest_count, int)
+                    and receipt_manifest_count != current_manifest_count
+                ):
+                    warnings.append(
+                        f"sibling build_receipt.json manifest_count {receipt_manifest_count} "
+                        f"differs from the current default manifest ({current_manifest_count}); "
+                        "this artifact is stale relative to the current manifest — rebuild before installing"
+                    )
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -1590,6 +1695,7 @@ def install_brief(
         "preflight_command": preflight_cmd,
         "install_command": install_cmd,
         "acceptance_summary": acceptance_md,
+        "warnings": warnings,
     }
 
     if apply:

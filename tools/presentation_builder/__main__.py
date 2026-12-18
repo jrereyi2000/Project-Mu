@@ -87,6 +87,8 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
         print(
             "  sources: "
             f"{sources['vanilla']} vanilla, {sources['recovered_mod']} recovered_mod, "
+            f"{sources.get('recovered_media', 0)} recovered_media "
+            f"({sources.get('recovered_media_by_kind', {})}), "
             f"{sources.get('owned', 0)} owned ({sources.get('owned_by_kind', {})}); "
             f"deferred gaps: {sources['deferred']} ({sources['deferred_by_kind']})"
         )
@@ -200,6 +202,8 @@ def _cmd_install_brief(args: argparse.Namespace) -> int:
         print(f"  claim:     {result['claim_required']}")
         print(f"  preflight: {result['preflight_command']}")
         print(f"  install:   {result['install_command']}")
+        for warning in result.get("warnings") or []:
+            print(f"  WARNING:   {warning}")
         if result["applied"]:
             inst = result.get("install_result") or {}
             print(f"  installed: {inst.get('mod')} (backup: {inst.get('backup')})")

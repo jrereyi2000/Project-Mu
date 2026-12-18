@@ -8,14 +8,16 @@ never launches Madden, and never touches Mu Base / Mu Test / Mods / DB.
 from __future__ import annotations
 
 from collections import Counter
+import csv
 import hashlib
 import json
 from pathlib import Path
+import struct
 from typing import Any
 
 import pytest
 
-from tests.test_fbmod_inspect import build_fbmod, record
+from tests.test_fbmod_inspect import build_fbmod, chunk_fields, record
 from tools.fbmod_inspect import ENCRYPTED_MAGIC, parse_fbmod
 from tools.mod_builder import install as mod_install
 from tools.presentation_builder import __main__ as cli_main
@@ -61,6 +63,25 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _media_records(media_specs: list[AssetSpec]) -> list[bytes]:
+    """Synthetic exported-fbmod records for a manifest's in-place media specs (F6)."""
+    import struct
+
+    requirements = manifest_mod.in_place_media_export_requirements(media_specs)
+    records: list[bytes] = []
+    for name in requirements["ebx"]:
+        records.append(record(1, 0, name, size=32, bundles=(1513049150,)))
+    for name in requirements["res"]:
+        records.append(
+            record(2, 0, name, size=32, bundles=()) + struct.pack("<IQi", 3776173233, 0, 0)
+        )
+    for guid in requirements["chunks"]:
+        records.append(
+            record(3, 0, guid, size=32, bundles=()) + chunk_fields(0, 0, 0)
+        )
+    return records
+
+
 def _make_synthetic_fbmod_bytes(
     *,
     game_version: int = BUILD_3487906,
@@ -70,6 +91,8 @@ def _make_synthetic_fbmod_bytes(
     encrypted: bool = True,
     extra_records: list[bytes] | None = None,
     title: str = "Mu Presentation",
+    media_specs: list[AssetSpec] | None = None,
+    media_requirements: dict[str, list[str]] | None = None,
 ) -> bytes:
     payload0 = (ENCRYPTED_MAGIC if encrypted else b"PLAINRAW") + b"\x11" * 40
     payload1 = (ENCRYPTED_MAGIC if encrypted else b"DDS \x00\x00\x00\x00") + b"\x22" * 40
@@ -77,6 +100,19 @@ def _make_synthetic_fbmod_bytes(
         record(1, 0, "ui/screen/ingame/scorehud/scorehudwrapper", size=128, bundles=bundles_a),
         record(1, 1, "mu/presentation/cbs/fonts/cbsbold", size=256, bundles=bundles_b),
     ]
+    if media_specs is not None:
+        records.extend(_media_records(media_specs))
+    elif media_requirements is not None:
+        requirements = media_requirements
+        for name in requirements.get("ebx", []):
+            records.append(record(1, 0, name, size=32, bundles=bundles_a))
+        for name in requirements.get("res", []):
+            records.append(
+                record(2, 0, name, size=32, bundles=())
+                + struct.pack("<IQi", 3776173233, 0, 0)
+            )
+        for guid in requirements.get("chunks", []):
+            records.append(record(3, 0, guid, size=32, bundles=()) + chunk_fields(0, 0, 0))
     if extra_records:
         records.extend(extra_records)
     raw = bytearray(
@@ -399,7 +435,7 @@ class TestPlanBuild:
         with pytest.raises(pb_build.BuildError, match="ScoreHud_MH"):
             pb_build.plan_build(without_afc, tmp_path / "build")
 
-    def test_plan_build_on_default_conservative_manifest(self, tmp_path: Path):
+    def test_plan_build_on_default_manifest(self, tmp_path: Path):
         from tools.presentation_builder.manifest import (
             VANILLA_FONT_TEMPLATE,
             source_summary,
@@ -420,11 +456,13 @@ class TestPlanBuild:
         assert plan[-1]["verb"] == "export-mod"
         assert plan[-1]["kind"] == "harness"
 
-        # D52 complete plan: 176 vanilla specs + 50 owned replacements (15 EBX + 35 textures),
-        # zero deferred gaps; every owned spec has a real harness clone/import step.
+        # Complete plan: 176 vanilla + 49 recovered-media + 50 owned replacements
+        # (15 EBX + 35 textures), zero deferred gaps; every owned spec has a real
+        # harness clone/import step and every in-place media spec is classified recovered_media.
         assert source_summary(specs)["deferred"] == 0
         assert source_summary(specs)["owned"] == 50
         assert source_summary(specs)["recovered_mod"] == 0
+        assert source_summary(specs)["recovered_media"] == 49
         assert source_summary(specs)["template_mapped"] == 72
 
         # Build 1B (M-6135): the 49 approved in-place media specs are planned — 1 flow RES
@@ -483,19 +521,32 @@ class TestPlanBuild:
         assert {s["dest_asset"] for s in original_fonts} == font_dest_expected
 
         # No active harness step references a recovered baseline source name as if it were
-        # vanilla game Data; owned specs name real vanilla templates only.
+        # vanilla game Data; owned specs name real vanilla templates only; the 49 Build 1B
+        # in-place media specs are recovered third-party payloads, never vanilla assets.
         active_specs = [s for s in specs if spec_deferred_reason(s) is None]
         assert len(active_specs) == 275
         assert all(
-            s.source_origin in ("vanilla", "owned") and s.source_vanilla for s in active_specs
+            (
+                s.source_origin in ("vanilla", "owned")
+                and bool(s.source_vanilla)
+            )
+            or (
+                s.source_origin == "recovered_media"
+                and not s.source_vanilla
+                and bool(s.source_recovered)
+            )
+            for s in active_specs
         )
-        active_sources = {s.source_vanilla.lower() for s in active_specs}
+        active_sources = {
+            s.source_vanilla.lower() for s in active_specs if s.source_vanilla
+        }
         assert "content/ui/fonts/nordtmedium" not in active_sources
         active_commands = " ".join(" ".join(s["command"]) for s in harness_steps).lower()
         assert "content/ui/fonts/nordtmedium" not in active_commands
         # No recovered baseline payload is staged or referenced by an active command.
         for spec in active_specs:
-            assert spec.source_recovered is None or spec.source_vanilla.lower() != spec.source_recovered.lower()
+            if spec.source_origin != "recovered_media":
+                assert spec.source_vanilla.lower() != (spec.source_recovered or "").lower()
             if spec.source_origin == "owned":
                 assert spec.payload_rel == "" and spec.payload_sha256 == ""
                 assert spec.source_recovered.lower() not in active_sources
@@ -655,9 +706,11 @@ class TestPlanBuild:
         assert res["deferred_step_count"] == 0
         assert res["deferred_spec_kinds"] == {}
         assert res["source_summary"] == {
-            "vanilla": 225,
+            "vanilla": 176,
             "recovered_mod": 0,
             "recovered_mod_by_kind": {},
+            "recovered_media": 49,
+            "recovered_media_by_kind": {"ebx_edit": 24, "flow_res": 1, "movie_chunk": 24},
             "owned": 50,
             "owned_by_kind": {"ebx_clone": 15, "texture_clone": 35},
             "owned_by_group": {
@@ -685,13 +738,15 @@ class TestPlanBuild:
         assert {row["file"] for row in res["in_place_media_overwrites"]} == set(
             in_place_media_destinations(generate_default_manifest())
         )
-        assert res["out_of_scope_media_gap_count"] == 5
+        assert res["out_of_scope_media_gap_count"] == 7
         assert {row["id"] for row in res["out_of_scope_media_gaps"]} == {
             "low_quality_movie_lookup",
             "day_dusk_movie_variants",
             "postgame_flows",
             "tnf_halftime_flows",
             "shared_generic_replay_wipe",
+            "afternoon_cbs_fox_media",
+            "mnf_matchup_background",
         }
         assert calls == []
         assert not build_dir.exists()
@@ -785,7 +840,7 @@ class TestPlanBuild:
 
 class TestRunBuildMocked:
     def test_full_mocked_run_build_emits_fbmod_receipt_and_acceptance(self, tmp_path: Path):
-        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
         build_dir = tmp_path / "full_build"
         build_dir.mkdir(parents=True, exist_ok=True)
 
@@ -795,7 +850,7 @@ class TestRunBuildMocked:
         stale_removed_before_first_call = {"checked": False}
 
         recorded_cmds: list[list[str]] = []
-        synthetic_mod_bytes = _make_synthetic_fbmod_bytes()
+        synthetic_mod_bytes = _make_synthetic_fbmod_bytes(media_specs=specs)
 
         def _fake_harness(cmd: list[str]) -> dict[str, Any]:
             recorded_cmds.append(list(cmd))
@@ -887,12 +942,22 @@ class TestRunBuildMocked:
             "First Choice = Receive",
         ):
             assert expected_fragment in acceptance_text, f"missing §2.5 fragment: {expected_fragment!r}"
+        # F6: the receipt records the expected media resources and none are missing.
+        assert set(receipt["inspect"]["expected_media"]) == {"ebx", "res", "chunks"}
+        assert receipt["inspect"]["missing_media"] == []
+        assert receipt["inspect"]["expected_media"]["ebx"] == ["content/fmv/ig/high/bumper_intro"]
+        assert receipt["inspect"]["expected_media"]["res"] == [
+            "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+        ]
+        assert receipt["inspect"]["expected_media"]["chunks"] == [
+            "1eab2fd6-c7d4-71eb-3903-54276e5973ec"
+        ]
 
 
     def test_injected_deferred_step_marks_receipt_partial_even_when_harness_succeeds(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
         real_plan = pb_build.plan_build
 
         def _plan_with_deferred(*args, **kwargs):
@@ -921,7 +986,7 @@ class TestRunBuildMocked:
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text("{}", encoding="utf-8")
             elif cmd[0] == "export-mod":
-                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes())
+                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes(media_specs=specs))
             return {"ok": True}
 
         receipt = pb_build.run_build(
@@ -999,10 +1064,11 @@ class TestVerificationFailures:
             )
 
     def test_preflight_mismatch_rejected(self, tmp_path: Path):
-        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
         stale_bytes = _make_synthetic_fbmod_bytes(
             game_version=BUILD_3468304,
             header_hash=FINGERPRINT_3468304,
+            media_specs=specs,
         )
 
         def _stale_export_harness(cmd: list[str]) -> dict[str, Any]:
@@ -1022,10 +1088,11 @@ class TestVerificationFailures:
             )
 
     def test_preflight_cache_stale_rejected_after_header_match(self, tmp_path: Path):
-        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
         mod_bytes = _make_synthetic_fbmod_bytes(
             game_version=BUILD_3487906,
             header_hash=FINGERPRINT_3487906,
+            media_specs=specs,
         )
 
         def _cache_stale_harness(cmd: list[str]) -> dict[str, Any]:
@@ -1049,6 +1116,237 @@ class TestVerificationFailures:
             )
 
 
+class TestAuditCp6160Fixes:
+    def _fake_default_build_harness(self, specs: list[AssetSpec], synthetic_bytes: bytes):
+        allowed_by_cmd: dict[int, set[str]] = {}
+
+        def _harness(cmd: list[str]) -> dict[str, Any]:
+            verb = cmd[0]
+            if verb == "ebx-dump":
+                out_path = Path(cmd[2])
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text("{}", encoding="utf-8")
+                return {"ok": True, "out": str(out_path)}
+            if verb == "export-mod":
+                Path(cmd[1]).write_bytes(b"FRESH_FBPROJECT")
+                Path(cmd[2]).write_bytes(synthetic_bytes)
+                return {"ok": True, "out": cmd[2], "bytes": len(synthetic_bytes)}
+            result: dict[str, Any] = {"ok": True}
+            if "--allow-original-file" in cmd:
+                allow_path = cmd[cmd.index("--allow-original-file") + 1]
+                allowed = {
+                    line.strip().lower()
+                    for line in Path(allow_path).read_text(encoding="utf-8").splitlines()
+                    if line.strip() and not line.startswith("#")
+                }
+                if verb in ("res-clone", "ebx-clone", "texture-clone"):
+                    dest = cmd[3]
+                elif verb in ("import-res", "import-cas"):
+                    dest = cmd[2].split("#", 1)[0]
+                elif verb == "import-texture":
+                    dest = cmd[2]
+                else:
+                    dest = ""
+                result["destination"] = dest
+                result["original_identity_overwrite"] = dest.strip().lower() in allowed
+            return result
+
+        return _harness
+
+    def _run_default_mocked(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        omit_media_path: str | None = None,
+    ) -> dict[str, Any]:
+        specs = generate_default_manifest()
+        synthetic = _make_synthetic_fbmod_bytes(media_specs=specs)
+
+        def _fake_stage(specs_arg, work_dir, assets_root=None, validate=True):
+            return {
+                "receipt_path": str(Path(work_dir) / "staging_receipt.json"),
+                "total_specs": len(specs_arg),
+                "staged_files": 183,
+                "baseline_count": 148,
+                "override_count": 0,
+                "structural_count": 92,
+                "converted_count": 33,
+                "owned_generated_count": 35,
+            }
+
+        monkeypatch.setattr(pb_build, "stage_assets", _fake_stage)
+        base_harness = self._fake_default_build_harness(specs, synthetic)
+        if omit_media_path is not None:
+            omit_norm = omit_media_path.strip().lower()
+
+            def harness(cmd: list[str]) -> dict[str, Any]:
+                res = base_harness(cmd)
+                destination = str(res.get("destination") or "").strip().lower()
+                if cmd[0] in ("import-res", "import-cas") and destination == omit_norm:
+                    res["original_identity_overwrite"] = False
+                return res
+        else:
+            harness = base_harness
+        build_dir = tmp_path / ("omit" if omit_media_path else "full")
+        return pb_build.run_build(
+            build_dir=build_dir,
+            harness_runner=harness,
+            info_data=_make_info(),
+        )
+
+    def test_default_mocked_run_build_writes_42_qa_rows_all_written(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6160 F3 + F6: default build qa.csv has 42 rows and export carries media."""
+        receipt = self._run_default_mocked(tmp_path, monkeypatch)
+        assert receipt["ok"] is True and receipt["status"] == "complete"
+        qa_path = Path(receipt["qa_csv_path"])
+        with qa_path.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        assert len(rows) == 42
+        assert len({row["file"] for row in rows}) == 42
+        assert {row["file"] for row in rows} == set(ORIGINAL_IDENTITY_OVERWRITES) | set(
+            manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS
+        )
+        assert all(row["status"] == "written" for row in rows)
+        assert sum(1 for row in rows if row["file"] in manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS) == 25
+        # F6 covered the actual 49 media resources in the exported mod.
+        expected = receipt["inspect"]["expected_media"]
+        assert len(expected["ebx"]) == 24
+        assert expected["res"] == [
+            "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+        ]
+        assert len(expected["chunks"]) == 24
+        assert receipt["inspect"]["missing_media"] == []
+        # F7: ACCEPTANCE.md records the explicit out-of-scope residuals.
+        acceptance = Path(receipt["acceptance_path"]).read_text(encoding="utf-8")
+        assert "Out-of-Scope Media Residuals" in acceptance
+        assert "out_of_scope_media_gaps" in acceptance
+        assert "halftime_p" in acceptance
+        assert "afternoon_cbs_fox_media" in acceptance
+        assert "mnf_matchup_background" in acceptance
+
+    def test_qa_csv_marks_an_unreported_media_path_not_written(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Audit-cp M-6160 F3: omitting original_identity_overwrite leaves that row deferred."""
+        omitted = "content/fmv/ig/high/bumper_nfl_tn_high"
+        assert omitted in manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS
+        receipt = self._run_default_mocked(
+            tmp_path, monkeypatch, omit_media_path=omitted
+        )
+        with Path(receipt["qa_csv_path"]).open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        by_file = {row["file"]: row for row in rows}
+        assert len(rows) == 42
+        assert by_file[omitted]["status"] != "written"
+        assert sum(1 for row in rows if row["status"] == "written") == 41
+
+    @pytest.mark.parametrize(
+        "drop_label,match_text",
+        [
+            ("one_movie_chunk", "movie_chunk"),
+            ("all_movie_chunks", "movie_chunk"),
+            ("one_movie_ebx", "movie ebx_edit"),
+            ("flow_res", r"25 approved|flow_res"),
+        ],
+    )
+    def test_default_manifest_guard_fails_closed_on_dropped_media_specs(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        drop_label: str,
+        match_text: str,
+    ):
+        """Audit-cp M-6160 F4: dropping any media spec shape must raise BuildError."""
+        specs = generate_default_manifest()
+        one_chunk = next(spec for spec in specs if spec.kind == "movie_chunk")
+        one_ebx = next(
+            spec for spec in specs
+            if spec.kind == "ebx_edit" and spec.asset_class == "movie"
+        )
+        flow = next(spec for spec in specs if spec.kind == "flow_res")
+        if drop_label == "one_movie_chunk":
+            filtered = [spec for spec in specs if spec is not one_chunk]
+        elif drop_label == "all_movie_chunks":
+            filtered = [spec for spec in specs if spec.kind != "movie_chunk"]
+        elif drop_label == "one_movie_ebx":
+            filtered = [spec for spec in specs if spec is not one_ebx]
+        else:
+            filtered = [spec for spec in specs if spec is not flow]
+        monkeypatch.setattr(pb_build, "generate_default_manifest", lambda **_k: filtered)
+        with pytest.raises(pb_build.BuildError, match=match_text):
+            pb_build.run_build(build_dir=tmp_path / drop_label, dry_run=True)
+
+    def test_custom_manifest_with_unpinned_media_refused_by_dry_run(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6160 F5: no-SHA / no-payload media specs fail validation in run_build."""
+        import copy
+
+        base_specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path / "f5")
+        movie = next(spec for spec in base_specs if spec.kind == "ebx_edit" and spec.asset_class == "movie")
+        for label, mutations in (
+            ("no_sha", {"payload_sha256": ""}),
+            ("no_payload", {"payload_rel": "", "payload_sha256": ""}),
+        ):
+            bad = copy.deepcopy(movie)
+            for key, value in mutations.items():
+                setattr(bad, key, value)
+            bad_specs = [spec for spec in base_specs if spec.key != movie.key] + [bad]
+            bad_manifest = tmp_path / f"{label}.json"
+            save_manifest(bad_specs, bad_manifest)
+            with pytest.raises(pb_build.BuildError, match="in-place media spec requires"):
+                pb_build.run_build(
+                    manifest_path=bad_manifest,
+                    build_dir=tmp_path / f"bad_{label}",
+                    assets_root=assets_root,
+                    dry_run=True,
+                )
+
+    def test_verify_exported_fbmod_refuses_missing_owner_name_or_chunk_guid(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6160 F6: a missing movie owner or chunk GUID raises BuildVerificationError."""
+        requirements = manifest_mod.in_place_media_export_requirements(
+            generate_default_manifest()
+        )
+        missing_owner = dict(
+            requirements,
+            ebx=requirements["ebx"][1:],
+        )
+        mod_missing_owner = tmp_path / "missing_owner.fbmod"
+        mod_missing_owner.write_bytes(
+            _make_synthetic_fbmod_bytes(media_requirements=missing_owner)
+        )
+        with pytest.raises(pb_build.BuildVerificationError, match="missing expected in-place media"):
+            pb_build.verify_exported_fbmod(
+                mod_missing_owner, expected_media=requirements
+            )
+        missing_chunk = dict(
+            requirements,
+            chunks=requirements["chunks"][1:],
+        )
+        mod_missing_chunk = tmp_path / "missing_chunk.fbmod"
+        mod_missing_chunk.write_bytes(
+            _make_synthetic_fbmod_bytes(media_requirements=missing_chunk)
+        )
+        with pytest.raises(pb_build.BuildVerificationError, match="missing expected in-place media"):
+            pb_build.verify_exported_fbmod(
+                mod_missing_chunk, expected_media=requirements
+            )
+        complete = tmp_path / "complete.fbmod"
+        complete.write_bytes(
+            _make_synthetic_fbmod_bytes(media_requirements=requirements)
+        )
+        summary = pb_build.verify_exported_fbmod(complete, expected_media=requirements)
+        assert summary["missing_media"] == []
+        assert len(summary["expected_media"]["ebx"]) == 24
+        assert len(summary["expected_media"]["res"]) == 1
+        assert len(summary["expected_media"]["chunks"]) == 24
+
+
 class TestInstallBrief:
     def test_dry_mode_never_calls_install(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         called = []
@@ -1068,6 +1366,20 @@ class TestInstallBrief:
         assert "--apply" in res["install_command"]
         assert "DEN at CAR" in res["acceptance_summary"]
         assert called == []
+
+    def test_install_brief_warns_when_sibling_receipt_manifest_count_differs(
+        self, tmp_path: Path
+    ):
+        """Audit-cp M-6160 F6: install-brief warns when the sibling receipt is a stale manifest."""
+        mod_path = tmp_path / "mu_presentation.fbmod"
+        receipt_path = tmp_path / "build_receipt.json"
+        receipt_path.write_text(json.dumps({"manifest_count": 226}), encoding="utf-8")
+        res = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
+        assert res["warnings"]
+        assert any("226" in warning and "275" in warning for warning in res["warnings"])
+        receipt_path.write_text(json.dumps({"manifest_count": 275}), encoding="utf-8")
+        res_ok = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
+        assert res_ok["warnings"] == []
 
     @pytest.mark.parametrize("pack_name", ["Mu Base", "mu base", "  Mu Base  ", ""])
     @pytest.mark.parametrize("apply_flag", [False, True])
@@ -1182,8 +1494,9 @@ class TestRunBuildD35:
         gaps = manifest_mod.known_media_gap_paths()
         assert gaps == []
         assert not (set(gaps) & set(lines))
-        # The returned rows and qa.csv field stay the 17 original-identity overwrites;
-        # the 25 in-place media paths are reported separately in the receipt.
+        # write_original_identity_allow_list returns the 17 original-identity rows;
+        # run_build combines them with the 25 in_place_media_overwrites rows for 42
+        # qa.csv rows (audit-cp M-6160 F3), while the receipt also lists them separately.
         assert len(rows) == 17
         assert {row["file"] for row in rows} == expected_original
         assert all(row["spec"] for row in rows)
@@ -1285,9 +1598,17 @@ class TestRunBuildD35:
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text("{}", encoding="utf-8")
             elif cmd[0] == "export-mod":
-                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes())
+                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes(media_specs=specs))
+            if cmd[0] in ("import-res", "import-cas"):
+                dest = cmd[2].split("#", 1)[0].strip().lower()
+                return {
+                    "ok": True,
+                    "destination": dest,
+                    "original_identity_overwrite": dest in expected_allow_lines,
+                }
             return {"ok": True}
 
+        expected_allow_lines = sorted(set(in_place_media_destinations(specs)))
         receipt = pb_build.run_build(
             manifest_path=manifest_path,
             build_dir=build_dir,
@@ -1314,8 +1635,13 @@ class TestRunBuildD35:
         )
         qa = Path(receipt["qa_csv_path"])
         assert qa.is_file()
-        assert qa.read_text(encoding="utf-8").splitlines()[0] == "spec,kind,file,original_path,status"
-        assert qa.read_text(encoding="utf-8").splitlines()[1:] == []
+        qa_lines = qa.read_text(encoding="utf-8").splitlines()
+        assert qa_lines[0] == "spec,kind,file,original_path,status"
+        # F3: the mini manifest has 0 original-identity + 2 media owner rows (flow + movie),
+        # both written because the fake harness reported original_identity_overwrite.
+        assert len(qa_lines) == 3
+        assert all(line.endswith(",written") for line in qa_lines[1:])
+        assert {line.split(",", 3)[2] for line in qa_lines[1:]} == set(expected_allow_lines)
 
     def test_validate_staged_receipt_checks_converted_dds_and_rejects_tampering(
         self, tmp_path: Path
@@ -1620,14 +1946,15 @@ class TestCliMain:
         assert payload["harness_step_count"] == 423
         assert payload["deferred_step_count"] == 0
         assert payload["deferred_spec_kinds"] == {}
-        assert payload["source_summary"]["vanilla"] == 225
+        assert payload["source_summary"]["vanilla"] == 176
         assert payload["source_summary"]["recovered_mod"] == 0
+        assert payload["source_summary"]["recovered_media"] == 49
         assert payload["source_summary"]["owned"] == 50
         assert payload["source_summary"]["template_mapped"] == 72
         assert payload["known_media_gap_count"] == 0
         assert len(payload["original_identity_overwrites"]) == 17
         assert len(payload["in_place_media_overwrites"]) == 25
-        assert payload["out_of_scope_media_gap_count"] == 5
+        assert payload["out_of_scope_media_gap_count"] == 7
         assert not build_dir.exists()
 
     def test_cli_check_stamp_delegates_to_preflight(
