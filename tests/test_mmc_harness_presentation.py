@@ -381,15 +381,26 @@ def test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list(
         assert lines, f"no JSON from {argv}: {proc.stdout!r} {proc.stderr[-400:]!r}"
         return json.loads(lines[-1])
 
-    # hud-conference-route checks its variant before it boots the game, so these are cheap.
+    wrapper = "UI/Screen/InGame/ScoreHud/ScoreHudWrapper"
+    # hud-conference-route checks its variant and wrapper before it boots the game, cheap.
     # Without the allow-list the original EA path is refused by the prefix rule.
     refused = run("hud-conference-route", "p.fbproject", listed, "notanint")
     assert refused["ok"] is False
     assert "allow-listed original-identity path" in refused["error"]
 
-    # With the explicit list the same path passes the prefix rule and fails later (bad IDs).
-    accepted = run(
+    # M-6187 N1: with the variant listed but UI/Screen/InGame/ScoreHud/ScoreHudWrapper off
+    # the allow-list, hud-conference-route refuses the wrapper path too.
+    wrapper_off = run(
         "hud-conference-route", "--allow-original-file", str(allow), "p.fbproject", listed, "notanint"
+    )
+    assert wrapper_off["ok"] is False
+    assert wrapper in wrapper_off["error"] and "allow-list" in wrapper_off["error"]
+
+    # With both exact paths on the list the variant passes and it fails later (bad IDs).
+    allow_both = tmp_path / "allow_both.txt"
+    allow_both.write_text(f"# D35 + M-6194\n{listed}\n{wrapper}\n", encoding="utf-8")
+    accepted = run(
+        "hud-conference-route", "--allow-original-file", str(allow_both), "p.fbproject", listed, "notanint"
     )
     assert accepted["ok"] is False
     assert "invalid AFC presentation ID" in accepted["error"], accepted
@@ -409,6 +420,30 @@ def test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list(
     )
     assert wild["ok"] is False
     assert "wildcards are not allowed" in wild["error"]
+
+    # M-6187 N1: res-clone --register-font refuses when global/rime/rimefontconfig is off
+    # the allow-list and passes the gate when it is on it (it then fails on the missing --in
+    # file before booting, so the acceptance path is cheap too).
+    missing_in = tmp_path / "missing_font.bin"
+    clone_argv = [
+        "res-clone", "--allow-original-file", str(allow), "p.fbproject",
+        "content/ui/fonts/nordtmedium", "mu/presentation/cbs/fonts/mu_test_font",
+        "--zero-meta", "--register-font", "--in", str(missing_in),
+    ]
+    font_refused = run(*clone_argv)
+    assert font_refused["ok"] is False
+    assert "global/rime/rimefontconfig" in font_refused["error"] and "allow-list" in font_refused["error"]
+    rime_allow = tmp_path / "allow_rime.txt"
+    rime_allow.write_text("# M-6194\nglobal/rime/rimefontconfig\n", encoding="utf-8")
+    clone_accepted_gate = run(
+        *[
+            rime_allow.as_posix() if tok == str(allow) else tok
+            for tok in clone_argv
+        ]
+    )
+    assert clone_accepted_gate["ok"] is False
+    assert "not on the enumerated exact-path allow-list" not in clone_accepted_gate["error"]
+    assert "input not found" in clone_accepted_gate["error"], clone_accepted_gate
 
 
 def test_real_winexe_keeps_the_harness_json_stderr_exit_contract(

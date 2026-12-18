@@ -318,6 +318,7 @@ def test_validate_manifest_bundle_rules():
         payload_rel="",
         payload_sha256="",
         res_name=None,
+        identity_mode="in_place",
     )
     assert validate_manifest([rime_ok]) == []
 
@@ -332,6 +333,7 @@ def test_validate_manifest_bundle_rules():
         payload_rel="",
         payload_sha256="",
         res_name=None,
+        identity_mode="in_place",
     )
     assert any("bundles=[]" in e for e in validate_manifest([rime_bad]))
 
@@ -380,6 +382,7 @@ def test_validate_manifest_rejects_duplicate_and_colliding_dest_asset_and_res_na
         payload_rel="",
         payload_sha256="",
         res_name=None,
+        identity_mode="in_place",
     )
     w2 = _make_spec(
         key="fox.wrapper.route",
@@ -392,6 +395,7 @@ def test_validate_manifest_rejects_duplicate_and_colliding_dest_asset_and_res_na
         payload_rel="",
         payload_sha256="",
         res_name=None,
+        identity_mode="in_place",
     )
     assert validate_manifest([w1, w2]) == []
 
@@ -559,8 +563,8 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
     networks = {s.network for s in specs}
     assert networks == {"cbs", "fox", "tnf", "snf", "mnf", "shared"}
 
-    # Build 1B (M-6135): the 49 in-place movie/flow specs across 25 approved owner paths are
-    # included in the default manifest alongside the 226 visual/font specs = 275 specs.
+    # Build 1B (M-6135) adds the 49 in-place movie/flow specs across 25 approved owner paths;
+    # U1R adds the banner-chooser exact edit and four cloned consumers: 226 + 49 + 5 = 280 specs.
     classes = {s.asset_class for s in specs}
     assert classes == {
         "scorebug",
@@ -575,9 +579,17 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
     }
 
     by_key = {s.key: s for s in specs}
-    assert len(specs) == 275
+    assert len(specs) == 280
     assert "shared.scorehud_wrapper" in by_key
     assert "shared.rimefontconfig" in by_key
+    assert "shared.rimebannerwidgetchooser" in by_key
+    for consumer_key in (
+        "snf.consumer.scorehud_gameinfo_sn",
+        "snf.consumer.endofquarterbanner_sn",
+        "mnf.consumer.scorehud_mn_mnp",
+        "mnf.consumer.scorehud_mn_mnp_glow",
+    ):
+        assert consumer_key in by_key
     assert by_key["shared.rimefontconfig"].bundles == []
     flow = by_key["shared.prg_sizzle_flow_p"]
     assert flow.kind == "flow_res"
@@ -633,12 +645,19 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
     assert len(media_rows) == 25
     assert {row["file"] for row in media_rows} == set(IN_PLACE_MEDIA_OWNER_PATHS)
     assert all(row["original_path"] == row["file"] for row in media_rows)
-    # The allow-list unions both exact sets: 17 original-identity + 25 in-place media owner
-    # paths = 42 exact paths (no wildcard/prefix); qa.csv records all 42 rows (17 + 25).
+    # The allow-list unions the three exact sets: 17 original-identity + 25 in-place media
+    # owner paths + the 3 M-6194 exact paths Build 1/U1R actually uses = 45 exact paths
+    # (no wildcard/prefix); qa.csv records all 45 rows (17 + 25 + 3).
+    from tools.presentation_builder.manifest import exact_path_overwrites, U1R_EXACT_PATH_OVERWRITES
     assert len(original_identity_overwrites(specs)) == 17
+    assert len(exact_path_overwrites(specs)) == 3
     allow_paths = allow_list_paths(specs)
-    assert len(allow_paths) == 42
-    assert allow_paths == sorted(set(ORIGINAL_IDENTITY_OVERWRITES) | set(IN_PLACE_MEDIA_OWNER_PATHS))
+    assert len(allow_paths) == 45
+    assert allow_paths == sorted(
+        set(ORIGINAL_IDENTITY_OVERWRITES)
+        | set(IN_PLACE_MEDIA_OWNER_PATHS)
+        | {p.lower() for p in U1R_EXACT_PATH_OVERWRITES}
+    )
     assert all("*" not in p and "?" not in p for p in allow_paths)
 
     # The 5 original-identity font rows carry pinned TTF payloads and Font RES type metadata.
@@ -685,10 +704,10 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     )
 
     specs = generate_default_manifest()
-    assert len(VANILLA_EBX_CLONE_KEYS) == 18
+    assert len(VANILLA_EBX_CLONE_KEYS) == 22
     summary = source_summary(specs)
     assert summary == {
-        "vanilla": 176,
+        "vanilla": 181,
         "recovered_mod": 0,
         "recovered_mod_by_kind": {},
         "recovered_media": 49,
@@ -753,7 +772,7 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
             assert spec.source_vanilla.strip().lower() != (spec.source_recovered or "").strip().lower()
     assert by_kind_origin.get(("ebx_clone", "recovered_mod"), 0) == 0
     assert by_kind_origin.get(("texture_clone", "recovered_mod"), 0) == 0
-    assert by_kind_origin[("ebx_clone", "vanilla")] == 90  # 18 original + 72 D51 mapped
+    assert by_kind_origin[("ebx_clone", "vanilla")] == 94  # 22 original + 72 D51 mapped
     assert by_kind_origin[("ebx_clone", "owned")] == 15
     assert by_kind_origin[("texture_clone", "owned")] == 35
     assert by_kind_origin[("texture_clone", "vanilla")] == 33
@@ -761,7 +780,7 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     assert by_kind_origin[("flow_res", "recovered_media")] == 1
     assert by_kind_origin[("movie_chunk", "recovered_media")] == 24
     assert by_kind_origin[("ebx_edit", "recovered_media")] == 24
-    assert by_kind_origin[("ebx_edit", "vanilla")] == 2  # handled shared ScoreHud/rimefontconfig edits
+    assert by_kind_origin[("ebx_edit", "vanilla")] == 3  # handled ScoreHudWrapper/rimefontconfig/banner-chooser edits
     assert ("flow_res", "vanilla") not in by_kind_origin
 
     # The 50 font rows use the real vanilla Nordt-Medium template + staged recovered TTF bytes.
@@ -1258,6 +1277,7 @@ def test_stage_assets_baseline_override_and_structural(tmp_path):
             payload_rel="",
             payload_sha256="",
             res_name=None,
+            identity_mode="in_place",
         ),
     ]
 
@@ -1466,6 +1486,7 @@ def test_stage_assets_rejects_invalid_manifest_and_duplicate_shared_pair(tmp_pat
         payload_rel="",
         payload_sha256="",
         res_name=None,
+        identity_mode="in_place",
     )
     w2 = _make_spec(
         key="fox.wrapper.1",
@@ -1823,7 +1844,7 @@ def test_in_place_media_specs_are_classified_recovered_media_not_vanilla():
     ]
     assert all(row["version"] == "2.3" and row["author"] == "Icicle22" for row in flow_source["source_mods"])
     summary = source_summary(specs)
-    assert summary["vanilla"] == 176
+    assert summary["vanilla"] == 181
     assert summary["recovered_media"] == 49
     assert summary["recovered_media_by_kind"] == {
         "ebx_edit": 24,

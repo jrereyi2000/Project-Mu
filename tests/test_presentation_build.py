@@ -358,7 +358,7 @@ class TestPlanBuild:
             "ebx-rewire",
             "import-res",
             "import-cas",
-            "hud-conference-route",
+            "presentation-network-route",
             "ebx-dump",
             "export-mod",
         ]
@@ -369,7 +369,7 @@ class TestPlanBuild:
         phases = [s["phase"] for s in plan_a]
         assert phases.index("flow_import") > phases.index("rewire")
         assert phases.index("media_import") > phases.index("flow_import")
-        assert phases.index("conference_route") > phases.index("media_import")
+        assert phases.index("network_route") > phases.index("media_import")
 
         # Verify key command flags & arguments.
         res_step = next(s for s in harness_steps if s["verb"] == "res-clone")
@@ -432,9 +432,10 @@ class TestPlanBuild:
         assert chunk_step["command"][-2:] == ["--allow-original-file", allow]
         assert chunk_step["payload_sha256"] == specs[9].payload_sha256
 
-        route_step = next(s for s in harness_steps if s["verb"] == "hud-conference-route")
-        assert route_step["command"][2] == "mu/presentation/cbs/ScoreHud_MH_CBS"
-        assert route_step["command"][3] == pb_build.DEFAULT_AFC_IDS
+        route_step = next(s for s in harness_steps if s["verb"] == "presentation-network-route")
+        assert route_step["command"][2] == pb_build.NETWORK_CHANNEL_ASSET
+        assert route_step["command"][3] == "mu/presentation/cbs/ScoreHud_MH_CBS"
+        assert route_step["command"][10] == pb_build.DEFAULT_AFC_IDS
 
         dump_steps = [s for s in harness_steps if s["verb"] == "ebx-dump"]
         assert any(
@@ -472,11 +473,11 @@ class TestPlanBuild:
         allow = str(pb_build.allow_list_path(build_dir))
         plan = pb_build.plan_build(specs, build_dir)
         assert plan == pb_build.plan_build(specs, build_dir)  # deterministic
-        assert len(specs) == 275
+        assert len(specs) == 280
         deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
         harness_steps = [s for s in plan if s["kind"] == "harness"]
-        assert len(plan) == 423
-        assert len(harness_steps) == 423
+        assert len(plan) == 448
+        assert len(harness_steps) == 448
         assert len(deferred) == 0
         assert plan[-1]["verb"] == "export-mod"
         assert plan[-1]["kind"] == "harness"
@@ -507,15 +508,19 @@ class TestPlanBuild:
             assert step["payload_sha256"] and len(step["payload_sha256"]) == 64
         assert sum(1 for s in harness_steps if s["verb"] == "res-clone") == 50
         assert sum("--register-font" in s["command"] for s in harness_steps) == 50
-        assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 1
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 105  # 90 vanilla + 15 owned
+        assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 0
+        assert sum(1 for s in harness_steps if s["verb"] == "presentation-network-route") == 1
+        assert sum(1 for s in harness_steps if s["verb"] == "banner-route") == 1
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 109  # 94 vanilla + 15 owned
         assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 69  # 68 specs + 1 texture_import template
         assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 69
         # 72 D51-mapped ebx_clone specs: 60 font_style clones + 53 ebx-set font repoints
-        # (7 vanilla-Nordt styles keep their template FontAssetPath), plus 8 scorebug / 4 ticker.
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 53
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-rewire") == 18
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-dump") == 8
+        # (7 vanilla-Nordt styles keep their template FontAssetPath), plus 8 scorebug / 4 ticker;
+        # U1R adds 8 CBS banner offset ebx-set steps (4 widgets x OffsetStart/OffsetEnd).
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 61
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-rewire") == 20
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-dump") == 18
+        assert all("--allow-none" not in s["command"] for s in harness_steps if s["verb"] == "ebx-rewire")
 
         # Audit-cp F1: all 50 fonts keep the full res-clone chain (--register-font + RimeTtfAsset
         # EBX) and carry the staged TTF bytes with the pinned SHA-256, including the 5 D35
@@ -549,7 +554,7 @@ class TestPlanBuild:
         # vanilla game Data; owned specs name real vanilla templates only; the 49 Build 1B
         # in-place media specs are recovered third-party payloads, never vanilla assets.
         active_specs = [s for s in specs if spec_deferred_reason(s) is None]
-        assert len(active_specs) == 275
+        assert len(active_specs) == 280
         assert all(
             (
                 s.source_origin in ("vanilla", "owned")
@@ -725,13 +730,13 @@ class TestPlanBuild:
         assert res["complete"] is True
         assert res["status"] == "complete"
         assert res["dry_run"] is True
-        assert res["manifest_count"] == 275
-        assert res["step_count"] == 423
-        assert res["harness_step_count"] == 423
+        assert res["manifest_count"] == 280
+        assert res["step_count"] == 448
+        assert res["harness_step_count"] == 448
         assert res["deferred_step_count"] == 0
         assert res["deferred_spec_kinds"] == {}
         assert res["source_summary"] == {
-            "vanilla": 176,
+            "vanilla": 181,
             "recovered_mod": 0,
             "recovered_mod_by_kind": {},
             "recovered_media": 49,
@@ -760,6 +765,8 @@ class TestPlanBuild:
         assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
         assert len(res["original_identity_overwrites"]) == 17
         assert len(res["in_place_media_overwrites"]) == 25
+        assert len(res["exact_path_overwrites"]) == 3
+        assert res["routing"]["channel"] == pb_build.NETWORK_CHANNEL_ASSET
         assert {row["file"] for row in res["in_place_media_overwrites"]} == set(
             in_place_media_destinations(generate_default_manifest())
         )
@@ -1170,10 +1177,20 @@ class TestAuditCp6160Fixes:
                     dest = cmd[2].split("#", 1)[0]
                 elif verb == "import-texture":
                     dest = cmd[2]
+                elif verb == "presentation-network-route":
+                    dest = "UI/Screen/InGame/ScoreHud/ScoreHudWrapper"
+                elif verb == "banner-route":
+                    dest = "Presentation/Banners/RimeBannerWidgetChooser"
                 else:
                     dest = ""
                 result["destination"] = dest
                 result["original_identity_overwrite"] = dest.strip().lower() in allowed
+                if verb == "presentation-network-route":
+                    result["exact_path_overwrites"] = ["UI/Screen/InGame/ScoreHud/ScoreHudWrapper"]
+                elif verb == "banner-route":
+                    result["exact_path_overwrites"] = ["Presentation/Banners/RimeBannerWidgetChooser"]
+                elif verb == "res-clone" and "--register-font" in cmd:
+                    result["exact_path_overwrites"] = ["global/rime/rimefontconfig"]
             return result
 
         return _harness
@@ -1231,22 +1248,25 @@ class TestAuditCp6160Fixes:
             info_data=_make_info(),
         )
 
-    def test_default_mocked_run_build_writes_42_qa_rows_all_written(
+    def test_default_mocked_run_build_writes_45_qa_rows_all_written(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """Audit-cp M-6160 F3 + F6: default build qa.csv has 42 rows and export carries media."""
+        """Audit-cp M-6160 F3 + F6 + U1R: default build qa.csv has 45 rows and export carries media."""
         receipt = self._run_default_mocked(tmp_path, monkeypatch)
         assert receipt["ok"] is True and receipt["status"] == "complete"
         qa_path = Path(receipt["qa_csv_path"])
         with qa_path.open(encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
-        assert len(rows) == 42
-        assert len({row["file"] for row in rows}) == 42
-        assert {row["file"] for row in rows} == set(ORIGINAL_IDENTITY_OVERWRITES) | set(
-            manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS
+        assert len(rows) == 45
+        assert len({row["file"] for row in rows}) == 45
+        assert {row["file"] for row in rows} == (
+            set(ORIGINAL_IDENTITY_OVERWRITES)
+            | set(manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS)
+            | set(manifest_mod.U1R_EXACT_PATH_OVERWRITES)
         )
         assert all(row["status"] == "written" for row in rows)
         assert sum(1 for row in rows if row["file"] in manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS) == 25
+        assert sum(1 for row in rows if row["file"] in manifest_mod.U1R_EXACT_PATH_OVERWRITES) == 3
         # F6 covered the actual 49 media resources in the exported mod.
         expected = receipt["inspect"]["expected_media"]
         assert len(expected["ebx"]) == 24
@@ -1284,9 +1304,9 @@ class TestAuditCp6160Fixes:
         with Path(receipt["qa_csv_path"]).open(encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
         by_file = {row["file"].strip().lower(): row for row in rows}
-        assert len(rows) == 42
+        assert len(rows) == 45
         assert by_file[original]["status"] == pb_build.DEFERRED_STATUS
-        assert sum(1 for row in rows if row["status"] == "written") == 41
+        assert sum(1 for row in rows if row["status"] == "written") == 44
 
     def test_qa_csv_marks_an_unreported_media_path_not_written(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1300,9 +1320,9 @@ class TestAuditCp6160Fixes:
         with Path(receipt["qa_csv_path"]).open(encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
         by_file = {row["file"]: row for row in rows}
-        assert len(rows) == 42
+        assert len(rows) == 45
         assert by_file[omitted]["status"] != "written"
-        assert sum(1 for row in rows if row["status"] == "written") == 41
+        assert sum(1 for row in rows if row["status"] == "written") == 44
 
     def test_qa_csv_requires_both_movie_ebx_and_chunk_steps(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1322,29 +1342,29 @@ class TestAuditCp6160Fixes:
                 rows = list(csv.DictReader(handle))
             by_file = {row["file"].strip().lower(): row for row in rows}
             written = sum(1 for row in rows if row["status"] == "written")
-            assert len(rows) == 42
+            assert len(rows) == 45
             assert written == expected_written, (label, written)
             return by_file
 
         by_file = _run(
             "chunk_only_unflagged",
             lambda c: c[0] == "import-cas" and c[2].strip().lower().startswith(owner + "#chunk:"),
-            41,
+            44,
         )
         assert by_file[owner]["status"] != "written"
         by_file = _run(
             "ebx_only_unflagged",
             lambda c: c[0] == "import-cas" and c[2].strip().lower() == owner,
-            41,
+            44,
         )
         assert by_file[owner]["status"] != "written"
         by_file = _run(
             "every_chunk_unflagged",
             lambda c: c[0] == "import-cas" and "#chunk:" in c[2].lower(),
-            18,
+            21,
         )
         for row in by_file.values():
-            if row["kind"] == "ebx_edit":
+            if row["kind"] == "ebx_edit" and row["file"] in manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS:
                 assert row["status"] != "written"
             else:
                 assert row["status"] == "written"
@@ -1550,11 +1570,11 @@ class TestInstallBrief:
         )
         res = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=False)
         assert res["warnings"]
-        assert any("226" in warning and "275" in warning for warning in res["warnings"])
+        assert any("226" in warning and "280" in warning for warning in res["warnings"])
         assert not any("does not match" in warning for warning in res["warnings"])
         receipt_path.write_text(
             json.dumps(
-                {"manifest_count": 275, "status": "complete", "fbmod_sha256": sha}
+                {"manifest_count": 280, "status": "complete", "fbmod_sha256": sha}
             ),
             encoding="utf-8",
         )
@@ -1685,7 +1705,7 @@ class TestInstallBrief:
         receipt_path.write_text(
             json.dumps(
                 {
-                    "manifest_count": 275,
+                    "manifest_count": 280,
                     "status": "complete",
                     "fbmod_sha256": "0" * 64,
                 }
@@ -1709,7 +1729,7 @@ class TestInstallBrief:
         receipt_path.write_text(
             json.dumps(
                 {
-                    "manifest_count": 275,
+                    "manifest_count": 280,
                     "status": "complete",
                     "fbmod_sha256": _sha256_bytes(mod_bytes),
                 }
@@ -1763,7 +1783,7 @@ class TestInstallBrief:
         (tmp_path / "build_receipt.json").write_text(
             json.dumps(
                 {
-                    "manifest_count": 275,
+                    "manifest_count": 280,
                     "status": "complete",
                     "fbmod_sha256": _sha256_bytes(mod_bytes),
                 }
@@ -1804,7 +1824,7 @@ class TestInstallBrief:
         (tmp_path / "build_receipt.json").write_text(
             json.dumps(
                 {
-                    "manifest_count": 275,
+                    "manifest_count": 280,
                     "status": "complete",
                     "fbmod_sha256": _sha256_bytes(mod_bytes),
                 }
@@ -1833,7 +1853,7 @@ class TestInstallBrief:
         (tmp_path / "build_receipt.json").write_text(
             json.dumps(
                 {
-                    "manifest_count": 275,
+                    "manifest_count": 280,
                     "status": "complete",
                     "fbmod_sha256": _sha256_bytes(mod_bytes),
                 }
@@ -1868,13 +1888,15 @@ class TestRunBuildD35:
         ]
         expected_original = set(ORIGINAL_IDENTITY_OVERWRITES)
         expected_media = set(manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS)
-        expected_all = expected_original | expected_media
+        expected_exact = {p.lower() for p in manifest_mod.U1R_EXACT_PATH_OVERWRITES}
+        expected_all = expected_original | expected_media | expected_exact
         assert len(expected_media) == 25
+        assert len(expected_exact) == 3
         # The autouse mini fixture adds one synthetic owner path beside the 25 real ones.
         assert manifest_mod.APPROVED_IN_PLACE_MEDIA_PATHS == frozenset(expected_media | _MINI_APPROVED_MEDIA)
         assert len(in_place_media_destinations(specs)) == 25
         assert set(in_place_media_destinations(specs)) == expected_media
-        assert len(lines) == len(expected_all) == 42
+        assert len(lines) == len(expected_all) == 45
         assert set(lines) == expected_all
         assert lines == sorted(expected_all)
         assert all("*" not in line and "?" not in line for line in lines)
@@ -1884,8 +1906,9 @@ class TestRunBuildD35:
         assert gaps == []
         assert not (set(gaps) & set(lines))
         # write_original_identity_allow_list returns the 17 original-identity rows;
-        # run_build combines them with the 25 in_place_media_overwrites rows for 42
-        # qa.csv rows (audit-cp M-6160 F3), while the receipt also lists them separately.
+        # run_build combines them with the 25 in_place_media_overwrites rows and the 3
+        # M-6194 exact_path_overwrites rows for 45 qa.csv rows, while the receipt lists
+        # them separately.
         assert len(rows) == 17
         assert {row["file"] for row in rows} == expected_original
         assert all(row["spec"] for row in rows)
@@ -1905,6 +1928,7 @@ class TestRunBuildD35:
         build_dir = tmp_path / "plan"
         steps = pb_build.plan_build(specs, build_dir)
         media_set = set(in_place_media_destinations(specs))
+        exact_set = {p.lower() for p in manifest_mod.U1R_EXACT_PATH_OVERWRITES}
 
         def allowed(path: str) -> bool:
             norm = path.strip().lower()
@@ -1912,6 +1936,7 @@ class TestRunBuildD35:
                 is_owned_write_path(path)
                 or norm in ORIGINAL_IDENTITY_OVERWRITES_SET
                 or norm in media_set
+                or norm in exact_set
             )
 
         violations: list[tuple[int, str, str, str]] = []
@@ -1925,6 +1950,12 @@ class TestRunBuildD35:
                     violations.append((index, verb, "res", cmd[cmd.index("--res") + 1]))
             if verb == "hud-conference-route" and not allowed(cmd[2]):
                 violations.append((index, verb, "hud", cmd[2]))
+            if verb == "banner-route" and not allowed(cmd[3]):
+                violations.append((index, verb, "chooser", cmd[3]))
+            if verb == "presentation-network-route" and not allowed(
+                "UI/Screen/InGame/ScoreHud/ScoreHudWrapper"
+            ):
+                violations.append((index, verb, "wrapper", "UI/Screen/InGame/ScoreHud/ScoreHudWrapper"))
             if verb == "import-res" and not allowed(cmd[2]):
                 violations.append((index, verb, "import-res", cmd[2]))
             if verb == "import-cas":
@@ -1949,7 +1980,8 @@ class TestRunBuildD35:
                 "res-clone",
                 "texture-clone",
                 "ebx-clone",
-                "hud-conference-route",
+                "presentation-network-route",
+                "banner-route",
                 "import-texture",
                 "import-res",
                 "import-cas",
@@ -1960,12 +1992,13 @@ class TestRunBuildD35:
             "res-clone",
             "texture-clone",
             "ebx-clone",
-            "hud-conference-route",
+            "presentation-network-route",
+            "banner-route",
             "import-texture",
             "import-res",
             "import-cas",
         }
-        assert len(write_steps) == 343  # 50 fonts + 105 ebx clones + 69 texture templates + 69 imports + 1 route + 1 flow import + 48 movie imports
+        assert len(write_steps) == 348  # 50 fonts + 109 ebx clones + 69 texture templates + 69 imports + 2 routing verbs + 1 flow import + 48 movie imports
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
@@ -1979,6 +2012,14 @@ class TestRunBuildD35:
         build_dir = tmp_path / "build"
         build_dir.mkdir()
         recorded: list[list[str]] = []
+
+        expected_allow_lines = sorted(
+            set(in_place_media_destinations(specs))
+            | {p.lower() for p in pb_build.U1R_EXACT_PATH_OVERWRITES}
+            if False
+            else set(in_place_media_destinations(specs))
+            | {"ui/screen/ingame/scorehud/scorehudwrapper", "global/rime/rimefontconfig"}
+        )
 
         def _fake_harness(cmd: list[str]) -> dict[str, Any]:
             recorded.append(list(cmd))
@@ -1995,9 +2036,21 @@ class TestRunBuildD35:
                     "destination": dest,
                     "original_identity_overwrite": dest in expected_allow_lines,
                 }
+            if cmd[0] == "presentation-network-route":
+                return {
+                    "ok": True,
+                    "destination": "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+                    "original_identity_overwrite": True,
+                    "exact_path_overwrites": ["UI/Screen/InGame/ScoreHud/ScoreHudWrapper"],
+                }
+            if cmd[0] == "res-clone" and "--register-font" in cmd:
+                return {
+                    "ok": True,
+                    "destination": cmd[3],
+                    "original_identity_overwrite": False,
+                    "exact_path_overwrites": ["global/rime/rimefontconfig"],
+                }
             return {"ok": True}
-
-        expected_allow_lines = sorted(set(in_place_media_destinations(specs)))
         receipt = pb_build.run_build(
             manifest_path=manifest_path,
             build_dir=build_dir,
@@ -2013,24 +2066,28 @@ class TestRunBuildD35:
             for ln in allow.read_text(encoding="utf-8").splitlines()
             if ln and not ln.startswith("#")
         ]
-        # The mini manifest declares no original-identity overwrite but does write its
-        # flow RES and movie EBX/chunk owner in place, so those exact media paths are listed.
-        assert allow_lines == sorted(set(in_place_media_destinations(specs)))
+        # The mini manifest declares no original-identity overwrite but writes its flow RES
+        # and movie EBX/chunk owner in place plus the two M-6194 exact edits it declares
+        # (wrapper + rimefontconfig), so all four exact media/M-6194 paths are listed.
+        assert allow_lines == expected_allow_lines
         assert "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p" in allow_lines
         assert "content/fmv/ig/high/bumper_intro" in allow_lines
         assert receipt["original_identity_overwrites"] == []
         assert {row["file"] for row in receipt["in_place_media_overwrites"]} == set(
             in_place_media_destinations(specs)
         )
+        assert {row["file"] for row in receipt["exact_path_overwrites"]} == {
+            "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+            "global/rime/rimefontconfig",
+        }
         qa = Path(receipt["qa_csv_path"])
         assert qa.is_file()
         qa_lines = qa.read_text(encoding="utf-8").splitlines()
         assert qa_lines[0] == "spec,kind,file,original_path,status"
-        # F3: the mini manifest has 0 original-identity + 2 media owner rows (flow + movie),
-        # both written because the fake harness reported original_identity_overwrite.
-        assert len(qa_lines) == 3
+        # the mini manifest has 0 original-identity + 2 media owner rows + 2 exact-path rows.
+        assert len(qa_lines) == 5
         assert all(line.endswith(",written") for line in qa_lines[1:])
-        assert {line.split(",", 3)[2] for line in qa_lines[1:]} == set(expected_allow_lines)
+        assert {line.split(",", 3)[2].lower() for line in qa_lines[1:]} == set(expected_allow_lines)
 
     def test_validate_staged_receipt_checks_converted_dds_and_rejects_tampering(
         self, tmp_path: Path
@@ -2608,7 +2665,7 @@ class TestAuditCp6188Followups:
         (tmp_path / "build_receipt.json").write_text(
             json.dumps(
                 {
-                    "manifest_count": 275,
+                    "manifest_count": 280,
                     "status": "partial",
                     "fbmod_sha256": _sha256_bytes(mod_bytes),
                 }
@@ -2712,12 +2769,12 @@ class TestCliMain:
         assert rc == 0
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is True
-        assert payload["asset_count"] == 275
+        assert payload["asset_count"] == 280
         assert payload["by_asset_class"]["movie"] == 48
         assert payload["by_asset_class"]["flow"] == 1
         assert payload["by_kind"]["flow_res"] == 1
         assert payload["by_kind"]["movie_chunk"] == 24
-        assert payload["by_kind"]["ebx_edit"] == 26  # 2 handled shared edits + 24 movie EBX
+        assert payload["by_kind"]["ebx_edit"] == 27  # 3 handled shared edits + 24 movie EBX
         assert out_path.is_file()
 
     def test_cli_stage_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -2750,12 +2807,12 @@ class TestCliMain:
         assert payload["complete"] is True
         assert payload["status"] == "complete"
         assert payload["dry_run"] is True
-        assert payload["manifest_count"] == 275
-        assert payload["step_count"] == 423
-        assert payload["harness_step_count"] == 423
+        assert payload["manifest_count"] == 280
+        assert payload["step_count"] == 448
+        assert payload["harness_step_count"] == 448
         assert payload["deferred_step_count"] == 0
         assert payload["deferred_spec_kinds"] == {}
-        assert payload["source_summary"]["vanilla"] == 176
+        assert payload["source_summary"]["vanilla"] == 181
         assert payload["source_summary"]["recovered_mod"] == 0
         assert payload["source_summary"]["recovered_media"] == 49
         assert payload["source_summary"]["owned"] == 50
@@ -2763,6 +2820,7 @@ class TestCliMain:
         assert payload["known_media_gap_count"] == 0
         assert len(payload["original_identity_overwrites"]) == 17
         assert len(payload["in_place_media_overwrites"]) == 25
+        assert len(payload["exact_path_overwrites"]) == 3
         assert payload["out_of_scope_media_gap_count"] == 7
         assert not build_dir.exists()
 
@@ -2786,7 +2844,7 @@ class TestCliMain:
         assert rc == 0
         out = capsys.readouterr().out
         assert "WARNING:" in out
-        assert "226" in out and "275" in out
+        assert "226" in out and "280" in out
 
     def test_cli_check_stamp_delegates_to_preflight(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

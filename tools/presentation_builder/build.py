@@ -56,9 +56,25 @@ from .manifest import (
     CONFLICTING_SHARED_TEXTURES,
     CONFLICTING_TIMEOUT_FLOWS,
     IN_PLACE_MEDIA_OWNER_PATHS,
+    NETWORK_CHANNEL_ASSET,
+    NETWORK_CHANNEL_VALUES,
+    NIGHT_CHANNEL_RAW_VALUES,
     ORIGINAL_IDENTITY_OVERWRITES,
+    U1R_AFC_TEAM_IDS,
+    U1R_BANNER_CHOOSER,
+    U1R_CBS_BANNER_CASES,
+    U1R_CBS_BANNER_CLONES,
+    U1R_CBS_BANNER_OFFSETS,
+    U1R_COMPACT_CLONES,
+    U1R_CONSUMER_CLONES,
+    U1R_EXACT_PATH_OVERWRITES,
+    U1R_ROUTING_GAPS,
+    U1R_SCOREBUG_CLONES,
+    U1R_VANILLA_FALLBACK,
+    U1R_WATERMARK_CLONES,
     AssetSpec,
     allow_list_paths,
+    exact_path_overwrites,
     generate_default_manifest,
     in_place_media_export_requirements,
     in_place_media_overwrites,
@@ -67,6 +83,8 @@ from .manifest import (
     load_manifest,
     original_identity_overwrites,
     out_of_scope_media_gaps,
+    routing_clone_inventory,
+    routing_summary,
     source_summary,
     spec_deferred_reason,
     template_mapping_summary,
@@ -120,6 +138,76 @@ _ROOT_SCOREHUD_SOURCES: frozenset[str] = frozenset(
 )
 _CONFLICTING_TEXTURES_SET = frozenset(CONFLICTING_SHARED_TEXTURES)
 _CONFLICTING_TIMEOUT_SET = frozenset(CONFLICTING_TIMEOUT_FLOWS)
+# Zero-pointer P1b rewire children U1R removes instead of passing --allow-none: their
+# owned clones have no consumer pointer on 3495249 (explicit gap rows name each one).
+_U1R_EXCLUDED_AUTO_REWIRE_TARGETS = frozenset(
+    {
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playclock_mh_cbs",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_timeout_widget_mh_cbs",
+        "mu/presentation/snf/branding/snplogo_sn",
+        "mu/presentation/mnf/branding/scorehud_mn_mnp_140",
+        "mu/presentation/mnf/branding/scorehud_mn_mnp_glow_140",
+    }
+)
+# Explicit U1R consumer rewires (all expected to replace > 0 pointers; no --allow-none).
+_U1R_EXPLICIT_REWIRES: tuple[tuple[str, str, str, str, str, str], ...] = (
+    (
+        "mu/presentation/snf/consumers/scorehud_gameinfo_sn",
+        "content/ui/widgets/scorehud/sundaynight/snplogo_sn",
+        "mu/presentation/snf/branding/snplogo_sn",
+        "snf.consumer.scorehud_gameinfo_sn",
+        "snf",
+        "Rewire cloned SNF GameInfo consumer to the owned snplogo_sn texture",
+    ),
+    (
+        "mu/presentation/snf/consumers/endofquarterbanner_sn",
+        "content/ui/widgets/scorehud/sundaynight/snplogo_sn",
+        "mu/presentation/snf/branding/snplogo_sn",
+        "snf.consumer.endofquarterbanner_sn",
+        "snf",
+        "Rewire cloned SNF EndOfQuarterBanner consumer to the owned snplogo_sn texture",
+    ),
+    (
+        "mu/presentation/snf/scorebug/scorehud_sn",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_GameInfo_SN",
+        "mu/presentation/snf/consumers/scorehud_gameinfo_sn",
+        "snf.scorebug.scorehud_sn",
+        "snf",
+        "Repoint SNF scorebug root to the cloned ScoreHud_GameInfo_SN consumer",
+    ),
+    (
+        "mu/presentation/mnf/consumers/scorehud_mn_mnp",
+        "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140",
+        "mu/presentation/mnf/branding/scorehud_mn_mnp_140",
+        "mnf.consumer.scorehud_mn_mnp",
+        "mnf",
+        "Rewire cloned MNF ScoreHud_MN_MNP consumer to the owned mnp_140 texture",
+    ),
+    (
+        "mu/presentation/mnf/consumers/scorehud_mn_mnp_glow",
+        "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_glow_140",
+        "mu/presentation/mnf/branding/scorehud_mn_mnp_glow_140",
+        "mnf.consumer.scorehud_mn_mnp_glow",
+        "mnf",
+        "Rewire cloned MNF ScoreHud_MN_MNP_Glow consumer to the owned mnp_glow_140 texture",
+    ),
+    (
+        "mu/presentation/mnf/scorebug/scorehud_mn",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/Texture/ScoreHud_MN_MNP",
+        "mu/presentation/mnf/consumers/scorehud_mn_mnp",
+        "mnf.scorebug.scorehud_mn",
+        "mnf",
+        "Repoint MNF scorebug root to the cloned ScoreHud_MN_MNP consumer",
+    ),
+    (
+        "mu/presentation/mnf/scorebug/scorehud_mn",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/Texture/ScoreHud_MN_MNP_Glow",
+        "mu/presentation/mnf/consumers/scorehud_mn_mnp_glow",
+        "mnf.scorebug.scorehud_mn",
+        "mnf",
+        "Repoint MNF scorebug root to the cloned ScoreHud_MN_MNP_Glow consumer",
+    ),
+)
 _SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -184,6 +272,9 @@ def write_original_identity_allow_list(
     rows = original_identity_overwrites(specs)
     path = allow_list_path(build_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # allow_list_paths unions the 17 D35 original-identity rows, the 25 Build 1B in-place
+    # media owner paths and the M-6194 exact paths Build 1 / U1R actually uses (3 by
+    # default, 45 paths total), all exact names with no wildcard/prefix.
     lines = [
         "# D35 enumerated original-identity allow-list for MmcHarness"
         " (--allow-original-file).",
@@ -238,18 +329,27 @@ def write_qa_csv(
         result = step.get("result") if isinstance(step.get("result"), dict) else {}
         if step.get("status") != "ok" or not isinstance(result, dict):
             continue
-        if not result.get("original_identity_overwrite"):
-            continue
         for key in ("destination", "dest_res", "afc_variant"):
             value = result.get(key)
-            if isinstance(value, str) and value.strip():
+            if (
+                result.get("original_identity_overwrite")
+                and isinstance(value, str)
+                and value.strip()
+            ):
                 written_paths.add(value.strip().lower())
+        exact_written = result.get("exact_path_overwrites")
+        if isinstance(exact_written, list):
+            for path in exact_written:
+                if isinstance(path, str) and path.strip():
+                    written_paths.add(path.strip().lower())
     write_verbs = {
         "res-clone",
         "texture-clone",
         "ebx-clone",
         "import-texture",
         "hud-conference-route",
+        "presentation-network-route",
+        "banner-route",
         "import-res",
         "import-cas",
     }
@@ -288,7 +388,12 @@ def write_qa_csv(
     lines = [",".join(QA_CSV_HEADER)]
     for row in rows:
         file_norm = row["file"].strip().lower()
-        if row.get("kind") in ("ebx_edit", "flow_res"):
+        if file_norm in {p.strip().lower() for p in U1R_EXACT_PATH_OVERWRITES}:
+            # M-6194 exact-path rows (wrapper, rimefontconfig, banner chooser) are written
+            # by presentation-network-route / res-clone --register-font / banner-route and
+            # reported through each step's exact_path_overwrites list.
+            written = file_norm in written_paths
+        elif row.get("kind") in ("ebx_edit", "flow_res"):
             written = _media_row_written(row, file_norm)
         else:
             written = file_norm in written_paths
@@ -790,6 +895,44 @@ def plan_build(
             )
         )
 
+    # U1R CBS banner offsets (r5/cbs_banner_layouts/verify_cbs_banner_layouts.py):
+    # Object.Layers[0].Elements[0].VerticalLayout OffsetStart/OffsetEnd per clone.
+    for spec in active_specs:
+        dest = spec.dest_asset.strip()
+        offsets = U1R_CBS_BANNER_OFFSETS.get(dest)
+        if offsets is None:
+            # Match case-insensitively but preserve the manifest's dest case.
+            for offset_dest, pair in U1R_CBS_BANNER_OFFSETS.items():
+                if _norm(offset_dest) == _norm(dest):
+                    offsets = pair
+                    break
+        if offsets is None:
+            continue
+        offset_start, offset_end = offsets
+        for field, value in (("OffsetStart", offset_start), ("OffsetEnd", offset_end)):
+            path = f"Object.Layers[0].Elements[0].VerticalLayout.{field}"
+            steps.append(
+                _step(
+                    phase="banner_offset",
+                    verb="ebx-set",
+                    command=["ebx-set", str(project_path), dest, path, str(value)],
+                    asset_key=spec.key,
+                    dest_asset=dest,
+                    network=spec.network,
+                    reason=(
+                        f"Apply CBS banner offset {field}={value} on {dest} "
+                        f"(OffsetStart={offset_start}, OffsetEnd={offset_end})"
+                    ),
+                    extra={
+                        "widget": dest,
+                        "offset_field": field,
+                        "value": value,
+                        "offset_start": offset_start,
+                        "offset_end": offset_end,
+                    },
+                )
+            )
+
     rewire_seen: set[tuple[str, str, str]] = set()
 
     def _add_rewire(
@@ -799,7 +942,7 @@ def plan_build(
         *,
         asset_key: str,
         network: str,
-        allow_none: bool = True,
+        allow_none: bool = False,
         reason: str,
     ) -> None:
         sig = (_norm(consumer), _norm(from_asset), _norm(to_asset))
@@ -833,7 +976,7 @@ def plan_build(
                         str(item["to"]),
                         asset_key=spec.key,
                         network=spec.network,
-                        allow_none=not bool(item.get("required", False)),
+                        allow_none=False,
                         reason=f"Rewire {spec.dest_asset} from {item['from']} to {item['to']}",
                     )
                 elif isinstance(item, (list, tuple)) and len(item) == 2:
@@ -843,13 +986,31 @@ def plan_build(
                         str(item[1]),
                         asset_key=spec.key,
                         network=spec.network,
-                        allow_none=True,
+                        allow_none=False,
                         reason=f"Rewire {spec.dest_asset} from {item[0]} to {item[1]}",
                     )
 
     # Automatic same-network rewiring for watermark widgets -> watermark textures, and
     # root ScoreHud widgets -> cloned child scorebug widgets & textures.
     routed_consumers: list[str] = [SCOREHUD_WRAPPER_ASSET, resolved_afc_hud]
+    active_dest_by_norm = {
+        _norm(spec.dest_asset): spec.dest_asset
+        for spec in active_specs
+        if isinstance(spec.dest_asset, str) and spec.dest_asset.strip()
+    }
+    # U1R readback targets: the banner chooser, every CBS banner clone (offset readback),
+    # the four cloned consumers and the published shared network channel.
+    u1r_readback_targets: list[str] = []
+    if _norm(U1R_BANNER_CHOOSER) in active_dest_by_norm:
+        u1r_readback_targets.append(active_dest_by_norm[_norm(U1R_BANNER_CHOOSER)])
+        u1r_readback_targets.insert(0, NETWORK_CHANNEL_ASSET)
+    for dest in (*U1R_CBS_BANNER_CLONES, *U1R_CONSUMER_CLONES.values()):
+        actual = active_dest_by_norm.get(_norm(dest))
+        if actual:
+            u1r_readback_targets.append(actual)
+    for target in u1r_readback_targets:
+        if target not in routed_consumers:
+            routed_consumers.append(target)
     for spec in widget_clone_specs:
         if spec.asset_class == "watermark":
             routed_consumers.append(spec.dest_asset)
@@ -867,7 +1028,7 @@ def plan_build(
                     tex.dest_asset,
                     asset_key=spec.key,
                     network=spec.network,
-                    allow_none=True,
+                    allow_none=False,
                     reason=f"Rewire watermark widget {spec.dest_asset} to cloned watermark {tex.dest_asset}",
                 )
         elif spec.asset_class == "scorebug" and (
@@ -888,13 +1049,15 @@ def plan_build(
                 and _norm(w.source_vanilla) != _norm(w.dest_asset)
             ]
             for child in child_widgets:
+                if _norm(child.dest_asset) in _U1R_EXCLUDED_AUTO_REWIRE_TARGETS:
+                    continue
                 _add_rewire(
                     spec.dest_asset,
                     child.source_vanilla,
                     child.dest_asset,
                     asset_key=spec.key,
                     network=spec.network,
-                    allow_none=True,
+                    allow_none=False,
                     reason=f"Rewire {spec.dest_asset} child widget {child.source_vanilla} -> {child.dest_asset}",
                 )
             hud_textures = [
@@ -906,15 +1069,35 @@ def plan_build(
                 and _norm(t.source_vanilla) != _norm(t.dest_asset)
             ]
             for tex in hud_textures:
+                if _norm(tex.dest_asset) in _U1R_EXCLUDED_AUTO_REWIRE_TARGETS:
+                    continue
                 _add_rewire(
                     spec.dest_asset,
                     tex.source_vanilla,
                     tex.dest_asset,
                     asset_key=spec.key,
                     network=spec.network,
-                    allow_none=True,
+                    allow_none=False,
                     reason=f"Rewire {spec.dest_asset} texture {tex.source_vanilla} -> {tex.dest_asset}",
                 )
+
+    # U1R explicit consumer rewires (SNF snplogo via cloned GameInfo/EOQ consumers; MNF
+    # mnp_140/glow via cloned ScoreHud_MN_MNP/Glow consumers; owned roots repointed to
+    # those owned consumers). Every expected rewire must replace pointers > 0: no
+    # --allow-none is emitted anywhere in the plan.
+    active_dest_index = {_norm(spec.dest_asset): spec for spec in active_specs if spec.dest_asset}
+    for consumer, from_asset, to_asset, asset_key, network, reason in _U1R_EXPLICIT_REWIRES:
+        if _norm(consumer) not in active_dest_index or _norm(to_asset) not in active_dest_index:
+            continue
+        _add_rewire(
+            consumer,
+            from_asset,
+            to_asset,
+            asset_key=asset_key,
+            network=network,
+            allow_none=False,
+            reason=reason,
+        )
 
     # (e) import-res for flow_res, import-cas for raw media ebx_edit / movie_chunk specs.
     # Deterministic manifest order; every write carries the enumerated allow-list flag.
@@ -1028,15 +1211,37 @@ def plan_build(
                 f"unexpected in-place media spec kind {spec.kind!r} for {spec.key!r}"
             )
 
-    # (f) hud-conference-route on ScoreHudWrapper pointing AFC IDs to verified AFC HUD clone
+    # (f) U1R: one presentation-network-route step makes every ScoreHudWrapper edit at once
+    # from the native 25/86/130 shape, publishes mu/presentation/shared/network-channel and
+    # routes CBS/FOX/TNF/SNF/MNF scorebugs + CBS/FOX watermarks while preserving the vanilla
+    # ScoreHud_MH / NetworkBugWatermarkBannerWidget_MH fallback. The v0.25 night channel
+    # (93/185/277 -> TNF/SNF/MNF) is checked before away conference (AFC -> CBS, NFC -> FOX,
+    # unknown -> stock). U2/U3 read the channel and never edit the wrapper.
+    def _pick_clone_asset(dest_path: str, fallback: str) -> str:
+        return active_dest_by_norm.get(_norm(dest_path), fallback)
+
+    cbs_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["cbs"], resolved_afc_hud)
+    fox_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["fox"], resolved_afc_hud)
+    tnf_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["tnf"], resolved_afc_hud)
+    snf_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["snf"], resolved_afc_hud)
+    mnf_hud_asset = _pick_clone_asset(U1R_SCOREBUG_CLONES["mnf"], resolved_afc_hud)
+    cbs_wm_asset = _pick_clone_asset(U1R_WATERMARK_CLONES["cbs"], resolved_afc_hud)
+    fox_wm_asset = _pick_clone_asset(U1R_WATERMARK_CLONES["fox"], resolved_afc_hud)
     steps.append(
         _step(
-            phase="conference_route",
-            verb="hud-conference-route",
+            phase="network_route",
+            verb="presentation-network-route",
             command=[
-                "hud-conference-route",
+                "presentation-network-route",
                 str(project_path),
-                resolved_afc_hud,
+                NETWORK_CHANNEL_ASSET,
+                cbs_hud_asset,
+                fox_hud_asset,
+                tnf_hud_asset,
+                snf_hud_asset,
+                mnf_hud_asset,
+                cbs_wm_asset,
+                fox_wm_asset,
                 normalized_afc_ids,
                 *allow_flag,
             ],
@@ -1044,12 +1249,87 @@ def plan_build(
             dest_asset=SCOREHUD_WRAPPER_ASSET,
             network="shared",
             reason=(
-                f"Wire {SCOREHUD_WRAPPER_ASSET} conference router for AFC IDs "
-                f"({normalized_afc_ids}) -> {resolved_afc_hud}"
+                f"U1R one-step {SCOREHUD_WRAPPER_ASSET} network router (native 25/86/130 shape): "
+                f"night channel first then away conference, publish {NETWORK_CHANNEL_ASSET}, "
+                f"route CBS/FOX/TNF/SNF/MNF scorebugs + CBS/FOX watermarks, keep vanilla fallback"
             ),
-            extra={"afc_hud_asset": resolved_afc_hud, "afc_ids": normalized_afc_ids},
+            extra={
+                "channel": NETWORK_CHANNEL_ASSET,
+                "channel_values": dict(NETWORK_CHANNEL_VALUES),
+                "night_channel_raw_values": dict(NIGHT_CHANNEL_RAW_VALUES),
+                "afc_ids": normalized_afc_ids,
+                "afc_hud_asset": cbs_hud_asset,
+                "scorebug_clones": {
+                    "cbs": cbs_hud_asset,
+                    "fox": fox_hud_asset,
+                    "tnf": tnf_hud_asset,
+                    "snf": snf_hud_asset,
+                    "mnf": mnf_hud_asset,
+                },
+                "watermark_clones": {"cbs": cbs_wm_asset, "fox": fox_wm_asset},
+                "vanilla_fallback": dict(U1R_VANILLA_FALLBACK),
+                "holiday_night_precedence": "night_channel_first_then_away_conference",
+                "exact_path_overwrites": [SCOREHUD_WRAPPER_ASSET],
+            },
         )
     )
+
+    # Banner chooser route: 4 CBS banner clones (6 banner enum cases), SNF/TNF compact
+    # widgets and the cloned SNF EndOfQuarterBanner consumer. Conditional on the chooser or
+    # a routing clone being present so small synthetic manifests keep their compact plan.
+    banner_route_relevant = (
+        _norm(U1R_BANNER_CHOOSER) in active_dest_by_norm
+        or any(_norm(dest) in active_dest_by_norm for dest in U1R_CBS_BANNER_CLONES)
+        or any(_norm(dest) in active_dest_by_norm for dest in U1R_COMPACT_CLONES.values())
+    )
+    if banner_route_relevant:
+        cbs_banner_clones = [
+            active_dest_by_norm[_norm(dest)]
+            for dest in U1R_CBS_BANNER_CLONES
+            if _norm(dest) in active_dest_by_norm
+        ]
+        compact_pairs: list[str] = []
+        for spec in active_specs:
+            key = spec.key
+            if key in {
+                "snf.compact.gamescoresmallbannerwidget_sn",
+                "snf.compact.playerbannerwidget_sn",
+                "tnf.compact.gamescoresmallbannerwidget_tn",
+                "snf.consumer.endofquarterbanner_sn",
+            }:
+                compact_pairs.append(f"{spec.source_vanilla}={spec.dest_asset}")
+        steps.append(
+            _step(
+                phase="banner_route",
+                verb="banner-route",
+                command=[
+                    "banner-route",
+                    str(project_path),
+                    NETWORK_CHANNEL_ASSET,
+                    U1R_BANNER_CHOOSER,
+                    ",".join(cbs_banner_clones),
+                    ",".join(compact_pairs),
+                    *allow_flag,
+                ],
+                asset_key="shared.rimebannerwidgetchooser",
+                dest_asset=U1R_BANNER_CHOOSER,
+                network="shared",
+                reason=(
+                    "U1R banner chooser route: 4 CBS banner layout clones via channel 1 (6 banner enum "
+                    "cases: GenericNFLNameplate/MVP/PlayerCoachBanner/Player Record Broken), SNF/TNF "
+                    "compact widget clones and the cloned SNF EndOfQuarterBanner consumer"
+                ),
+                extra={
+                    "channel": NETWORK_CHANNEL_ASSET,
+                    "chooser": U1R_BANNER_CHOOSER,
+                    "cbs_banner_clones": cbs_banner_clones,
+                    "banner_cases": dict(U1R_CBS_BANNER_CASES),
+                    "compact_pairs": compact_pairs,
+                    "reserved_compact_clones": dict(U1R_COMPACT_CLONES),
+                    "exact_path_overwrites": [U1R_BANNER_CHOOSER],
+                },
+            )
+        )
 
     # (f) ebx-dump --project readback verification for routed consumers
     seen_consumers: set[str] = set()
@@ -1479,6 +1759,7 @@ def run_build(
 
     overwrite_rows = original_identity_overwrites(specs)
     media_overwrite_rows = in_place_media_overwrites(specs)
+    exact_overwrite_rows = exact_path_overwrites(specs)
     if manifest_path is None:
         # D35 names exactly these 17 paths plus the 25 Build 1B media owner paths; a
         # default-manifest build that has lost one is a deliberate change to the allow-list,
@@ -1498,6 +1779,15 @@ def run_build(
             raise BuildError(
                 f"default manifest is missing {len(missing_media)} of Build 1B's 25 approved "
                 f"in-place media owner paths: {missing_media[:5]}"
+            )
+        declared_exact = {row["file"].strip().lower() for row in exact_overwrite_rows}
+        missing_exact = sorted(
+            {path.lower() for path in U1R_EXACT_PATH_OVERWRITES} - declared_exact
+        )
+        if missing_exact:
+            raise BuildError(
+                f"default manifest is missing {len(missing_exact)} of the 3 M-6194 exact paths "
+                f"used by Build 1 / U1R: {missing_exact[:5]}"
             )
         # F4 (audit-cp M-6160): owner paths alone do not catch a dropped movie EBX/chunk.
         # Every Build 1B owner must retain its full spec shape: 24 movie owners have
@@ -1557,6 +1847,11 @@ def run_build(
             ),
             "original_identity_overwrites": overwrite_rows,
             "in_place_media_overwrites": media_overwrite_rows,
+            "exact_path_overwrites": exact_overwrite_rows,
+            "routing": {
+                **routing_summary(specs),
+                **routing_clone_inventory(specs, steps),
+            },
             "known_media_gaps": known_media_gaps() if manifest_path is None else [],
             "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
             "out_of_scope_media_gaps": (
@@ -1704,7 +1999,11 @@ def run_build(
     harness_exe, harness_sha256 = _harness_sha256()
     acceptance_path = build_path / "ACCEPTANCE.md"
     receipt_path = build_path / "build_receipt.json"
-    qa_csv_path = write_qa_csv(overwrite_rows + media_overwrite_rows, executed_steps, build_path)
+    qa_csv_path = write_qa_csv(
+        overwrite_rows + media_overwrite_rows + exact_overwrite_rows,
+        executed_steps,
+        build_path,
+    )
     # M1: a build plan that still contains any deferred spec is partial and must not claim
     # success; the default manifest now plans zero deferred steps.
     complete = len(deferred_steps) == 0
@@ -1747,6 +2046,11 @@ def run_build(
         "deferred_steps": deferred_steps,
         "original_identity_overwrites": overwrite_rows,
         "in_place_media_overwrites": media_overwrite_rows,
+        "exact_path_overwrites": exact_overwrite_rows,
+        "routing": {
+            **routing_summary(specs),
+            **routing_clone_inventory(specs, executed_steps),
+        },
         "known_media_gaps": known_media_gaps() if manifest_path is None else [],
         "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
         "out_of_scope_media_gaps": (

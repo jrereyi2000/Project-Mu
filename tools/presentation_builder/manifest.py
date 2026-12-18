@@ -248,6 +248,10 @@ VANILLA_EBX_CLONE_KEYS: frozenset[str] = frozenset(
         "tnf.compact.gamescoresmallbannerwidget_tn",
         "tnf.scorebug.scorehud_tn",
         "mnf.scorebug.scorehud_mn",
+        "snf.consumer.scorehud_gameinfo_sn",
+        "snf.consumer.endofquarterbanner_sn",
+        "mnf.consumer.scorehud_mn_mnp",
+        "mnf.consumer.scorehud_mn_mnp_glow",
     }
 )
 
@@ -676,6 +680,7 @@ HANDLED_IN_PLACE_EBX_EDITS: frozenset[str] = frozenset(
     {
         "ui/screen/ingame/scorehud/scorehudwrapper",
         "global/rime/rimefontconfig",
+        "presentation/banners/rimebannerwidgetchooser",
     }
 )
 # Build 1B (board M-6134/M-6135, 2026-12-18): JR's complete-mod requirement approves
@@ -711,6 +716,168 @@ IN_PLACE_MEDIA_OWNER_PATHS: tuple[str, ...] = (
     "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
 )
 APPROVED_IN_PLACE_MEDIA_PATHS: frozenset[str] = frozenset(IN_PLACE_MEDIA_OWNER_PATHS)
+
+# JR's second exact-EA-path approval (M-6194, 2026-12-18 ~17:30 UTC; audit-cp M-6187 N1 /
+# report §4.2a): the 12 exact EA paths approved for overwrite in the owned mod, added to the
+# D35 exact-path allow-list and qa.csv **as used** (no wildcard, no prefix). U1R uses the
+# first three (the Build 1 wrapper/font-config edits plus the banner chooser); the remaining
+# paths are U2/U3/ticker work and are not emitted by this build.
+M6194_APPROVED_EXACT_PATHS: tuple[str, ...] = (
+    "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+    "global/rime/rimefontconfig",
+    "Presentation/Banners/RimeBannerWidgetChooser",
+    "content/ui/BottomlineTicker/BottomlineTickerWrapper",
+    "content/FMV/high_movies_brt",
+    "content/broadcastgraphics/mograph/L3_PreGame_Matchup_MH/L3_PreGame_MatchUp_MH_Widget",
+    "content/broadcastgraphics/mograph/WipeReplay_In/WipeReplay_In_MH_Widget",
+    "content/broadcastgraphics/mograph/WipeReplay_Out/WipeReplay_Out_MH_Widget",
+    "content/broadcastgraphics/mograph/Bumper_HalftimeReport/Bumper_HalftimeReport_Widget",
+    "content/broadcastgraphics/mograph/LogoID/LogoID_MH_Widget",
+    "muse/broadcastpresentation/assets/packages/quarter/halftime_p",
+    "muse/broadcastpresentation/assets/packages/quarter/halftimeshow_p",
+)
+M6194_APPROVED_EXACT_PATHS_SET: frozenset[str] = frozenset(
+    path.strip().lower() for path in M6194_APPROVED_EXACT_PATHS
+)
+# The exact M-6194 paths actually used by Build 1 / U1R. BottomlineTickerWrapper is only
+# approved "if ticker is routed"; U1R records an explicit gap because no consumer is proven.
+U1R_EXACT_PATH_OVERWRITES: tuple[str, ...] = (
+    "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+    "global/rime/rimefontconfig",
+    "Presentation/Banners/RimeBannerWidgetChooser",
+)
+U1R_EXACT_PATH_OVERWRITES_SET: frozenset[str] = frozenset(
+    path.strip().lower() for path in U1R_EXACT_PATH_OVERWRITES
+)
+
+# U1R routing contract (plan row U1R, report §4/N2/N3, M-6194). The single wrapper step
+# publishes this owned channel with the resolved network value: 0=stock/unknown, 1=CBS,
+# 2=FOX, 3=TNF, 4=SNF, 5=MNF. Holiday nights report ScoreHud_Standard, so the v0.25 night
+# channel (raw values 93/185/277) is checked before the away-conference ID.
+NETWORK_CHANNEL_ASSET = "mu/presentation/shared/network-channel"
+NETWORK_CHANNEL_VALUES: dict[str, int] = {
+    "stock": 0,
+    "cbs": 1,
+    "fox": 2,
+    "tnf": 3,
+    "snf": 4,
+    "mnf": 5,
+}
+NIGHT_CHANNEL_RAW_VALUES: dict[str, int] = {"tnf": 93, "snf": 185, "mnf": 277}
+U1R_AFC_TEAM_IDS: tuple[int, ...] = (
+    2, 3, 4, 5, 8, 9, 10, 12, 17, 18, 22, 23, 25, 29, 30, 32,
+)
+U1R_SCOREBUG_CLONES: dict[str, str] = {
+    "cbs": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+    "fox": "mu/presentation/fox/scorehud/scorehud_mh_fox",
+    "tnf": "mu/presentation/tnf/scorebug/scorehud_tn",
+    "snf": "mu/presentation/snf/scorebug/scorehud_sn",
+    "mnf": "mu/presentation/mnf/scorebug/scorehud_mn",
+}
+U1R_WATERMARK_CLONES: dict[str, str] = {
+    "cbs": "mu/presentation/cbs/watermark/networkbugwatermarkbannerwidget_cbs",
+    "fox": "mu/presentation/fox/watermark/networkbugwatermarkbannerwidget_fox",
+}
+U1R_VANILLA_FALLBACK: dict[str, str] = {
+    "scorebug": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+    "watermark": "presentation/banners/screens/maddenhero/networkbugwatermarkbannerwidget_mh",
+}
+U1R_BANNER_CHOOSER = "Presentation/Banners/RimeBannerWidgetChooser"
+U1R_CBS_BANNER_CLONES: tuple[str, ...] = (
+    "mu/presentation/cbs/banners/genericnflnameplatewidget_mh",
+    "mu/presentation/cbs/banners/mvpbannerwidget_mh",
+    "mu/presentation/cbs/banners/playerbannerwidget_mh",
+    "mu/presentation/cbs/banners/playerrecordbrokenbannerwidget_mh",
+)
+U1R_CBS_BANNER_CASES: dict[str, str] = {
+    "GenericNFLNameplate": "Nameplate",
+    "MVP": "Mvp",
+    "PlayerCoachBanner": "Player",
+    "Player Record Broken": "Record",
+}
+U1R_CBS_BANNER_OFFSETS: dict[str, tuple[int, int]] = {
+    "mu/presentation/cbs/banners/genericnflnameplatewidget_mh": (220, -220),
+    "mu/presentation/cbs/banners/mvpbannerwidget_mh": (220, -220),
+    "mu/presentation/cbs/banners/playerbannerwidget_mh": (220, -220),
+    "mu/presentation/cbs/banners/playerrecordbrokenbannerwidget_mh": (-225, 225),
+}
+U1R_COMPACT_CLONES: dict[str, str] = {
+    "snf_gamescoresmallbannerwidget_sn": "mu/presentation/snf/banners/gamescoresmallbannerwidget_sn",
+    "snf_playerbannerwidget_sn": "mu/presentation/snf/banners/playerbannerwidget_sn",
+    "tnf_gamescoresmallbannerwidget_tn": "mu/presentation/tnf/banners/gamescoresmallbannerwidget_tn",
+}
+U1R_CONSUMER_CLONES: dict[str, str] = {
+    "snf_consumer_scorehud_gameinfo_sn": "mu/presentation/snf/consumers/scorehud_gameinfo_sn",
+    "snf_consumer_endofquarterbanner_sn": "mu/presentation/snf/consumers/endofquarterbanner_sn",
+    "mnf_consumer_scorehud_mn_mnp": "mu/presentation/mnf/consumers/scorehud_mn_mnp",
+    "mnf_consumer_scorehud_mn_mnp_glow": "mu/presentation/mnf/consumers/scorehud_mn_mnp_glow",
+}
+# Explicit U1R routing gaps: no silent pass. These are recorded in the receipt and
+# acceptance brief; each entry names the clone/target and why no live consumer is wired.
+U1R_ROUTING_GAPS: tuple[dict[str, str], ...] = (
+    {
+        "id": "cbs_playclock_consumer_not_found",
+        "spec_key": "cbs.hud_selective.cloned.scorehud_playclock_mh_cbs",
+        "asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playclock_mh_cbs",
+        "category": "find_first_no_consumer",
+        "reason": "find-first on 3495249: the stock CBS/MaddenHero scorebug root has no pointer to ScoreHud_PlayClock_MH; drop the zero-pointer rewire instead of --allow-none",
+    },
+    {
+        "id": "cbs_timeout_widget_consumer_not_found",
+        "spec_key": "cbs.hud_selective.cloned.scorehud_timeout_widget_mh_cbs",
+        "asset": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_timeout_widget_mh_cbs",
+        "category": "find_first_no_consumer",
+        "reason": "find-first on 3495249: the stock scorebug root has no pointer to ScoreHud_Timeout_Widget_MH; drop the zero-pointer rewire instead of --allow-none",
+    },
+    {
+        "id": "tnf_quarterandclock_clone_not_connected",
+        "spec_key": "tnf.scorebug.scorehud_quarterandclock_tn_primevideo",
+        "asset": "mu/presentation/tnf/scorebug/scorehud_quarterandclock_tn_primevideo",
+        "category": "find_first_no_consumer",
+        "reason": "find-first on 3495249 found no consumer pointer to ScoreHud_QuarterAndClock_MH in the TNF root; owned replacement is not auto-rewired (D52), left as an explicit gap",
+    },
+    {
+        "id": "snf_quarterandclock_clone_not_connected",
+        "spec_key": "snf.scorebug.scorehud_quarterandclock_sn_nbc",
+        "asset": "mu/presentation/snf/scorebug/scorehud_quarterandclock_sn_nbc",
+        "category": "find_first_no_consumer",
+        "reason": "find-first on 3495249 found no consumer pointer to ScoreHud_QuarterAndClock_MH in the SNF root; owned replacement is not auto-rewired (D52), left as an explicit gap",
+    },
+    {
+        "id": "ticker_wrapper_consumer_unproven",
+        "spec_key": "cbs.omission.bottomlineticker_cbs",
+        "asset": "content/ui/BottomlineTicker/BottomlineTickerWrapper",
+        "category": "unproven_consumer",
+        "reason": "content/ui/BottomlineTicker/BottomlineTickerWrapper is only the likely ticker consumer and is not proven on 3495249; U1R does not route the ticker or add its M-6194 exact path to the allow-list",
+    },
+    {
+        "id": "snf_endofquarterbanner_parent_not_repointed",
+        "spec_key": "snf.consumer.endofquarterbanner_sn",
+        "asset": "mu/presentation/snf/consumers/endofquarterbanner_sn",
+        "category": "unapproved_stock_consumer",
+        "reason": "the cloned consumer is rewired to the owned snplogo texture; the chooser still names the stock EndOfQuarterBanner_SN through a FootballMetaReferenceAsset and its stock path is not on the M-6194 allow-list",
+    },
+    {
+        "id": "holiday_night_channel_senders_not_in_merged_sizzle_flow",
+        "spec_key": "shared.prg_sizzle_flow_p",
+        "asset": "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
+        "category": "channel_sender_gap",
+        "reason": "the v0.25 channel senders live in prg_custom_intros_p (retained research sender, not an approved overwrite path); the merged prg_sizzle_flow_p carry no 93/185/277 sender branches, so holiday nights resolve through away conference until JR approves that path or the flow carries senders",
+    },
+    {
+        "id": "cbs_fox_corners_and_remaining_branding",
+        "spec_key": "*",
+        "asset": "corners_and_remaining_branding",
+        "category": "find_first_no_consumer",
+        "reason": "find-first on 3495249 found no consumer pointer for the corner textures or remaining branding textures; every such clone without a named consumer is listed individually in the generated gap rows below",
+    },
+)
+_CBS_BANNER_CLONE_BY_KEY: dict[str, str] = {
+    "cbs.omission.genericnflnameplatewidget_mh": "mu/presentation/cbs/banners/genericnflnameplatewidget_mh",
+    "cbs.omission.mvpbannerwidget_mh": "mu/presentation/cbs/banners/mvpbannerwidget_mh",
+    "cbs.omission.playerbannerwidget_mh": "mu/presentation/cbs/banners/playerbannerwidget_mh",
+    "cbs.omission.playerrecordbrokenbannerwidget_mh": "mu/presentation/cbs/banners/playerrecordbrokenbannerwidget_mh",
+}
 
 # F2 (audit-cp M-6160): provenance of the Build 1B recovered media payloads. Each network's
 # 16 movie `.casrecord` payloads match the SHA-1 declared in Icicle22's v2.3 mod header
@@ -956,11 +1123,47 @@ def in_place_media_export_requirements(specs: Sequence[AssetSpec]) -> dict[str, 
     }
 
 
+def exact_path_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]]:
+    """The M-6194 exact-path overwrites actually used by Build 1 / U1R (3 rows).
+
+    ``original_identity_overwrites`` stays the 17 D35 clone rows and
+    ``in_place_media_overwrites`` stays the 25 Build 1B media owner rows; these are the
+    additional JR-approved M-6194 exact paths this build edits in place (the wrapper, the
+    font registry and the banner chooser). Each is emitted only when its manifest spec is
+    present, and only from the enumerated used set (no wildcard/prefix).
+    """
+    rows: dict[str, dict[str, str]] = {}
+    for spec in specs:
+        if not isinstance(spec, AssetSpec):
+            continue
+        dest = spec.dest_asset.strip()
+        norm = dest.lower()
+        if (
+            spec.kind != "ebx_edit"
+            or spec.identity_mode != "in_place"
+            or norm not in U1R_EXACT_PATH_OVERWRITES_SET
+        ):
+            continue
+        if norm not in M6194_APPROVED_EXACT_PATHS_SET:
+            raise ValueError(
+                f"exact path {dest!r} is not approved by JR M-6194; add it to the approved set first"
+            )
+        rows[norm] = {
+            "spec": spec.key,
+            "kind": "ebx_edit",
+            "file": dest,
+            "original_path": dest,
+        }
+    return sorted(rows.values(), key=lambda row: (row["file"].lower(), row["spec"]))
+
+
 def allow_list_paths(specs: Sequence[AssetSpec]) -> list[str]:
-    """Sorted exact ``--allow-original-file`` paths: the 17 D35 overwrites + in-place media.
+    """Sorted exact ``--allow-original-file`` paths: 17 D35 + 25 media + M-6194 used.
 
     Every entry is one exact original EA path, lower-cased and de-duplicated. There is no
-    wildcard and no prefix rule, so the harness refuses anything not named here.
+    wildcard and no prefix rule, so the harness refuses anything not named here. The default
+    manifest yields 45 exact paths (17 original-identity + 25 in-place media + the 3 M-6194
+    paths U1R actually uses); the 12 M-6194 paths not used by this build are not written.
     """
     paths = {
         row["file"].strip().lower()
@@ -972,9 +1175,231 @@ def allow_list_paths(specs: Sequence[AssetSpec]) -> list[str]:
         for path in in_place_media_destinations(specs)
         if path.strip()
     )
+    paths.update(
+        row["file"].strip().lower()
+        for row in exact_path_overwrites(specs)
+        if row["file"].strip()
+    )
+    for path in paths:
+        if path not in ORIGINAL_IDENTITY_OVERWRITES_SET and not (
+            path in APPROVED_IN_PLACE_MEDIA_PATHS or path in U1R_EXACT_PATH_OVERWRITES_SET
+        ):
+            raise ValueError(
+                f"allow-list path {path!r} is not enumerated in D35/Build 1B/M-6194 approvals"
+            )
     if any("*" in path or "?" in path for path in paths):
         raise ValueError("allow-list contains a wildcard; D35 names exact paths only")
     return sorted(paths)
+
+
+def route_network(
+    match_channel_value: int | None = None,
+    away_team_id: int | None = None,
+    *,
+    afc_ids: Sequence[int] | None = None,
+) -> str:
+    """Resolve a broadcast network for the U1R routing table.
+
+    Holiday-night precedence first: the v0.25 night channel raw values 93/185/277 select
+    TNF/SNF/MNF before away conference. Otherwise a known away team ID in the AFC set
+    selects CBS, any other known team ID (1..32) selects FOX, and an unknown/absent ID
+    falls back to stock. Expected fixtures: Halloween TNF CAR at GB (93, CAR NFC) -> TNF;
+    Thanksgiving MNF CAR at TB (277, CAR NFC) -> MNF; Thanksgiving afternoon CHI at DET
+    (1, CHI NFC) -> FOX; unknown ID -> stock.
+    """
+    night = {93: "tnf", 185: "snf", 277: "mnf"}
+    if match_channel_value in night:
+        return night[match_channel_value]
+    known = {int(v) for v in (afc_ids if afc_ids is not None else U1R_AFC_TEAM_IDS)}
+    if away_team_id is None or not isinstance(away_team_id, int) or isinstance(away_team_id, bool):
+        return "stock"
+    if away_team_id < 1 or away_team_id > 32:
+        return "stock"
+    return "cbs" if away_team_id in known else "fox"
+
+
+def routing_table_rows() -> list[dict[str, object]]:
+    """The U1R routing table (night channel value, away ID, expected network, channel value)."""
+    cases = (
+        ("halloween_tnf_car_gb", 93, 7, "tnf"),
+        ("thanksgiving_mnf_car_tb", 277, 7, "mnf"),
+        ("thanksgiving_snf_ne_lac", 185, 24, "snf"),
+        ("thanksgiving_afternoon_chi_det", 1, 6, "fox"),
+        ("ordinary_afc_away", 1, 9, "cbs"),
+        ("ordinary_nfc_away", 1, 7, "fox"),
+        ("unknown_id", 1, 0, "stock"),
+        ("missing_id", None, None, "stock"),
+    )
+    rows: list[dict[str, object]] = []
+    for name, raw, away_id, expected in cases:
+        resolved = route_network(raw, away_id)  # type: ignore[arg-type]
+        if resolved != expected:
+            raise ValueError(f"routing table mismatch for {name}: {resolved!r} != {expected!r}")
+        rows.append(
+            {
+                "case": name,
+                "match_channel": raw,
+                "away_team_id": away_id,
+                "network": resolved,
+                "channel_value": NETWORK_CHANNEL_VALUES[resolved],
+            }
+        )
+    return rows
+
+
+def routing_clone_inventory(
+    specs: Sequence[AssetSpec], steps: Sequence[dict[str, object]] | None = None
+) -> dict[str, object]:
+    """Named-consumer / gap-row coverage for every routing clone (no silent pass).
+
+    A clone has a named consumer when a planned ``ebx-rewire`` points at it, or when the
+    wrapper/banner routing step names it (the five scorebug clones, two watermark clones,
+    four CBS banner clones, SNF/TNF compact clones, cloned consumers, channel, chooser).
+    Every other routing clone gets an explicit gap row: the curated U1R plan gaps where one
+    is defined, else a generated ``unconsumed_clone`` row naming the exact clone. This is
+    what test 5 of U1R checks against the committed P1b fixture and the current plan.
+    """
+    step_list = list(steps or [])
+    consumer_map: dict[str, str] = {}
+    for step in step_list:
+        if not isinstance(step, dict):
+            continue
+        verb = str(step.get("verb") or "")
+        command = step.get("command") if isinstance(step.get("command"), list) else []
+        extra = step.get("extra") if isinstance(step.get("extra"), dict) else step
+        if verb == "ebx-rewire" and len(command) >= 5:
+            target = str(command[4]).strip()
+            consumer = str(command[2]).strip()
+            if target:
+                consumer_map.setdefault(target.lower(), consumer)
+        elif verb == "presentation-network-route" and len(command) >= 10:
+            wrapper = str(extra.get("dest_asset") or "UI/Screen/InGame/ScoreHud/ScoreHudWrapper")
+            scorebugs = extra.get("scorebug_clones") if isinstance(extra.get("scorebug_clones"), dict) else {}
+            watermarks = extra.get("watermark_clones") if isinstance(extra.get("watermark_clones"), dict) else {}
+            for dest in (*scorebugs.values(), *watermarks.values()):
+                if isinstance(dest, str) and dest:
+                    consumer_map.setdefault(dest.lower(), wrapper)
+            for idx in range(3, 10):
+                if idx < len(command) and str(command[idx]).strip().lower().startswith("mu/"):
+                    consumer_map.setdefault(str(command[idx]).strip().lower(), wrapper)
+        elif verb == "banner-route" and len(command) >= 6:
+            chooser = str(command[3]).strip()
+            consumer_map.setdefault(chooser.lower(), chooser)
+            for dest in str(command[4]).split(","):
+                if dest.strip():
+                    consumer_map.setdefault(dest.strip().lower(), chooser)
+            for pair in str(command[5]).split(","):
+                if "=" in pair:
+                    clone = pair.split("=", 1)[1].strip()
+                    if clone:
+                        consumer_map.setdefault(clone.lower(), chooser)
+
+    spec_by_key = {s.key: s for s in specs if isinstance(s, AssetSpec)}
+    clone_assets = {
+        s.dest_asset.strip().lower(): s.key
+        for s in specs
+        if isinstance(s, AssetSpec)
+        and s.kind in ("ebx_clone", "texture_clone", "texture_import")
+        and s.asset_class != "font_style"
+        and s.network in ("cbs", "fox", "tnf", "snf", "mnf")
+    }
+    curated = {row["spec_key"]: row for row in U1R_ROUTING_GAPS if row.get("spec_key") != "*"}
+    gap_rows: list[dict[str, str]] = []
+    seen_gap_ids: set[str] = set()
+    # Curated plan gaps are always reported (never hidden because a cloned consumer exists);
+    # a spec-specific row is included when that spec/asset is present in the manifest.
+    for row in U1R_ROUTING_GAPS:
+        if row.get("spec_key") == "*":
+            continue
+        if (
+            row["spec_key"] in spec_by_key
+            or row["asset"].strip().lower() in clone_assets
+        ):
+            if row["id"] not in seen_gap_ids:
+                gap_rows.append(dict(row))
+                seen_gap_ids.add(row["id"])
+    generated_specs: set[str] = set()
+    for spec in specs:
+        if not isinstance(spec, AssetSpec) or spec.kind not in ("ebx_clone", "texture_clone", "texture_import"):
+            continue
+        if spec.asset_class == "font_style" or spec.network not in ("cbs", "fox", "tnf", "snf", "mnf"):
+            continue
+        dest = spec.dest_asset.strip()
+        if not dest or dest.lower() in consumer_map:
+            continue
+        if spec.key in curated:
+            generated_specs.add(spec.key)
+            continue
+        gap_rows.append(
+            {
+                "id": f"gap_{spec.key}",
+                "spec_key": spec.key,
+                "asset": dest,
+                "category": "unconsumed_clone",
+                "reason": (
+                    "no named consumer pointer in the U1R plan/readback on 3495249; recorded as "
+                    "an explicit find-first gap instead of a silent pass"
+                ),
+            }
+        )
+        seen_gap_ids.add(f"gap_{spec.key}")
+        generated_specs.add(spec.key)
+    # Keep curated plan-level entries (including wildcard summary) visible too.
+    for row in U1R_ROUTING_GAPS:
+        if row.get("spec_key") == "*":
+            if row["id"] not in seen_gap_ids:
+                gap_rows.append(dict(row))
+                seen_gap_ids.add(row["id"])
+    return {
+        "consumer_map": dict(sorted(consumer_map.items())),
+        "gap_rows": gap_rows,
+        "gap_count": len(gap_rows),
+        "named_consumer_count": len(consumer_map),
+        "complete": True,
+    }
+
+
+def routing_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
+    """Receipt/dry-run summary of the U1R routing contract, consumers and explicit gaps."""
+    dest_to_spec = {
+        s.dest_asset.strip().lower(): s
+        for s in specs
+        if isinstance(s, AssetSpec) and isinstance(s.dest_asset, str)
+    }
+    scorebugs = {
+        network: dest_to_spec[dest.lower()].dest_asset
+        for network, dest in U1R_SCOREBUG_CLONES.items()
+        if dest.lower() in dest_to_spec
+    }
+    watermarks = {
+        network: dest_to_spec[dest.lower()].dest_asset
+        for network, dest in U1R_WATERMARK_CLONES.items()
+        if dest.lower() in dest_to_spec
+    }
+    return {
+        "owner": "U1R",
+        "wrapper": "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        "channel": NETWORK_CHANNEL_ASSET,
+        "channel_values": dict(NETWORK_CHANNEL_VALUES),
+        "night_channel_raw_values": dict(NIGHT_CHANNEL_RAW_VALUES),
+        "afc_team_ids": list(U1R_AFC_TEAM_IDS),
+        "scorebug_clones": scorebugs,
+        "watermark_clones": watermarks,
+        "vanilla_fallback": dict(U1R_VANILLA_FALLBACK),
+        "banner_chooser": U1R_BANNER_CHOOSER,
+        "banner_clones": list(U1R_CBS_BANNER_CLONES),
+        "banner_cases": dict(U1R_CBS_BANNER_CASES),
+        "banner_offsets": {
+            dest: {"offset_start": start, "offset_end": end}
+            for dest, (start, end) in U1R_CBS_BANNER_OFFSETS.items()
+        },
+        "compact_clones": dict(U1R_COMPACT_CLONES),
+        "consumer_clones": dict(U1R_CONSUMER_CLONES),
+        "routing_table": routing_table_rows(),
+        "exact_path_overwrites": exact_path_overwrites(specs),
+        "gaps": [dict(row) for row in U1R_ROUTING_GAPS],
+        "runtime_verified": False,
+    }
 
 
 def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
@@ -1312,6 +1737,19 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
         # an original EA path in place. JR's D35 ruling enumerated the 17 paths above, and the
         # 2026-12-18 complete-mod requirement approved the exact 25 Build 1B media owner paths;
         # every other in-place media path is still refused.
+        is_handled_in_place_ebx_edit = (
+            spec.kind == "ebx_edit" and dest_norm in HANDLED_IN_PLACE_EBX_EDITS
+        )
+        if is_handled_in_place_ebx_edit:
+            if spec.identity_mode != "in_place":
+                errors.append(
+                    f"{where}: handled in-place ebx_edit {dest_norm!r} must use identity_mode 'in_place'"
+                )
+            if dest_norm not in M6194_APPROVED_EXACT_PATHS_SET or dest_norm not in U1R_EXACT_PATH_OVERWRITES_SET:
+                errors.append(
+                    f"{where}: in-place ebx_edit {dest_norm!r} is not an M-6194 approved exact path used by "
+                    "Build 1 / U1R (U1R_EXACT_PATH_OVERWRITES)"
+                )
         is_raw_media_ebx_edit = (
             spec.kind == "ebx_edit" and dest_norm not in HANDLED_IN_PLACE_EBX_EDITS
         )
@@ -2115,8 +2553,9 @@ def _spec_from_baseline_row(row: tuple[Any, ...]) -> AssetSpec:
 # Deterministic Build-1 baseline catalog verified against
 # verify_output/dynamic_presentation/2026-11-01/ (r4/applied_assets & r5).
 _BASELINE_ROWS: tuple[tuple[Any, ...], ...] = (
-    ('shared.scorehud_wrapper', 'shared', 'scorebug', 'ebx_edit', 'UI/Screen/InGame/ScoreHud/ScoreHudWrapper', 'UI/Screen/InGame/ScoreHud/ScoreHudWrapper', _B_MG, '', '', None, None, 'in_place', {'role': 'conference_router_25comp_3487906'}),
-    ('shared.rimefontconfig', 'shared', 'font_ttf', 'ebx_edit', 'global/rime/rimefontconfig', 'global/rime/rimefontconfig', _B_NONE, '', '', None, None, 'in_place', {'role': 'font_registry_fontbundles_0'}),
+    ('shared.scorehud_wrapper', 'shared', 'scorebug', 'ebx_edit', 'UI/Screen/InGame/ScoreHud/ScoreHudWrapper', 'UI/Screen/InGame/ScoreHud/ScoreHudWrapper', _B_MG, '', '', None, None, 'in_place', {'role': 'u1r_network_router_25comp_3487906', 'approved_by': 'M-6194', 'channel': 'mu/presentation/shared/network-channel'}),
+    ('shared.rimefontconfig', 'shared', 'font_ttf', 'ebx_edit', 'global/rime/rimefontconfig', 'global/rime/rimefontconfig', _B_NONE, '', '', None, None, 'in_place', {'role': 'font_registry_fontbundles_0', 'approved_by': 'M-6194'}),
+    ('shared.rimebannerwidgetchooser', 'shared', 'banner', 'ebx_edit', 'Presentation/Banners/RimeBannerWidgetChooser', 'Presentation/Banners/RimeBannerWidgetChooser', _B_MG, '', '', None, None, 'in_place', {'role': 'u1r_banner_chooser', 'approved_by': 'M-6194', 'channel': 'mu/presentation/shared/network-channel'}),
     ('shared.prg_sizzle_flow_p', 'shared', 'flow', 'flow_res', 'muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p', 'muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p', _B_NONE, 'r5/primetime_pregame/merged_primetime_candidate.bin', '161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d', 'muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p', None, 'in_place', {'res_rid': 'e278ecd629eae539', 'res_type': 3776173233, 'string_table_names': 121}),
     ('cbs.hud_selective.cloned.cbsbold_mixed_mh_fs_cbs', 'cbs', 'font_style', 'ebx_clone', 'content/ui/artstyleguide/fontstyles/broadcastpackages/cbsbold_mixed_mh_fs_cbs', 'mu/presentation/cbs/content/ui/artstyleguide/fontstyles/broadcastpackages/cbsbold_mixed_mh_fs_cbs', _B_MG, 'r5/cbs/decoded/d02df498dc3ce8e02405bebaf9ad404eac3e9883.ebx', 'e33b2f6d1972de898e0ce5a05a3a51b94c0e8d320b0539ce6473a58e788fe77f', None, None, 'cloned', {'closure': 'hud_selective', 'has_res': False, 'has_chunk': False}),
     ('cbs.hud_selective.cloned.cbsbold_uppercase_mh_fs_cbs', 'cbs', 'font_style', 'ebx_clone', 'content/ui/artstyleguide/fontstyles/broadcastpackages/cbsbold_uppercase_mh_fs_cbs', 'mu/presentation/cbs/content/ui/artstyleguide/fontstyles/broadcastpackages/cbsbold_uppercase_mh_fs_cbs', _B_MG, 'r5/cbs/decoded/17ed4e266545371eb561aeec1a1307985a2be2c6.ebx', '903c05ec2c806efbda58bd5b5ed0c0c7f32b498035ffab32de967084d7153048', None, None, 'cloned', {'closure': 'hud_selective', 'has_res': False, 'has_chunk': False}),
@@ -2298,11 +2737,15 @@ _BASELINE_ROWS: tuple[tuple[Any, ...], ...] = (
     ('tnf.scorebug.scorehud_quarterandclock_tn_primevideo', 'tnf', 'scorebug', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_quarterandclock_tn_primevideo', 'mu/presentation/tnf/scorebug/scorehud_quarterandclock_tn_primevideo', _B_MG, 'r5/fox/decoded/84c6aecd660c56c3623198b80d76fe79e555dd9e.ebx', 'bec35b5bcd6d8096393b104581094665450b1e524b5105c67792913df2897027', None, None, 'cloned', None),
     ('tnf.quarter_card.wildcard_corner_primevideo', 'tnf', 'quarter_card', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_primevideo', 'mu/presentation/tnf/quarter_card/wildcard_corner_primevideo', _B_MG, 'r5/fox/decoded/f4df8839f807de3fa4b033b59d144094218be8d3.ebx', '9c059bf59a6dabc36bb58c0c12a40df30d53b5448549c6ad6a017a6b38f1c883', None, None, 'cloned', None),
     ('snf.scorebug.scorehud_sn', 'snf', 'scorebug', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_sn', 'mu/presentation/snf/scorebug/scorehud_sn', _B_MG, 'r5/fox/decoded/62fb4e466123893ce4725216c90e5b4339cf69af.ebx', 'a598e8f1109627b865ad6084c452b5538b8e571c0ecd18fea4f309778e0174f6', None, None, 'cloned', None),
+    ('snf.consumer.scorehud_gameinfo_sn', 'snf', 'scorebug', 'ebx_clone', 'UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_GameInfo_SN', 'mu/presentation/snf/consumers/scorehud_gameinfo_sn', _B_MG, '', '', None, None, 'cloned', {'u1r_consumer': 'snf_snplogo', 'stock_parent': 'UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_GameInfo_SN'}),
+    ('snf.consumer.endofquarterbanner_sn', 'snf', 'banner', 'ebx_clone', 'Presentation/Banners/Screens/SundayNight/EndOfQuarterBanner_SN', 'mu/presentation/snf/consumers/endofquarterbanner_sn', _B_MG, '', '', None, None, 'cloned', {'u1r_consumer': 'snf_snplogo', 'stock_parent': 'Presentation/Banners/Screens/SundayNight/EndOfQuarterBanner_SN'}),
     ('snf.scorebug.scorehud_quarterandclock_sn_nbc', 'snf', 'scorebug', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_quarterandclock_sn_nbc', 'mu/presentation/snf/scorebug/scorehud_quarterandclock_sn_nbc', _B_MG, 'r5/fox/decoded/18bb8d89bc1cb8a2e2358a81d55f8396260ce089.ebx', '60ab56215acbdd6ac82fa3db7c313221b7fa2f285a10e43230ea362b2c8100af', None, None, 'cloned', None),
     ('snf.quarter_card.wildcard_corner_nbc', 'snf', 'quarter_card', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_nbc', 'mu/presentation/snf/quarter_card/wildcard_corner_nbc', _B_MG, 'r5/fox/decoded/b69ffe37b9e7f16b46c5d8723569e370398114f3.ebx', 'fbd18b9bfa22c4248b061310b2813971bf87607dfcf03a06991b81384aa093b8', None, None, 'cloned', None),
     ('snf.quarter_card.divisional_corner_nbc', 'snf', 'quarter_card', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_nbc', 'mu/presentation/snf/quarter_card/divisional_corner_nbc', _B_MG, 'r5/fox/decoded/e75eff6565bef094558c569e5908b1020ca569dc.ebx', '440eb855abfe60909d17895962e9adbe2043cef108d051896d4dd24c5f24fac0', None, None, 'cloned', None),
     ('snf.quarter_card.championship_corner_nbc', 'snf', 'quarter_card', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_nbc', 'mu/presentation/snf/quarter_card/championship_corner_nbc', _B_MG, 'r5/fox/decoded/13c7efde7310e06bbf83aad80b67589d102a134e.ebx', '6e4e7091b1bc9d2bca782e0b5853720de191aeb0f52ced4a845b3dd5b7d54dca', None, None, 'cloned', None),
     ('mnf.scorebug.scorehud_mn', 'mnf', 'scorebug', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/scorehud_mn', 'mu/presentation/mnf/scorebug/scorehud_mn', _B_MG, 'r5/fox/decoded/16f47a339f85211cc66072e333e5b1bed49a2815.ebx', '5e211608a762aafeb1049a4b86ef062db5cac981b4b9887cc1ba876af6e10f2b', None, None, 'cloned', None),
+    ('mnf.consumer.scorehud_mn_mnp', 'mnf', 'scorebug', 'ebx_clone', 'UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/Texture/ScoreHud_MN_MNP', 'mu/presentation/mnf/consumers/scorehud_mn_mnp', _B_MG, '', '', None, None, 'cloned', {'u1r_consumer': 'mnf_mnp_140'}),
+    ('mnf.consumer.scorehud_mn_mnp_glow', 'mnf', 'scorebug', 'ebx_clone', 'UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/Texture/ScoreHud_MN_MNP_Glow', 'mu/presentation/mnf/consumers/scorehud_mn_mnp_glow', _B_MG, '', '', None, None, 'cloned', {'u1r_consumer': 'mnf_mnp_glow_140'}),
     ('mnf.scorebug.scorehud_quarterandclock_mn_espn', 'mnf', 'scorebug', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/scorehud_quarterandclock_mn_espn', 'mu/presentation/mnf/scorebug/scorehud_quarterandclock_mn_espn', _B_MG, 'r5/fox/decoded/8c4776f74e054f18bccc6421975fe3e460fcb0e9.ebx', 'ec5f8778c88148e5c923c4de6d01c3208393709540791a925cc670119a4aee04', None, None, 'cloned', None),
     ('mnf.quarter_card.wildcard_corner_espn', 'mnf', 'quarter_card', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_espn', 'mu/presentation/mnf/quarter_card/wildcard_corner_espn', _B_MG, 'r5/fox/decoded/3364c5809f80b446d49b491bc81ff379bb3616e6.ebx', '4dddeeaf2bfc9a85700bf76935af2b4317cf2764a7023c445affe088057ad595', None, None, 'cloned', None),
     ('mnf.quarter_card.divisional_corner_espn', 'mnf', 'quarter_card', 'ebx_clone', 'ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_espn', 'mu/presentation/mnf/quarter_card/divisional_corner_espn', _B_MG, 'r5/fox/decoded/fa0705f504cfe99cf2bc58b68b40f4a06fa76a2a.ebx', '33d3a94031d25543efa97cb6fb4a2ccb3559da8bda0dc359ec44bd95b749b558', None, None, 'cloned', None),

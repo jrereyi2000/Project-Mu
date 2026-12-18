@@ -1,0 +1,386 @@
+{
+  "schema": "mu.presentation.u1r.p1b_routing_fixture.v1",
+  "source": {
+    "description": "Small committed fixture cut from the git-ignored P1b build_receipt.json and ScoreHudWrapper ebx-dump readback (M-6187 N2: tests must fail on P1b without reading data/mod_builds).",
+    "receipt_path": "data/mod_builds/mu_presentation/build_receipt.json",
+    "receipt_fbmod_sha256": "a44b9cc81ebfe00242bf9d8bc72fc76246db6cafd4440b70796b398b0390cadb",
+    "wrapper_readback_path": "data/mod_builds/mu_presentation/work/readback/UI__Screen__InGame__ScoreHud__ScoreHudWrapper.json",
+    "wrapper_file_guid": "2a180a17-35f0-11ed-b3cc-c7578522c3a3",
+    "wrapper_asset": "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+    "cut_at": "2026-12-18T18:17:40+00:00"
+  },
+  "manifest_count": 226,
+  "step_count": 374,
+  "afc_ids": "2,3,4,5,8,9,10,12,17,18,22,23,25,29,30,32",
+  "hud_conference_route_steps": [
+    {
+      "verb": "hud-conference-route",
+      "command": [
+        "hud-conference-route",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "2,3,4,5,8,9,10,12,17,18,22,23,25,29,30,32",
+        "--allow-original-file",
+        "data/mod_builds/mu_presentation/work/original_identity_allow_list.txt"
+      ],
+      "asset_key": "shared.scorehud_wrapper",
+      "status": "ok"
+    }
+  ],
+  "rewires": [
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_downdistance_mh_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_downdistance_mh_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_flag_mh_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_flag_mh_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_genericmessage_mh",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_genericmessage_mh",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_genericmessage_mh",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_genericmessage_mh",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playclock_mh_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playclock_mh_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 0,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh",
+        "--allow-none"
+      ],
+      "pointers_replaced": 2,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_quarterandclock_mh_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_quarterandclock_mh_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamdownstats_mh",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamdownstats_mh",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamdownstats_mh",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamdownstats_mh",
+        "--allow-none"
+      ],
+      "pointers_replaced": 2,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamscore_mh_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamscore_mh_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamvsteamstats_mh",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamvsteamstats_mh",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamvsteamstats_mh",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamvsteamstats_mh",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_timeout_widget_mh_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH",
+        "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_timeout_widget_mh_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 0,
+      "status": "ok"
+    },
+    {
+      "asset_key": "cbs.watermark.widget",
+      "consumer": "mu/presentation/cbs/watermark/networkbugwatermarkbannerwidget_cbs",
+      "from": "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+      "to": "mu/presentation/cbs/watermark/easportslogo_cbs",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/cbs/watermark/networkbugwatermarkbannerwidget_cbs",
+        "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+        "mu/presentation/cbs/watermark/easportslogo_cbs",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "fox.scorebug.scorehud_mh_fox",
+      "consumer": "mu/presentation/fox/scorehud/scorehud_mh_fox",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+      "to": "mu/presentation/fox/scorehud/scorehud_quarterandclock_mh_fox",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/fox/scorehud/scorehud_mh_fox",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+        "mu/presentation/fox/scorehud/scorehud_quarterandclock_mh_fox",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "fox.watermark.widget",
+      "consumer": "mu/presentation/fox/watermark/networkbugwatermarkbannerwidget_fox",
+      "from": "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+      "to": "mu/presentation/fox/watermark/easportslogo_fox",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/fox/watermark/networkbugwatermarkbannerwidget_fox",
+        "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+        "mu/presentation/fox/watermark/easportslogo_fox",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "tnf.scorebug.scorehud_tn",
+      "consumer": "mu/presentation/tnf/scorebug/scorehud_tn",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_shield_tn",
+      "to": "mu/presentation/tnf/branding/scorehud_shield_tn",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/tnf/scorebug/scorehud_tn",
+        "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_shield_tn",
+        "mu/presentation/tnf/branding/scorehud_shield_tn",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "snf.scorebug.scorehud_sn",
+      "consumer": "mu/presentation/snf/scorebug/scorehud_sn",
+      "from": "content/ui/widgets/scorehud/sundaynight/snplogo_sn",
+      "to": "mu/presentation/snf/branding/snplogo_sn",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/snf/scorebug/scorehud_sn",
+        "content/ui/widgets/scorehud/sundaynight/snplogo_sn",
+        "mu/presentation/snf/branding/snplogo_sn",
+        "--allow-none"
+      ],
+      "pointers_replaced": 0,
+      "status": "ok"
+    },
+    {
+      "asset_key": "mnf.scorebug.scorehud_mn",
+      "consumer": "mu/presentation/mnf/scorebug/scorehud_mn",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN",
+      "to": "mu/presentation/mnf/scorebug/scorehud_quarterandclock_mn_espn",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/mnf/scorebug/scorehud_mn",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN",
+        "mu/presentation/mnf/scorebug/scorehud_quarterandclock_mn_espn",
+        "--allow-none"
+      ],
+      "pointers_replaced": 1,
+      "status": "ok"
+    },
+    {
+      "asset_key": "mnf.scorebug.scorehud_mn",
+      "consumer": "mu/presentation/mnf/scorebug/scorehud_mn",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140",
+      "to": "mu/presentation/mnf/branding/scorehud_mn_mnp_140",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/mnf/scorebug/scorehud_mn",
+        "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140",
+        "mu/presentation/mnf/branding/scorehud_mn_mnp_140",
+        "--allow-none"
+      ],
+      "pointers_replaced": 0,
+      "status": "ok"
+    },
+    {
+      "asset_key": "mnf.scorebug.scorehud_mn",
+      "consumer": "mu/presentation/mnf/scorebug/scorehud_mn",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_glow_140",
+      "to": "mu/presentation/mnf/branding/scorehud_mn_mnp_glow_140",
+      "command": [
+        "ebx-rewire",
+        "data/mod_builds/mu_presentation/mu_presentation.fbproject",
+        "mu/presentation/mnf/scorebug/scorehud_mn",
+        "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_glow_140",
+        "mu/presentation/mnf/branding/scorehud_mn_mnp_glow_140",
+        "--allow-none"
+      ],
+      "pointers_replaced": 0,
+      "status": "ok"
+    }
+  ],
+  "zero_pointer_rewires": [
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playclock_mh_cbs"
+    },
+    {
+      "asset_key": "cbs.hud_selective.cloned.scorehud_mh",
+      "consumer": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "from": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH",
+      "to": "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_timeout_widget_mh_cbs"
+    },
+    {
+      "asset_key": "snf.scorebug.scorehud_sn",
+      "consumer": "mu/presentation/snf/scorebug/scorehud_sn",
+      "from": "content/ui/widgets/scorehud/sundaynight/snplogo_sn",
+      "to": "mu/presentation/snf/branding/snplogo_sn"
+    },
+    {
+      "asset_key": "mnf.scorebug.scorehud_mn",
+      "consumer": "mu/presentation/mnf/scorebug/scorehud_mn",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_140",
+      "to": "mu/presentation/mnf/branding/scorehud_mn_mnp_140"
+    },
+    {
+      "asset_key": "mnf.scorebug.scorehud_mn",
+      "consumer": "mu/presentation/mnf/scorebug/scorehud_mn",
+      "from": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/texture/scorehud_mn_mnp_glow_140",
+      "to": "mu/presentation/mnf/branding/scorehud_mn_mnp_glow_140"
+    }
+  ],
+  "wrapper": {
+    "asset": "UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+    "type": "RimeWidgetBlueprint",
+    "file_guid": "2a180a17-35f0-11ed-b3cc-c7578522c3a3",
+    "object_count": 36,
+    "external_names": [
+      "Longshot/UI/ScoreHUD6v6/Widget/ScoreHud6v6",
+      "Presentation/Banners/Screens/MaddenHero/NetworkBugWatermarkBannerWidget_MH",
+      "Showdown/UI/ScoreHUDShowdown/Widgets/ScoreHudYard",
+      "UI/Screen/InGame/ScoreHud/DataConverter/ScoreHud_DataConverter",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/Bowling/ScoreHudBowling",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/Madden97/NFL_ScorebugM97_Widget",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_MN",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/Pause/ScoreHudPause",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/SundayNight/ScoreHud_SN",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/ThursdayNight/ScoreHud_TN",
+      "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/TugOWar/ScoreHudTugOWar",
+      "UI/Screen/InGame/ScoreHud/EATheme/Element/ScoreHud_StadiumPulse_Interface",
+      "UI/Screen/InGame/ScoreHud/EATheme/Element/ScoreHud_StadiumPulse_Widget",
+      "UI/Screen/InGame/ScoreHud/ScoreHudInterface",
+      "content/ui/ScoreHUD/Yard/Widgets/ScoreHudYardShootOut",
+      "mu/presentation/cbs/ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+      "ui/screen/ingame/scorehud/scorehudwrapper_class_schematics"
+    ],
+    "external_name_count": 18,
+    "component_count": 28,
+    "property_connection_count": 90,
+    "event_connection_count": 164
+  },
+  "cbs_banner_offsets": {},
+  "routing_table": null,
+  "consumer_map": {},
+  "gap_rows": []
+}

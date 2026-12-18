@@ -46,6 +46,8 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "import-cas": (1,),
     "hud-away-probe": (1,),
     "hud-conference-route": (1,),
+    "presentation-network-route": (1,),
+    "banner-route": (1,),
     "duplicate-face": (1,),
     "export-mesh": (2,),
     "export-mod": (1, 2),
