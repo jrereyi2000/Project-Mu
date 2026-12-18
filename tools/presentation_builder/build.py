@@ -7,10 +7,13 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.3, §2.4, §2.5, and §5 U4:
   ``--register-font --in --in-sha256`` -> ebx-clone -> ebx-set -> texture-clone ->
   import-texture -> widget ebx-clone -> ebx-rewire -> approved flow/media
   import-res/import-cas -> hud-conference-route -> ebx-dump --project ->
-  export-mod). The default conservative manifest excludes unapproved in-place
-  media specs (recorded ``known_media_gaps``), plans zero
-  ``manual_or_deferred_step`` entries, and any injected deferred step still makes
-  the build partial (M1).
+  export-mod). Build 1B includes the 49 approved in-place primetime movie/flow
+  specs across 25 owner paths (24 movie EBX + 24 movie chunks + prg_sizzle_flow_p;
+  D35 allow-list = 17 original-identity + 25 media paths = 42 exact paths); only
+  unapproved in-place media specs would be recorded in ``known_media_gaps`` (none
+  after Build 1B), and ``out_of_scope_media_gaps`` lists the explicit retained-source
+  residuals. The default plan has zero ``manual_or_deferred_step`` entries, and any
+  injected deferred step still makes the build partial (M1).
 - ``verify_exported_fbmod(...)``: parses the exported ``.fbmod`` via
   ``tools.fbmod_inspect.parse_fbmod`` and enforces ``FMENC001`` encryption on
   every non-empty payload, required bundle presence (``1513049150``,
@@ -46,6 +49,7 @@ from . import preflight
 from .manifest import (
     CONFLICTING_SHARED_TEXTURES,
     CONFLICTING_TIMEOUT_FLOWS,
+    IN_PLACE_MEDIA_OWNER_PATHS,
     ORIGINAL_IDENTITY_OVERWRITES,
     AssetSpec,
     allow_list_paths,
@@ -55,6 +59,7 @@ from .manifest import (
     known_media_gaps,
     load_manifest,
     original_identity_overwrites,
+    out_of_scope_media_gaps,
     source_summary,
     spec_deferred_reason,
     template_mapping_summary,
@@ -164,8 +169,8 @@ def write_original_identity_allow_list(
     manifest's declared original-identity destinations plus any JR-approved exact in-place
     media owner paths — no prefix, no wildcard — so the harness can permit exactly those
     writes and refuse everything else. The returned rows are the 17
-    ``identity_mode == "original_identity"`` rows recorded in ``qa.csv``; no in-place media
-    path is approved by default (audit-cp F4: the 25-path expansion is reverted pending JR).
+    ``identity_mode == "original_identity"`` rows recorded in ``qa.csv``; the 25 Build 1B
+    in-place media owner paths are enumerated separately by ``in_place_media_overwrites``.
     """
     rows = original_identity_overwrites(specs)
     path = allow_list_path(build_dir)
@@ -516,8 +521,9 @@ def plan_build(
     project_path = build_path / "mu_presentation.fbproject"
     fbmod_path = build_path / "mu_presentation.fbmod"
     readback_dir = build_path / "work" / "readback"
-    # D35: every write-capable harness step names the exact enumerated allow-list, so the
-    # harness permits the 17 original-identity destinations and refuses anything else.
+    # D35 + Build 1B: every write-capable harness step names the exact enumerated allow-list,
+    # so the harness permits the 17 original-identity destinations plus the 25 approved
+    # in-place media owner paths and refuses anything else.
     allow_flag = ["--allow-original-file", str(allow_list_file or allow_list_path(build_path))]
 
     staged_by_key: dict[str, str] = {}
@@ -1294,14 +1300,24 @@ def run_build(
     overwrite_rows = original_identity_overwrites(specs)
     media_overwrite_rows = in_place_media_overwrites(specs)
     if manifest_path is None:
-        # D35 names exactly these 17 paths; a default-manifest build that has lost one is a
-        # deliberate change to ORIGINAL_IDENTITY_OVERWRITES, never a silent omission.
+        # D35 names exactly these 17 paths plus the 25 Build 1B media owner paths; a
+        # default-manifest build that has lost one is a deliberate change to the allow-list,
+        # never a silent omission.
         declared = {row["file"].strip().lower() for row in overwrite_rows}
         missing = sorted(set(ORIGINAL_IDENTITY_OVERWRITES) - declared)
         if missing:
             raise BuildError(
                 f"default manifest is missing {len(missing)} of D35's 17 original-identity "
                 f"destinations: {missing[:5]}"
+            )
+        declared_media = {row["file"].strip().lower() for row in media_overwrite_rows}
+        missing_media = sorted(
+            {path.lower() for path in IN_PLACE_MEDIA_OWNER_PATHS} - declared_media
+        )
+        if missing_media:
+            raise BuildError(
+                f"default manifest is missing {len(missing_media)} of Build 1B's 25 approved "
+                f"in-place media owner paths: {missing_media[:5]}"
             )
 
     if dry_run:
@@ -1330,6 +1346,12 @@ def run_build(
             "in_place_media_overwrites": media_overwrite_rows,
             "known_media_gaps": known_media_gaps() if manifest_path is None else [],
             "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
+            "out_of_scope_media_gaps": (
+                out_of_scope_media_gaps() if manifest_path is None else []
+            ),
+            "out_of_scope_media_gap_count": (
+                len(out_of_scope_media_gaps()) if manifest_path is None else 0
+            ),
             "source_summary": source_summary(specs),
             "template_mapping": template_mapping_summary(specs),
             "allow_list_path": str(allow_list_path(build_path)),
@@ -1480,6 +1502,12 @@ def run_build(
         "in_place_media_overwrites": media_overwrite_rows,
         "known_media_gaps": known_media_gaps() if manifest_path is None else [],
         "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
+        "out_of_scope_media_gaps": (
+            out_of_scope_media_gaps() if manifest_path is None else []
+        ),
+        "out_of_scope_media_gap_count": (
+            len(out_of_scope_media_gaps()) if manifest_path is None else 0
+        ),
         "source_summary": source_summary(specs),
         "template_mapping": template_mapping_summary(specs),
         "allow_list_path": str(allow_path),

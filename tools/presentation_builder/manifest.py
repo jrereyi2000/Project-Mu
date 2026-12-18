@@ -14,19 +14,25 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.1 & §2.2:
   original-identity destinations: 5 Font RES, 12 textures) declared by the spec as
   `identity_mode == "original_identity"`. Any in-place media `flow_res` /
   `movie_chunk` / raw `ebx_edit` spec must also name a path in
-  `APPROVED_IN_PLACE_MEDIA_PATHS`, which is empty by default (audit-cp F4
-  conservative default; the 25 baseline owner paths are recorded gaps pending JR).
+  `APPROVED_IN_PLACE_MEDIA_PATHS`, the exact 25 media owner paths JR's complete-mod
+  requirement approved in place (Build 1B: 24 movie EBX owners + their 24 movie
+  chunks + `shared.prg_sizzle_flow_p`; board M-6134/M-6135). The list stays an
+  exact enumerated allow-list, never a prefix or wildcard.
   `original_identity_overwrites` returns the 17 rows for `qa.csv`;
-  `in_place_media_destinations` enumerates only approved in-place media owner paths
-  (`import-res`/`import-cas` flow and movie rows; none by default), `allow_list_paths`
-  unions both sets for the `--allow-original-file` file `build.run_build` writes,
-  and `known_media_gaps` / `known_media_gap_paths` record the 25 excluded baseline
-  owner paths.
+  `in_place_media_destinations` enumerates the approved in-place media owner paths
+  (`import-res`/`import-cas` flow and movie rows), `allow_list_paths` unions both
+  sets for the `--allow-original-file` file `build.run_build` writes (42 exact paths),
+  and `known_media_gaps` / `known_media_gap_paths` record only unapproved in-place
+  baseline specs (none after Build 1B). `out_of_scope_media_gaps` lists explicitly
+  what the retained primetime research sources do not cover (low-quality lookups,
+  day/dusk variants, postgame flows, unrecovered TNF halftime flows and the
+  intentionally untouched shared generic replay wipe).
 - generate_default_manifest(out_path=None, assets_root=None): deterministic Build-1
-  manifest derived from recovered r4/r5 artifacts (226 specs: verified CBS
+  manifest derived from recovered r4/r5 artifacts (275 specs: verified CBS
   hud_selective closure 28 cloned + 17 original-identity EBX, 17 RES, 12 chunks,
-  plus fonts/widgets/textures; the 49 in-place media specs are excluded as known
-  gaps), runnable 100% offline with pinned SHA-256 digests verified against disk.
+  plus fonts/widgets/textures and the 49 approved in-place movie/flow media specs
+  across 25 owner paths), runnable 100% offline with pinned SHA-256 digests verified
+  against disk.
 """
 
 from __future__ import annotations
@@ -664,16 +670,91 @@ HANDLED_IN_PLACE_EBX_EDITS: frozenset[str] = frozenset(
         "global/rime/rimefontconfig",
     }
 )
-# Conservative default after audit-cp F4: JR's D35 ruling named exactly the 17
-# ORIGINAL_IDENTITY_OVERWRITES paths and left every other EA path untouched. No in-place media
-# overwrite path is approved until JR rules on extending D35; the 25 baseline media owner paths
-# stay out of Build 1 as recorded gaps (`known_media_gaps`). If JR approves them, pin the exact
-# 25 names here beside ORIGINAL_IDENTITY_OVERWRITES_SET and add their rows to qa.csv.
-APPROVED_IN_PLACE_MEDIA_PATHS: frozenset[str] = frozenset()
+# Build 1B (board M-6134/M-6135, 2026-12-18): JR's complete-mod requirement approves
+# in-place EA owner-path overwrite for the 25 retained primetime movie/flow media owner
+# paths. The set is the exact 24 movie EBX owner paths (each also owns one movie chunk)
+# plus the merged `prg_sizzle_flow_p` PresentationFlow RES; it stays an enumerated
+# allow-list beside ORIGINAL_IDENTITY_OVERWRITES_SET, never a prefix or wildcard.
+IN_PLACE_MEDIA_OWNER_PATHS: tuple[str, ...] = (
+    "content/broadcastgraphics/videobg/high/id_player_mn_bg_high",
+    "content/broadcastgraphics/videobg/high/l3_pregame_matchup_sn_bg_high",
+    "content/broadcastgraphics/videobg/high/l3_pregame_matchup_tn_bg_high",
+    "content/fmv/ig/high/bumper_halftimereport_mn_night01_intro_high",
+    "content/fmv/ig/high/bumper_halftimereport_mn_night02_loop_high",
+    "content/fmv/ig/high/bumper_halftimereport_mn_night03_outro_high",
+    "content/fmv/ig/high/bumper_halftimereport_sn_night01_intro_high",
+    "content/fmv/ig/high/bumper_halftimereport_sn_night02_loop_high",
+    "content/fmv/ig/high/bumper_halftimereport_sn_night03_outro_high",
+    "content/fmv/ig/high/bumper_halftimereport_tn_night01_intro_high",
+    "content/fmv/ig/high/bumper_halftimereport_tn_night02_loop_high",
+    "content/fmv/ig/high/bumper_halftimereport_tn_night03_outro_high",
+    "content/fmv/ig/high/bumper_nfl_mn_high",
+    "content/fmv/ig/high/bumper_nfl_sn_high",
+    "content/fmv/ig/high/bumper_nfl_tn_high",
+    "content/fmv/ig/high/logoid_mn_high",
+    "content/fmv/ig/high/logoid_sn_high",
+    "content/fmv/ig/high/logoid_tn_high",
+    "content/fmv/ig/high/wipereplay_mn_in_high",
+    "content/fmv/ig/high/wipereplay_mn_out_high",
+    "content/fmv/ig/high/wipereplay_sn_in_high",
+    "content/fmv/ig/high/wipereplay_sn_out_high",
+    "content/fmv/ig/high/wipereplay_tn_in_high",
+    "content/fmv/ig/high/wipereplay_tn_out_high",
+    "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
+)
+APPROVED_IN_PLACE_MEDIA_PATHS: frozenset[str] = frozenset(IN_PLACE_MEDIA_OWNER_PATHS)
+
+# Explicit out-of-scope media residuals (Build 1B): the retained primetime research
+# payloads under r5/primetime_pregame cover only the 25 owner-path `_high` movie EBX/
+# chunk/flow specs above. These rows document what is deliberately not in this build
+# instead of implying silent coverage.
+OUT_OF_SCOPE_MEDIA_GAPS: tuple[dict[str, str], ...] = (
+    {
+        "id": "low_quality_movie_lookup",
+        "category": "movie_lookup",
+        "reason": (
+            "low-quality movie lookup paths are not in the default manifest; only the "
+            "retained r5/primetime_pregame `_high` movie EBX/chunk payloads are staged"
+        ),
+    },
+    {
+        "id": "day_dusk_movie_variants",
+        "category": "movie_variant",
+        "reason": (
+            "day/dusk movie variants are not in the default manifest; the retained "
+            "primetime payloads cover only the high-quality night records listed here"
+        ),
+    },
+    {
+        "id": "postgame_flows",
+        "category": "flow",
+        "reason": (
+            "postgame PresentationFlow overrides have no retained source payload in "
+            "r5/primetime_pregame and remain an acceptance gap"
+        ),
+    },
+    {
+        "id": "tnf_halftime_flows",
+        "category": "flow",
+        "reason": (
+            "TNF `halftime_p` / `halftimeshow_p` PresentationFlow overrides have no "
+            "source-hash-named CAS record in the retained primetime recovery artifacts "
+            "(separate halftime-routing track)"
+        ),
+    },
+    {
+        "id": "shared_generic_replay_wipe",
+        "category": "movie",
+        "reason": (
+            "TNF `content/fmv/ig/high/wipereplay_generic_high` is intentionally not "
+            "overwritten globally because other game contexts share it"
+        ),
+    },
+)
 
 
 def is_approved_in_place_media_path(asset_path: str) -> bool:
-    """True only for an exact in-place media owner path approved by JR (none by default)."""
+    """True only for an exact in-place media owner path approved by JR (Build 1B: 25)."""
     if not isinstance(asset_path, str):
         return False
     return asset_path.strip().lower() in APPROVED_IN_PLACE_MEDIA_PATHS
@@ -1092,8 +1173,9 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                         "or mu/research/ (D35 owned-prefix write rule)"
                     )
         # In-place media imports (flow RES, movie EBX/chunk and any other raw media ebx_edit) write
-        # an original EA path in place. JR's D35 ruling enumerated exactly the 17 paths above;
-        # nothing else is approved until JR rules, so every other in-place media path is refused.
+        # an original EA path in place. JR's D35 ruling enumerated the 17 paths above, and the
+        # 2026-12-18 complete-mod requirement approved the exact 25 Build 1B media owner paths;
+        # every other in-place media path is still refused.
         is_raw_media_ebx_edit = (
             spec.kind == "ebx_edit" and dest_norm not in HANDLED_IN_PLACE_EBX_EDITS
         )
@@ -1107,8 +1189,8 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
             if not is_approved_in_place_media_path(owner_path):
                 errors.append(
                     f"{where}: in-place media write to {owner_path!r} is not approved: D35 enumerates "
-                    "only its 17 original-identity paths and no in-place media path is approved "
-                    "pending JR's ruling"
+                    "its 17 original-identity paths plus Build 1B's exact 25 approved in-place "
+                    "media owner paths (APPROVED_IN_PLACE_MEDIA_PATHS)"
                 )
 
         # Bundle validation
@@ -1311,7 +1393,12 @@ def generate_default_manifest(
     counts are cross-checked against the generated manifest.
     """
     all_specs = _all_baseline_specs()
-    specs = [spec for spec in all_specs if not is_in_place_media_spec(spec)]
+    specs = [
+        spec
+        for spec in all_specs
+        if not is_in_place_media_spec(spec)
+        or is_approved_in_place_media_path(_in_place_media_owner_path(spec))
+    ]
 
     if assets_root is not None:
         hsp_path = Path(assets_root) / "r5" / "hud_selective_plan.json"
@@ -1345,18 +1432,21 @@ def _all_baseline_specs() -> list[AssetSpec]:
 
 
 def known_media_gaps() -> list[dict[str, str]]:
-    """The exact in-place media overwrites kept out of Build 1 pending JR's D35 ruling.
+    """Unapproved in-place media overwrites excluded from the default manifest.
 
     One row per distinct owner path (flow RES, movie EBX/chunk owners) with a representative
-    spec key and kind. These are the 25 paths audit-cp F4 found added to the 17-path D35 list;
-    they are documented gaps, not written by the default build.
+    spec key and kind. After Build 1B all 25 baseline primetime media owner paths are approved
+    in ``APPROVED_IN_PLACE_MEDIA_PATHS``, so this returns ``[]`` (a baseline spec pointing at
+    an unapproved path would still be reported here instead of silently entering the build).
+    See :func:`out_of_scope_media_gaps` for the explicit media features that remain out of
+    scope because the retained research sources do not support them.
     """
     rows: dict[str, dict[str, str]] = {}
     for spec in _all_baseline_specs():
         if not is_in_place_media_spec(spec):
             continue
         path = _in_place_media_owner_path(spec)
-        if not path:
+        if not path or is_approved_in_place_media_path(path):
             continue
         norm = path.lower()
         if norm not in rows:
@@ -1370,8 +1460,13 @@ def known_media_gaps() -> list[dict[str, str]]:
 
 
 def known_media_gap_paths() -> list[str]:
-    """Sorted exact owner paths of the 25 in-place media gaps (not part of the allow-list)."""
+    """Sorted exact owner paths of unapproved in-place media gaps (empty after Build 1B)."""
     return [row["file"] for row in known_media_gaps()]
+
+
+def out_of_scope_media_gaps() -> list[dict[str, str]]:
+    """Explicit retained-source media scope residuals not covered by Build 1B."""
+    return [dict(row) for row in OUT_OF_SCOPE_MEDIA_GAPS]
 
 
 def template_mapping_group(spec: AssetSpec) -> str:

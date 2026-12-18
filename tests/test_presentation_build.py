@@ -41,17 +41,20 @@ BUILD_3468304 = 3468304
 FINGERPRINT_3468304 = "f7fd7b7b82ebb659d33809e907f61fd38a3df855"
 
 # The synthetic mini fixture below exercises the import-res/import-cas planning path with
-# deliberately approved in-place media paths; the default manifest itself approves none
-# (audit-cp F4 conservative default). Only this test module opts the three fixture paths in.
+# a synthetic movie owner path (`content/fmv/ig/high/bumper_intro`) added beside the real
+# Build 1B 25-path D35 approval set; default-manifest tests keep all 25 approved paths.
 _MINI_APPROVED_MEDIA = frozenset({
-    "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
     "content/fmv/ig/high/bumper_intro",
 })
 
 
 @pytest.fixture(autouse=True)
 def _approve_mini_in_place_media(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(manifest_mod, "APPROVED_IN_PLACE_MEDIA_PATHS", _MINI_APPROVED_MEDIA)
+    monkeypatch.setattr(
+        manifest_mod,
+        "APPROVED_IN_PLACE_MEDIA_PATHS",
+        manifest_mod.APPROVED_IN_PLACE_MEDIA_PATHS | _MINI_APPROVED_MEDIA,
+    )
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -408,11 +411,11 @@ class TestPlanBuild:
         allow = str(pb_build.allow_list_path(build_dir))
         plan = pb_build.plan_build(specs, build_dir)
         assert plan == pb_build.plan_build(specs, build_dir)  # deterministic
-        assert len(specs) == 226
+        assert len(specs) == 275
         deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
         harness_steps = [s for s in plan if s["kind"] == "harness"]
-        assert len(plan) == 374
-        assert len(harness_steps) == 374
+        assert len(plan) == 423
+        assert len(harness_steps) == 423
         assert len(deferred) == 0
         assert plan[-1]["verb"] == "export-mod"
         assert plan[-1]["kind"] == "harness"
@@ -424,10 +427,21 @@ class TestPlanBuild:
         assert source_summary(specs)["recovered_mod"] == 0
         assert source_summary(specs)["template_mapped"] == 72
 
-        # Audit-cp F4 conservative default: no in-place media imports are planned.
+        # Build 1B (M-6135): the 49 approved in-place media specs are planned — 1 flow RES
+        # import-res + 24 movie EBX imports + 24 movie chunk imports via import-cas.
         import_res = [s for s in harness_steps if s["verb"] == "import-res"]
         import_cas = [s for s in harness_steps if s["verb"] == "import-cas"]
-        assert import_res == [] and import_cas == []
+        assert [s["asset_key"] for s in import_res] == ["shared.prg_sizzle_flow_p"]
+        assert len(import_cas) == 48
+        assert sum("ebx" in s["command"] for s in import_cas) == 24
+        assert sum("chunk" in s["command"] for s in import_cas) == 24
+        for step in (*import_res, *import_cas):
+            assert step["phase"] in ("flow_import", "media_import")
+            assert step["command"][-2:] == ["--allow-original-file", allow]
+            staged_in = step["command"][step["command"].index("--in") + 1]
+            assert staged_in == step["staged_path"]
+            assert staged_in.endswith((".casrecord", ".bin"))
+            assert step["payload_sha256"] and len(step["payload_sha256"]) == 64
         assert sum(1 for s in harness_steps if s["verb"] == "res-clone") == 50
         assert sum("--register-font" in s["command"] for s in harness_steps) == 50
         assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 1
@@ -471,7 +485,7 @@ class TestPlanBuild:
         # No active harness step references a recovered baseline source name as if it were
         # vanilla game Data; owned specs name real vanilla templates only.
         active_specs = [s for s in specs if spec_deferred_reason(s) is None]
-        assert len(active_specs) == 226
+        assert len(active_specs) == 275
         assert all(
             s.source_origin in ("vanilla", "owned") and s.source_vanilla for s in active_specs
         )
@@ -635,13 +649,13 @@ class TestPlanBuild:
         assert res["complete"] is True
         assert res["status"] == "complete"
         assert res["dry_run"] is True
-        assert res["manifest_count"] == 226
-        assert res["step_count"] == 374
-        assert res["harness_step_count"] == 374
+        assert res["manifest_count"] == 275
+        assert res["step_count"] == 423
+        assert res["harness_step_count"] == 423
         assert res["deferred_step_count"] == 0
         assert res["deferred_spec_kinds"] == {}
         assert res["source_summary"] == {
-            "vanilla": 176,
+            "vanilla": 225,
             "recovered_mod": 0,
             "recovered_mod_by_kind": {},
             "owned": 50,
@@ -664,8 +678,21 @@ class TestPlanBuild:
         }
         assert res["template_mapping"]["mapped"] == 72
         assert res["template_mapping"]["unmapped"] == 0
-        assert res["known_media_gap_count"] == 25
+        assert res["known_media_gap_count"] == 0
         assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
+        assert len(res["original_identity_overwrites"]) == 17
+        assert len(res["in_place_media_overwrites"]) == 25
+        assert {row["file"] for row in res["in_place_media_overwrites"]} == set(
+            in_place_media_destinations(generate_default_manifest())
+        )
+        assert res["out_of_scope_media_gap_count"] == 5
+        assert {row["id"] for row in res["out_of_scope_media_gaps"]} == {
+            "low_quality_movie_lookup",
+            "day_dusk_movie_variants",
+            "postgame_flows",
+            "tnf_halftime_flows",
+            "shared_generic_replay_wipe",
+        }
         assert calls == []
         assert not build_dir.exists()
 
@@ -1130,7 +1157,7 @@ class TestInstallBrief:
 class TestRunBuildD35:
     """D35 through the real `run_build` path (M-2153 H2.1-H2.4)."""
 
-    def test_allow_list_is_exactly_the_17_d35_approved_paths(self, tmp_path: Path):
+    def test_allow_list_is_exactly_the_17_plus_25_d35_approved_paths(self, tmp_path: Path):
         specs = generate_default_manifest()
         path, rows = pb_build.write_original_identity_allow_list(specs, tmp_path / "b")
         lines = [
@@ -1138,21 +1165,32 @@ class TestRunBuildD35:
             for ln in path.read_text(encoding="utf-8").splitlines()
             if ln and not ln.startswith("#")
         ]
-        expected_all = set(ORIGINAL_IDENTITY_OVERWRITES)
-        assert in_place_media_destinations(specs) == []
-        assert len(lines) == len(expected_all) == 17
+        expected_original = set(ORIGINAL_IDENTITY_OVERWRITES)
+        expected_media = set(manifest_mod.IN_PLACE_MEDIA_OWNER_PATHS)
+        expected_all = expected_original | expected_media
+        assert len(expected_media) == 25
+        # The autouse mini fixture adds one synthetic owner path beside the 25 real ones.
+        assert manifest_mod.APPROVED_IN_PLACE_MEDIA_PATHS == frozenset(expected_media | _MINI_APPROVED_MEDIA)
+        assert len(in_place_media_destinations(specs)) == 25
+        assert set(in_place_media_destinations(specs)) == expected_media
+        assert len(lines) == len(expected_all) == 42
         assert set(lines) == expected_all
+        assert lines == sorted(expected_all)
         assert all("*" not in line and "?" not in line for line in lines)
         assert not any(line.startswith("mu/presentation/") or line.startswith("mu/research/") for line in lines)
-        # The 25 baseline media paths are recorded gaps, not allow-listed.
+        # Build 1B approves all 25 baseline media owner paths, so no baseline gap remains.
         gaps = manifest_mod.known_media_gap_paths()
-        assert len(gaps) == 25
+        assert gaps == []
         assert not (set(gaps) & set(lines))
-        # The returned rows and receipt field stay the 17 original-identity overwrites for qa.csv.
+        # The returned rows and qa.csv field stay the 17 original-identity overwrites;
+        # the 25 in-place media paths are reported separately in the receipt.
         assert len(rows) == 17
-        assert {row["file"] for row in rows} == set(ORIGINAL_IDENTITY_OVERWRITES)
+        assert {row["file"] for row in rows} == expected_original
         assert all(row["spec"] for row in rows)
-        assert in_place_media_overwrites(specs) == []
+        media_rows = in_place_media_overwrites(specs)
+        assert len(media_rows) == 25
+        assert {row["file"] for row in media_rows} == expected_media
+        assert all(row["kind"] in ("ebx_edit", "flow_res") for row in media_rows)
 
     def test_plan_build_default_manifest_dests_satisfy_harness_prefix(self, tmp_path: Path):
         """The audit's repro, ported: every write target is owned or allow-listed exactly."""
@@ -1222,8 +1260,10 @@ class TestRunBuildD35:
             "ebx-clone",
             "hud-conference-route",
             "import-texture",
+            "import-res",
+            "import-cas",
         }
-        assert len(write_steps) == 294  # 50 fonts + 105 ebx clones + 69 texture templates + 69 imports + 1 route
+        assert len(write_steps) == 343  # 50 fonts + 105 ebx clones + 69 texture templates + 69 imports + 1 route + 1 flow import + 48 movie imports
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
@@ -1537,7 +1577,12 @@ class TestCliMain:
         assert rc == 0
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is True
-        assert payload["asset_count"] == 226
+        assert payload["asset_count"] == 275
+        assert payload["by_asset_class"]["movie"] == 48
+        assert payload["by_asset_class"]["flow"] == 1
+        assert payload["by_kind"]["flow_res"] == 1
+        assert payload["by_kind"]["movie_chunk"] == 24
+        assert payload["by_kind"]["ebx_edit"] == 26  # 2 handled shared edits + 24 movie EBX
         assert out_path.is_file()
 
     def test_cli_stage_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -1570,15 +1615,19 @@ class TestCliMain:
         assert payload["complete"] is True
         assert payload["status"] == "complete"
         assert payload["dry_run"] is True
-        assert payload["manifest_count"] == 226
-        assert payload["step_count"] == 374
-        assert payload["harness_step_count"] == 374
+        assert payload["manifest_count"] == 275
+        assert payload["step_count"] == 423
+        assert payload["harness_step_count"] == 423
         assert payload["deferred_step_count"] == 0
         assert payload["deferred_spec_kinds"] == {}
+        assert payload["source_summary"]["vanilla"] == 225
         assert payload["source_summary"]["recovered_mod"] == 0
         assert payload["source_summary"]["owned"] == 50
         assert payload["source_summary"]["template_mapped"] == 72
-        assert payload["known_media_gap_count"] == 25
+        assert payload["known_media_gap_count"] == 0
+        assert len(payload["original_identity_overwrites"]) == 17
+        assert len(payload["in_place_media_overwrites"]) == 25
+        assert payload["out_of_scope_media_gap_count"] == 5
         assert not build_dir.exists()
 
     def test_cli_check_stamp_delegates_to_preflight(
