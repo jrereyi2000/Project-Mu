@@ -76,9 +76,10 @@ pyproject.toml
   fixture identity/target pair.
 - **W2.5 `swapforge-quality`** — DONE `b37b5932`: skin/beard/headwear/jewellery QA.
   Gates pass; eyeball fails on rectangular seams, stubble and surviving target hair.
-- **W2.6 `swapforge-composite`** (launched 2026-12-18): landmark contour mask,
-  Poisson blend, two-sided skin transfer, beard inpaint, pack-hair matte, real
-  seam metrics. Video stays blocked until this passes eyeball review.
+- **W2.6 `swapforge-composite`** — LANDED `5bcb11c0`: contour mask, Poisson blend,
+  two-sided skin, beard/hair matte, 100 forge tests pass. QA passes; **eyeball
+  still marginal** (patch tone, hair matte, remaining stubble band), so W2.7 or an
+  elite/visual review is still owed before video.
 - **W3** video: shot split, tracking, temporal pass, occlusion repair.
 - **W4** Mu adapter: profile/phone mapping and repository hooks.
 
