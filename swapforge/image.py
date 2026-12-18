@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
-from swapforge import composite, identity, qa, raster, restore
+from swapforge import composite, identity, qa, raster, restore, surface
 from swapforge.detect import detect_best
 from swapforge.errors import ImageDecodeError
 from swapforge.swap import SwapBackend, resolve_backend
@@ -17,6 +17,9 @@ DEFAULT_SETTINGS = {
     "colour_strength": composite.DEFAULT_COLOUR_STRENGTH,
     "restore_strength": restore.DEFAULT_RESTORE_STRENGTH,
     "det_size": 640,
+    "skin_strength": surface.DEFAULT_SKIN_STRENGTH,
+    "keep_hat": False,
+    "keep_jewellery": False,
 }
 
 
@@ -40,6 +43,9 @@ def _resolved_settings(settings: Optional[Mapping[str, Any]]) -> dict:
     merged["colour_strength"] = float(merged["colour_strength"])
     merged["restore_strength"] = float(merged["restore_strength"])
     merged["det_size"] = int(merged["det_size"])
+    merged["skin_strength"] = float(merged["skin_strength"])
+    merged["keep_hat"] = bool(merged["keep_hat"])
+    merged["keep_jewellery"] = bool(merged["keep_jewellery"])
     return merged
 
 
@@ -123,6 +129,10 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         target_image, restored, box,
         feather=resolved_settings["feather"],
         colour_strength=resolved_settings["colour_strength"])
+    final_image, surface_info = surface.apply_surface(
+        target_image, final_image, box,
+        source_image=source_image, source_box=source_box,
+        female=pack_obj.is_female, settings=resolved_settings)
 
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -134,7 +144,9 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
     qa_block = qa.evaluate_qa(
         target_image, final_image, box,
         reference_embedding=reference_embedding,
-        output_embedding=output_embedding)
+        output_embedding=output_embedding,
+        female_pack=pack_obj.is_female,
+        settings=resolved_settings)
 
     report_path_obj = (Path(report_path) if report_path is not None
                        else out_path.with_suffix(".swaprun.json"))
@@ -174,6 +186,16 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         "seam": qa_block["seam"],
         "colour": qa_block["colour"],
         "occlusion": qa_block["occlusion"],
+        "skin": qa_block["skin"],
+        "beard": qa_block["beard"],
+        "hair": qa_block["hair"],
+        "headwear": qa_block["headwear"],
+        "jewellery": qa_block["jewellery"],
+        "skin_de": qa_block["skin_de"],
+        "beard_coverage": qa_block["beard_coverage"],
+        "beard_removed": qa_block["beard_removed"],
+        "hair_seam": qa_block["hair_seam"],
+        "surface": surface_info,
         "drift": {
             "applicable": False,
             "reason": "image swap; temporal drift is W3 video",
@@ -206,7 +228,9 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
     qa_block = qa.evaluate_qa(
         target_image, output_image, target_face.box,
         reference_embedding=reference_embedding,
-        output_embedding=output_embedding)
+        output_embedding=output_embedding,
+        female_pack=pack_obj.is_female,
+        settings=resolved_settings)
     result = {
         "schema_version": 1,
         "run_id": _run_id(pack_obj.identity_id + ":qa", target_sha,
@@ -232,6 +256,15 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
         "seam": qa_block["seam"],
         "colour": qa_block["colour"],
         "occlusion": qa_block["occlusion"],
+        "skin": qa_block["skin"],
+        "beard": qa_block["beard"],
+        "hair": qa_block["hair"],
+        "headwear": qa_block["headwear"],
+        "jewellery": qa_block["jewellery"],
+        "skin_de": qa_block["skin_de"],
+        "beard_coverage": qa_block["beard_coverage"],
+        "beard_removed": qa_block["beard_removed"],
+        "hair_seam": qa_block["hair_seam"],
         "drift": {
             "applicable": False,
             "reason": "image swap; temporal drift is W3 video",

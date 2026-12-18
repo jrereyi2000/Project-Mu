@@ -53,6 +53,13 @@ def _print_run_summary(run: dict) -> None:
           f"(max {qa_block['thresholds']['colour_boundary_max']:.4f})")
     print(f"  occlusion: {occ.get('occluded')} "
           f"dark {occ.get('dark_fraction'):.4f}, contrast {occ.get('contrast'):.2f}")
+    if "skin_de" in qa_block:
+        print(f"  surface: skin_de {qa_block.get('skin_de'):.3f} "
+              f"(max {qa_block['thresholds']['skin_de_max']:.1f}), "
+              f"beard {qa_block.get('beard_coverage'):.3f} "
+              f"(max {qa_block['thresholds']['beard_coverage_max_female']:.2f} "
+              f"female), hair_seam {qa_block.get('hair_seam'):.4f} "
+              f"(max {qa_block['thresholds']['hair_seam_max']:.2f})")
     for reason in qa_block.get("reasons", []):
         print(f"  - {reason}")
 
@@ -86,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_swap.add_argument("--restore-strength", type=float,
                         default=image.DEFAULT_SETTINGS["restore_strength"],
                         help="unsharp restore strength (0 disables)")
+    p_swap.add_argument("--keep-hat", action="store_true",
+                        help="retain target headwear instead of replacing it")
+    p_swap.add_argument("--keep-jewellery", action="store_true",
+                        help="retain target jewellery for a female pack")
     p_swap.add_argument("--json", action="store_true", help="print JSON report")
 
     p_qa = sub.add_parser(
@@ -96,6 +107,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_qa.add_argument("--backend", choices=("local", "mock"), default="mock",
                       help="backend used for detection/identity embeddings")
     p_qa.add_argument("--report", help="write QA JSON to this path")
+    p_qa.add_argument("--keep-hat", action="store_true",
+                      help="score with target headwear kept")
+    p_qa.add_argument("--keep-jewellery", action="store_true",
+                      help="score with target jewellery kept for a female pack")
     p_qa.add_argument("--json", action="store_true", help="print JSON result")
     return parser
 
@@ -105,6 +120,8 @@ def _settings_from_args(args: argparse.Namespace) -> dict:
         "feather": args.feather,
         "colour_strength": args.colour_strength,
         "restore_strength": args.restore_strength,
+        "keep_hat": bool(getattr(args, "keep_hat", False)),
+        "keep_jewellery": bool(getattr(args, "keep_jewellery", False)),
     }
 
 
@@ -150,7 +167,9 @@ def main(argv: Optional[list[str]] = None, *,
         settings = _settings_from_args(
             argparse.Namespace(feather=image.DEFAULT_SETTINGS["feather"],
                                colour_strength=image.DEFAULT_SETTINGS["colour_strength"],
-                               restore_strength=image.DEFAULT_SETTINGS["restore_strength"]))
+                               restore_strength=image.DEFAULT_SETTINGS["restore_strength"],
+                               keep_hat=args.keep_hat,
+                               keep_jewellery=args.keep_jewellery))
         try:
             result = image.qa_image(
                 args.pack, args.target, args.out,

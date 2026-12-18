@@ -1,0 +1,817 @@
+{
+  "acceptance": {
+    "female_beard_coverage_max": 0.0906,
+    "female_beard_limit": 0.15,
+    "female_beard_ok": true,
+    "hair_seam_limit": 0.2,
+    "hair_seam_max": 0.0,
+    "hair_seam_ok": true,
+    "hatless_target_has_no_hat": true,
+    "keep_hat_works": true,
+    "skin_de_limit": 8.0,
+    "skin_de_max": 5.7453,
+    "skin_de_ok": true
+  },
+  "created_at": "2026-12-18T00:00:00Z",
+  "note": "Quality fixture images, outputs and full SwapRun reports stay local under the git-ignored data/swapforge/quality/ tree; this tracked JSON is the small summary.",
+  "packs": {
+    "captured_man": {
+      "directory": "data/swapforge/quality/captured_man_pack",
+      "face_boxes": {
+        "front": {
+          "h": 973.849,
+          "w": 575.687,
+          "x": 407.949,
+          "y": 220.943
+        },
+        "left": {
+          "h": 968.591,
+          "w": 606.149,
+          "x": 403.18,
+          "y": 214.275
+        },
+        "right": {
+          "h": 936.855,
+          "w": 591.338,
+          "x": 404.651,
+          "y": 242.807
+        },
+        "three_quarter": {
+          "h": 966.264,
+          "w": 572.716,
+          "x": 413.16,
+          "y": 221.767
+        },
+        "up": {
+          "h": 970.293,
+          "w": 577.838,
+          "x": 407.013,
+          "y": 222.553
+        }
+      },
+      "faces": [
+        "front",
+        "three_quarter",
+        "left",
+        "right",
+        "up"
+      ],
+      "gate_passed": true,
+      "identity_id": "fixture-quality-captured-man",
+      "min_short_side_px": 572.716,
+      "occlusion": {
+        "front": false,
+        "left": false,
+        "right": false,
+        "three_quarter": false,
+        "up": false
+      },
+      "provenance": "captured",
+      "self_cosine": 0.955509,
+      "sex": "man",
+      "sharpness": {
+        "front": 88.957,
+        "left": 140.125,
+        "right": 120.054,
+        "three_quarter": 101.77,
+        "up": 84.619
+      },
+      "source_note": "existing W2 captured pack source (Cole Bishop)"
+    },
+    "dark_man": {
+      "directory": "data/swapforge/quality/dark_man_pack",
+      "face_boxes": {
+        "front": {
+          "h": 973.89,
+          "w": 550.087,
+          "x": 424.702,
+          "y": 215.902
+        },
+        "left": {
+          "h": 971.764,
+          "w": 594.951,
+          "x": 390.047,
+          "y": 216.266
+        },
+        "right": {
+          "h": 936.606,
+          "w": 576.268,
+          "x": 428.192,
+          "y": 237.534
+        },
+        "three_quarter": {
+          "h": 983.764,
+          "w": 548.275,
+          "x": 417.093,
+          "y": 211.078
+        },
+        "up": {
+          "h": 973.988,
+          "w": 555.201,
+          "x": 425.068,
+          "y": 214.748
+        }
+      },
+      "faces": [
+        "front",
+        "three_quarter",
+        "left",
+        "right",
+        "up"
+      ],
+      "gate_passed": true,
+      "identity_id": "fixture-quality-dark-man",
+      "min_short_side_px": 548.275,
+      "occlusion": {
+        "front": false,
+        "left": false,
+        "right": false,
+        "three_quarter": false,
+        "up": false
+      },
+      "provenance": "captured",
+      "self_cosine": 0.965485,
+      "sex": "man",
+      "sharpness": {
+        "front": 155.371,
+        "left": 196.747,
+        "right": 164.186,
+        "three_quarter": 164.592,
+        "up": 149.828
+      },
+      "source_note": "dark-skin captured pack source (Devon Achane)"
+    },
+    "generated_woman": {
+      "directory": "data/swapforge/quality/generated_woman_pack",
+      "face_boxes": {
+        "front": {
+          "h": 954.232,
+          "w": 719.166,
+          "x": 346.013,
+          "y": 231.123
+        },
+        "left": {
+          "h": 927.572,
+          "w": 710.606,
+          "x": 334.131,
+          "y": 239.23
+        },
+        "right": {
+          "h": 949.184,
+          "w": 707.48,
+          "x": 362.844,
+          "y": 222.448
+        },
+        "three_quarter": {
+          "h": 962.201,
+          "w": 707.694,
+          "x": 346.361,
+          "y": 214.077
+        },
+        "up": {
+          "h": 962.407,
+          "w": 721.917,
+          "x": 349.836,
+          "y": 225.4
+        }
+      },
+      "faces": [
+        "front",
+        "three_quarter",
+        "left",
+        "right",
+        "up"
+      ],
+      "gate_passed": true,
+      "identity_id": "fixture-quality-generated-woman",
+      "min_short_side_px": 707.694,
+      "occlusion": {
+        "front": false,
+        "left": false,
+        "right": false,
+        "three_quarter": false,
+        "up": false
+      },
+      "provenance": "generated",
+      "self_cosine": 0.906444,
+      "sex": "woman",
+      "sharpness": {
+        "front": 228.029,
+        "left": 256.594,
+        "right": 253.347,
+        "three_quarter": 247.563,
+        "up": 251.394
+      },
+      "source_note": "existing generated college-women headshot (baddie5_01), marked female"
+    }
+  },
+  "passed": true,
+  "runs": {
+    "dark_pack_light_target": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-quality-dark-man",
+      "local_output": "data/swapforge/quality/dark_pack_light_target_output.png",
+      "local_report": "data/swapforge/quality/dark_pack_light_target_swap_run.json",
+      "output_sha256": "2b9739d1a56c0025041bf57e1136762c84c9029751eadc0a3a122e6b542bf3d1",
+      "pack_sex": "man",
+      "passed": true,
+      "provenance": "captured",
+      "qa": {
+        "beard": {
+          "coverage": 0.010525,
+          "female_pack": false,
+          "removed": false,
+          "target_coverage": 0.013579
+        },
+        "beard_coverage": 0.010525,
+        "beard_removed": false,
+        "colour": {
+          "boundary_delta": 0.009913,
+          "face_delta": 0.014847
+        },
+        "hair": {
+          "masked_pixels": 45704,
+          "pairs": 360,
+          "seam": 0.0
+        },
+        "hair_seam": 0.0,
+        "headwear": {
+          "band_luma_std": 20.846,
+          "coverage": 0.92119,
+          "detected": false,
+          "hair_coverage": 0.206628,
+          "kept": false,
+          "output_coverage": 0.927599,
+          "output_detected": false,
+          "removed": false
+        },
+        "identity": {
+          "cosine": 0.838218,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jewellery": {
+          "detected": false,
+          "earring_pixels": 0,
+          "earrings": false,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": false
+        },
+        "occlusion": {
+          "contrast": 23.814,
+          "dark_fraction": 0.0,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.009742,
+          "natural_delta": 0.010204,
+          "score": 0.0
+        },
+        "skin": {
+          "de": 5.7453,
+          "pixels": 21751,
+          "reference_lab": [
+            80.24,
+            11.065,
+            13.055
+          ],
+          "reference_source": "neck_upper_chest"
+        },
+        "skin_de": 5.7453,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "run_id": "sr_e8c7192a4136dcb5",
+      "settings": {
+        "colour_strength": 0.85,
+        "det_size": 640,
+        "feather": 0.1,
+        "keep_hat": false,
+        "keep_jewellery": false,
+        "restore_strength": 0.25,
+        "skin_strength": 0.85
+      },
+      "target": "data/swapforge/quality/target_light.png"
+    },
+    "existing_captured": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-quality-captured-man",
+      "local_output": "data/swapforge/quality/existing_captured_output.png",
+      "local_report": "data/swapforge/quality/existing_captured_swap_run.json",
+      "output_sha256": "6205c19353c25c0103990410db0bb28653b54d5a76f23d6cfab3af471ec16fe3",
+      "pack_sex": "man",
+      "passed": true,
+      "provenance": "captured",
+      "qa": {
+        "beard": {
+          "coverage": 0.655908,
+          "female_pack": false,
+          "removed": false,
+          "target_coverage": 0.642656
+        },
+        "beard_coverage": 0.655908,
+        "beard_removed": false,
+        "colour": {
+          "boundary_delta": 0.003446,
+          "face_delta": 0.068148
+        },
+        "hair": {
+          "masked_pixels": 29894,
+          "pairs": 360,
+          "seam": 0.0
+        },
+        "hair_seam": 0.0,
+        "headwear": {
+          "band_luma_std": 5.619,
+          "coverage": 0.791975,
+          "detected": true,
+          "hair_coverage": 0.170599,
+          "kept": false,
+          "output_coverage": 0.85665,
+          "output_detected": false,
+          "removed": true
+        },
+        "identity": {
+          "cosine": 0.814243,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jewellery": {
+          "detected": true,
+          "earring_pixels": 112,
+          "earrings": true,
+          "kept": true,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": true,
+          "output_necklace": false,
+          "removed": false
+        },
+        "occlusion": {
+          "contrast": 28.7661,
+          "dark_fraction": 0.082877,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.002955,
+          "natural_delta": 0.002935,
+          "score": 2.1e-05
+        },
+        "skin": {
+          "de": 3.1916,
+          "pixels": 5343,
+          "reference_lab": [
+            27.575,
+            17.983,
+            21.32
+          ],
+          "reference_source": "upper_chest_lit"
+        },
+        "skin_de": 3.1916,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "run_id": "sr_963afd360c56749c",
+      "settings": {
+        "colour_strength": 0.85,
+        "det_size": 640,
+        "feather": 0.1,
+        "keep_hat": false,
+        "keep_jewellery": false,
+        "restore_strength": 0.25,
+        "skin_strength": 0.85
+      },
+      "target": "data/swapforge/quality/target_existing.png"
+    },
+    "existing_generated": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-quality-generated-woman",
+      "local_output": "data/swapforge/quality/existing_generated_output.png",
+      "local_report": "data/swapforge/quality/existing_generated_swap_run.json",
+      "output_sha256": "2b11ace019c2cdb2dc7f1dbf7b8aec5597a7bfa152bd72e35bca5981708ea018",
+      "pack_sex": "woman",
+      "passed": true,
+      "provenance": "generated",
+      "qa": {
+        "beard": {
+          "coverage": 0.088761,
+          "female_pack": true,
+          "removed": true,
+          "target_coverage": 0.642656
+        },
+        "beard_coverage": 0.088761,
+        "beard_removed": true,
+        "colour": {
+          "boundary_delta": 0.005908,
+          "face_delta": 0.046465
+        },
+        "hair": {
+          "masked_pixels": 29894,
+          "pairs": 360,
+          "seam": 0.0
+        },
+        "hair_seam": 0.0,
+        "headwear": {
+          "band_luma_std": 5.619,
+          "coverage": 0.791975,
+          "detected": true,
+          "hair_coverage": 0.170599,
+          "kept": false,
+          "output_coverage": 0.868579,
+          "output_detected": false,
+          "removed": true
+        },
+        "identity": {
+          "cosine": 0.617461,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jewellery": {
+          "detected": true,
+          "earring_pixels": 112,
+          "earrings": true,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": true
+        },
+        "occlusion": {
+          "contrast": 26.6836,
+          "dark_fraction": 0.05666,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.005514,
+          "natural_delta": 0.002935,
+          "score": 0.002579
+        },
+        "skin": {
+          "de": 2.2474,
+          "pixels": 15123,
+          "reference_lab": [
+            27.575,
+            17.983,
+            21.32
+          ],
+          "reference_source": "upper_chest_lit"
+        },
+        "skin_de": 2.2474,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "run_id": "sr_27b101dce5f0c64c",
+      "settings": {
+        "colour_strength": 0.85,
+        "det_size": 640,
+        "feather": 0.1,
+        "keep_hat": false,
+        "keep_jewellery": false,
+        "restore_strength": 0.25,
+        "skin_strength": 0.85
+      },
+      "target": "data/swapforge/quality/target_existing.png"
+    },
+    "existing_generated_keep_hat": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-quality-generated-woman",
+      "local_output": "data/swapforge/quality/existing_generated_keep_hat_output.png",
+      "local_report": "data/swapforge/quality/existing_generated_keep_hat_swap_run.json",
+      "output_sha256": "763210b1da15fabb0f2571dd578518123eb1d6c3b5f31907a9148413598c0c54",
+      "pack_sex": "woman",
+      "passed": true,
+      "provenance": "generated",
+      "qa": {
+        "beard": {
+          "coverage": 0.090614,
+          "female_pack": true,
+          "removed": true,
+          "target_coverage": 0.642656
+        },
+        "beard_coverage": 0.090614,
+        "beard_removed": true,
+        "colour": {
+          "boundary_delta": 0.003417,
+          "face_delta": 0.046465
+        },
+        "hair": {
+          "masked_pixels": 29894,
+          "pairs": 360,
+          "seam": 0.0
+        },
+        "hair_seam": 0.0,
+        "headwear": {
+          "band_luma_std": 5.619,
+          "coverage": 0.791975,
+          "detected": true,
+          "hair_coverage": 0.170599,
+          "kept": true,
+          "output_coverage": 0.672878,
+          "output_detected": true,
+          "removed": false
+        },
+        "identity": {
+          "cosine": 0.672791,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jewellery": {
+          "detected": true,
+          "earring_pixels": 112,
+          "earrings": true,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": true
+        },
+        "occlusion": {
+          "contrast": 26.6963,
+          "dark_fraction": 0.05666,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.002935,
+          "natural_delta": 0.002935,
+          "score": 0.0
+        },
+        "skin": {
+          "de": 2.2739,
+          "pixels": 14266,
+          "reference_lab": [
+            27.575,
+            17.983,
+            21.32
+          ],
+          "reference_source": "upper_chest_lit"
+        },
+        "skin_de": 2.2739,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "run_id": "sr_660f50b044937b9e",
+      "settings": {
+        "colour_strength": 0.85,
+        "det_size": 640,
+        "feather": 0.1,
+        "keep_hat": true,
+        "keep_jewellery": false,
+        "restore_strength": 0.25,
+        "skin_strength": 0.85
+      },
+      "target": "data/swapforge/quality/target_existing.png"
+    },
+    "hatless_woman_target": {
+      "backend": {
+        "det_size": 640,
+        "detector": "insightface/buffalo_l",
+        "deterministic": true,
+        "embedding": "insightface/w600k_r50 normalized embedding",
+        "insightface_version": "2.1",
+        "kind": "local-insightface",
+        "model_root": "~/.insightface",
+        "name": "local",
+        "providers": [
+          "CPUExecutionProvider"
+        ],
+        "swapper": "insightface/inswapper_128.onnx",
+        "swapper_path": "~/.insightface/models/inswapper_128.onnx"
+      },
+      "identity_id": "fixture-quality-generated-woman",
+      "local_output": "data/swapforge/quality/hatless_woman_target_output.png",
+      "local_report": "data/swapforge/quality/hatless_woman_target_swap_run.json",
+      "output_sha256": "9c82ff1a7b7212e84333b6a9b8b45762fda2b46c8947d8ca90c085a098b3efaa",
+      "pack_sex": "woman",
+      "passed": true,
+      "provenance": "generated",
+      "qa": {
+        "beard": {
+          "coverage": 0.001537,
+          "female_pack": true,
+          "removed": false,
+          "target_coverage": 0.029895
+        },
+        "beard_coverage": 0.001537,
+        "beard_removed": false,
+        "colour": {
+          "boundary_delta": 0.034713,
+          "face_delta": 0.054291
+        },
+        "hair": {
+          "masked_pixels": 55772,
+          "pairs": 360,
+          "seam": 0.0
+        },
+        "hair_seam": 0.0,
+        "headwear": {
+          "band_luma_std": 38.121,
+          "coverage": 0.833966,
+          "detected": false,
+          "hair_coverage": 0.263588,
+          "kept": false,
+          "output_coverage": 0.951312,
+          "output_detected": false,
+          "removed": false
+        },
+        "identity": {
+          "cosine": 0.76561,
+          "output_present": true,
+          "reference_present": true
+        },
+        "jewellery": {
+          "detected": true,
+          "earring_pixels": 109,
+          "earrings": true,
+          "kept": false,
+          "necklace": false,
+          "necklace_pixels": 0,
+          "output_earrings": false,
+          "output_necklace": false,
+          "removed": true
+        },
+        "occlusion": {
+          "contrast": 29.7361,
+          "dark_fraction": 0.0,
+          "occluded": false
+        },
+        "passed": true,
+        "reasons": [],
+        "seam": {
+          "boundary_delta": 0.033507,
+          "natural_delta": 0.027958,
+          "score": 0.005549
+        },
+        "skin": {
+          "de": 3.1969,
+          "pixels": 20351,
+          "reference_lab": [
+            81.551,
+            7.765,
+            6.735
+          ],
+          "reference_source": "neck_upper_chest"
+        },
+        "skin_de": 3.1969,
+        "thresholds": {
+          "beard_coverage_max_female": 0.15,
+          "colour_boundary_max": 0.1,
+          "colour_max": 0.1,
+          "hair_seam_max": 0.2,
+          "identity_min_cosine": 0.6,
+          "occlusion_max_dark_fraction": 0.35,
+          "occlusion_min_contrast": 4.0,
+          "seam_max": 0.06,
+          "skin_de_max": 8.0
+        }
+      },
+      "run_id": "sr_236b78c4d7b157c3",
+      "settings": {
+        "colour_strength": 0.85,
+        "det_size": 640,
+        "feather": 0.1,
+        "keep_hat": false,
+        "keep_jewellery": false,
+        "restore_strength": 0.25,
+        "skin_strength": 0.85
+      },
+      "target": "data/swapforge/quality/target_hatless_woman.png"
+    }
+  },
+  "schema_version": 1,
+  "targets": {
+    "existing": {
+      "path_local": "data/swapforge/quality/target_existing.png",
+      "sha256": "99b43aa05f24049be49101b38b153b324491c55d1089832a51e293e0bceb85b9",
+      "size": [
+        1000,
+        1000
+      ],
+      "source": "existing W2 target (real ESPN public NFL headshot)"
+    },
+    "hatless_woman": {
+      "path_local": "data/swapforge/quality/target_hatless_woman.png",
+      "sha256": "fabe3905165d5235c30cfd265c3ebcb3e56861d95609a32d7b8a615473ab4d54",
+      "size": [
+        1000,
+        1000
+      ],
+      "source": "hatless woman target (local calibration headshot)"
+    },
+    "light_skin": {
+      "path_local": "data/swapforge/quality/target_light.png",
+      "sha256": "3aec8c0961106b185b702f165b2c96a1e51755d00619a754a2b5f7cc4fcd8e0d",
+      "size": [
+        1000,
+        1000
+      ],
+      "source": "light-skin target for the dark-skin/light-skin pair"
+    }
+  },
+  "wave": "W2.5 swapforge-quality"
+}

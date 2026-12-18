@@ -24,7 +24,7 @@ import math
 from typing import Any, Mapping, Optional
 
 from forgecore.qa import cosine_similarity
-from swapforge import crop
+from swapforge import crop, surface
 from swapforge.raster import Image
 
 THRESHOLDS = {
@@ -34,6 +34,9 @@ THRESHOLDS = {
     "colour_boundary_max": 0.10,
     "occlusion_max_dark_fraction": 0.35,
     "occlusion_min_contrast": 4.0,
+    "skin_de_max": 8.0,
+    "beard_coverage_max_female": 0.15,
+    "hair_seam_max": 0.2,
 }
 
 BOUNDARY_SAMPLES = 360
@@ -236,6 +239,31 @@ def evaluate_scores(scores: Mapping[str, Any],
             "occlusion detected "
             f"(dark_fraction={float(occlusion.get('dark_fraction', 0.0)):.3f}, "
             f"contrast={float(occlusion.get('contrast', 0.0)):.2f})")
+    skin_de = scores.get("skin_de")
+    if skin_de is None:
+        skin_de = (scores.get("skin") or {}).get("de", 0.0)
+    skin_de_value = float(skin_de or 0.0)
+    if skin_de_value > th["skin_de_max"]:
+        reasons.append(
+            f"skin_de {skin_de_value:.3f} > {th['skin_de_max']:.1f}")
+    beard = scores.get("beard") or {}
+    beard_coverage = scores.get("beard_coverage")
+    if beard_coverage is None:
+        beard_coverage = beard.get("coverage", 0.0)
+    beard_value = float(beard_coverage or 0.0)
+    female_pack = bool(beard.get("female_pack",
+                                 scores.get("female_pack", False)))
+    if female_pack and beard_value > th["beard_coverage_max_female"]:
+        reasons.append(
+            f"beard coverage {beard_value:.3f} > "
+            f"{th['beard_coverage_max_female']:.2f} on female pack")
+    hair_seam = scores.get("hair_seam")
+    if hair_seam is None:
+        hair_seam = (scores.get("hair") or {}).get("seam", 0.0)
+    hair_seam_value = float(hair_seam or 0.0)
+    if hair_seam_value > th["hair_seam_max"]:
+        reasons.append(
+            f"hair seam {hair_seam_value:.4f} > {th['hair_seam_max']:.2f}")
     return {
         "passed": not reasons,
         "reasons": reasons,
@@ -245,14 +273,31 @@ def evaluate_scores(scores: Mapping[str, Any],
 
 def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
                 reference_embedding: Optional[list[float]],
-                output_embedding: Optional[list[float]]) -> dict:
+                output_embedding: Optional[list[float]],
+                female_pack: bool = False,
+                settings: Optional[Mapping[str, Any]] = None) -> dict:
     """Compute every QA metric for one output and apply the gate."""
     mask_box = crop.expand_box(box, crop.FACEMASK_MARGIN)
+    settings = dict(settings or {})
+    surface_metrics = surface.analyse_surface(
+        target, output, box,
+        female=bool(female_pack),
+        keep_hat=bool(settings.get("keep_hat", False)),
+        keep_jewellery=bool(settings.get("keep_jewellery", False)))
     scores = {
         "identity": identity_score(reference_embedding, output_embedding),
         "seam": seam_score(target, output, mask_box),
         "colour": colour_score(target, output, box, mask_box=mask_box),
         "occlusion": occlusion_score(output, box),
+        "skin": surface_metrics["skin"],
+        "skin_de": surface_metrics["skin_de"],
+        "beard": surface_metrics["beard"],
+        "beard_coverage": surface_metrics["beard_coverage"],
+        "beard_removed": surface_metrics["beard_removed"],
+        "hair": surface_metrics["hair"],
+        "hair_seam": surface_metrics["hair_seam"],
+        "headwear": surface_metrics["headwear"],
+        "jewellery": surface_metrics["jewellery"],
     }
     verdict = evaluate_scores(scores)
     scores.update(verdict)

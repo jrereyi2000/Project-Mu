@@ -78,6 +78,59 @@ class Pack:
                 [f"faces: {view}.png is not decodable: {exc}"],
                 str(self.path)) from exc
 
+    @property
+    def is_female(self) -> bool:
+        return pack_is_female(self)
+
+
+_FEMALE_VALUES = {"woman", "female", "f", "girl"}
+_MALE_VALUES = {"man", "male", "m", "boy"}
+
+
+def _gender_marker(data: Any) -> Optional[bool]:
+    """Find an explicit sex/gender/persona marker in pack metadata."""
+    if isinstance(data, dict):
+        for key, value in data.items():
+            lkey = str(key).strip().lower()
+            if lkey in ("sex", "gender", "persona"):
+                text = str(value).strip().lower() if value is not None else ""
+                if text in _FEMALE_VALUES:
+                    return True
+                if text in _MALE_VALUES:
+                    return False
+            nested = _gender_marker(value)
+            if nested is not None:
+                return nested
+    elif isinstance(data, list):
+        for item in data:
+            nested = _gender_marker(item)
+            if nested is not None:
+                return nested
+    return None
+
+
+def pack_is_female(pack: Pack) -> bool:
+    """Return True when pack metadata marks the identity as female.
+
+    The IdentityPack v1 contract is unchanged: this reads the existing
+    optional metadata files (head_manifest.json, persona.json, body.json,
+    identity.json parameters) for a ``sex``/``gender``/``persona`` marker.
+    Unknown or absent metadata defaults to male (False).
+    """
+    for name in ("head_manifest.json", "persona.json", "body.json",
+                 "identity.json", "skin.json", "hair.json"):
+        path = pack.path / name
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        marker = _gender_marker(data)
+        if marker is not None:
+            return marker
+    return _gender_marker(pack.manifest) is True
+
 
 def pack_check(pack: str | Path) -> dict:
     """Validate a pack and return a JSON-friendly result with every reason.
@@ -142,6 +195,7 @@ __all__ = [
     "pack_check",
     "load_pack",
     "require_pack",
+    "pack_is_female",
     "available_views",
     "PACK_MANIFEST",
 ]

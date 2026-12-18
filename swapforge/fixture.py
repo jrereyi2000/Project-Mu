@@ -29,6 +29,18 @@ FIXTURE_VIEWS = ("front", "three_quarter", "left", "right", "up")
 FIXTURE_SIZE = 1408
 CREATED_AT = "2026-12-18T00:00:00Z"
 
+# W2.5 quality fixture (repeat the existing pair, a hatless woman target and a
+# dark-skin/light-skin pair to prove skin transfer).
+DEFAULT_QUALITY_ROOT = ROOT / "data" / "swapforge" / "quality"
+DEFAULT_QUALITY_SUMMARY = (ROOT / "docs" / "reference" /
+                           "SWAPFORGE_QUALITY_SUMMARY.json")
+HATLESS_WOMAN_TARGET = (ROOT / "data" / "facescan" / "calibration" /
+                        "real" / "alexanzalone.png")
+DARK_SOURCE = (ROOT / "data" / "facescan" / "calibration" / "real" /
+               "devonachane.png")
+LIGHT_TARGET = (ROOT / "data" / "facescan" / "calibration" / "real" /
+                "colebishop.png")
+
 
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -126,7 +138,8 @@ def _sharpness(app, pil_rgb, box: dict) -> float:
 
 
 def _write_pack(pack_dir: Path, *, identity_id: str, provenance: str,
-                source_path: Path, source_note: str, app) -> dict:
+                source_path: Path, source_note: str, app,
+                sex: Optional[str] = None) -> dict:
     from forgecore import qa as forge_qa
     from forgecore.identity import validate_pack
     from swapforge import raster
@@ -200,12 +213,15 @@ def _write_pack(pack_dir: Path, *, identity_id: str, provenance: str,
         "texture": "captured" if provenance == "captured" else "generated",
         "source": source_note,
     })
-    _json_write(pack_dir / "head_manifest.json", {
+    head_manifest = {
         "schema_version": 1,
         "identity_id": identity_id,
         "views": list(FIXTURE_VIEWS),
         "source": source_note,
-    })
+    }
+    if sex:
+        head_manifest["sex"] = sex
+    _json_write(pack_dir / "head_manifest.json", head_manifest)
     qa_json = {
         "version": 1,
         "face_boxes": face_boxes,
@@ -231,6 +247,7 @@ def _write_pack(pack_dir: Path, *, identity_id: str, provenance: str,
         "sharpness": sharpness,
         "occlusion": occlusion,
         "source_note": source_note,
+        "sex": sex,
     }
 
 
@@ -287,6 +304,7 @@ def build_fixture(fixture_root: Path = DEFAULT_FIXTURE_ROOT,
                      "remap of the same captured photo for this single-subject "
                      "fixture"),
         app=app,
+        sex="man",
     )
     generated = None
     if GENERATED_SOURCE.is_file():
@@ -299,6 +317,7 @@ def build_fixture(fixture_root: Path = DEFAULT_FIXTURE_ROOT,
                          "local headshot library; views derived by yaw/pitch "
                          "remap for this fixture"),
             app=app,
+            sex="woman",
         )
 
     runs = {}
@@ -350,22 +369,216 @@ def build_fixture(fixture_root: Path = DEFAULT_FIXTURE_ROOT,
     return summary
 
 
+def _quality_qa_excerpt(qa: dict) -> dict:
+    return {
+        "identity": qa["identity"],
+        "seam": qa["seam"],
+        "colour": qa["colour"],
+        "occlusion": qa["occlusion"],
+        "skin": qa["skin"],
+        "skin_de": qa["skin_de"],
+        "beard": qa["beard"],
+        "beard_coverage": qa["beard_coverage"],
+        "beard_removed": qa["beard_removed"],
+        "hair": qa["hair"],
+        "hair_seam": qa["hair_seam"],
+        "headwear": qa["headwear"],
+        "jewellery": qa["jewellery"],
+        "thresholds": qa["thresholds"],
+        "passed": qa["passed"],
+        "reasons": qa["reasons"],
+    }
+
+
+def _quality_target_info(target_path: Path, fixture_root: Path,
+                         source: str) -> dict:
+    return {
+        "path_local": str(target_path.relative_to(ROOT)),
+        "source": source,
+        "sha256": _sha256_file(target_path),
+        "size": list(raster_size(target_path)),
+    }
+
+
+def build_quality_fixture(fixture_root: Path = DEFAULT_QUALITY_ROOT,
+                          summary_out: Optional[Path] = DEFAULT_QUALITY_SUMMARY
+                          ) -> dict:
+    """Build and run the W2.5 quality fixture pairs under data/swapforge/quality."""
+    from swapforge import image as swap_image_module
+
+    fixture_root = Path(fixture_root)
+    if fixture_root.exists():
+        shutil.rmtree(fixture_root)
+    fixture_root.mkdir(parents=True)
+    app = _load_app()
+
+    target_path = fixture_root / "target_existing.png"
+    shutil.copy2(REAL_TARGET, target_path)
+    woman_target = fixture_root / "target_hatless_woman.png"
+    shutil.copy2(HATLESS_WOMAN_TARGET, woman_target)
+    light_target = fixture_root / "target_light.png"
+    shutil.copy2(LIGHT_TARGET, light_target)
+
+    captured = _write_pack(
+        fixture_root / "captured_man_pack",
+        identity_id="fixture-quality-captured-man",
+        provenance="captured",
+        source_path=REAL_SOURCE,
+        source_note="existing W2 captured pack source (Cole Bishop)",
+        app=app,
+        sex="man",
+    )
+    generated = _write_pack(
+        fixture_root / "generated_woman_pack",
+        identity_id="fixture-quality-generated-woman",
+        provenance="generated",
+        source_path=GENERATED_SOURCE,
+        source_note=("existing generated college-women headshot "
+                     "(baddie5_01), marked female"),
+        app=app,
+        sex="woman",
+    )
+    dark = _write_pack(
+        fixture_root / "dark_man_pack",
+        identity_id="fixture-quality-dark-man",
+        provenance="captured",
+        source_path=DARK_SOURCE,
+        source_note="dark-skin captured pack source (Devon Achane)",
+        app=app,
+        sex="man",
+    )
+
+    runs_spec = [
+        ("existing_captured", captured, target_path, "man", {}),
+        ("existing_generated", generated, target_path, "woman", {}),
+        ("existing_generated_keep_hat", generated, target_path, "woman",
+         {"keep_hat": True}),
+        ("hatless_woman_target", generated, woman_target, "woman", {}),
+        ("dark_pack_light_target", dark, light_target, "man", {}),
+    ]
+    runs: dict[str, dict] = {}
+    for label, pack_info, target_img, sex, settings in runs_spec:
+        out_path = fixture_root / f"{label}_output.png"
+        report_path = fixture_root / f"{label}_swap_run.json"
+        run = swap_image_module.swap_image(
+            pack_info["directory"], target_img, out_path,
+            backend="local", report_path=report_path, settings=settings)
+        runs[label] = {
+            "identity_id": pack_info["identity_id"],
+            "provenance": pack_info["provenance"],
+            "pack_sex": pack_info.get("sex") or sex,
+            "target": str(target_img.relative_to(ROOT)),
+            "settings": run["settings"],
+            "backend": _sanitize_backend(run["backend"]),
+            "run_id": run["run_id"],
+            "local_output": str(out_path.relative_to(ROOT)),
+            "local_report": str(report_path.relative_to(ROOT)),
+            "output_sha256": run["outputs"]["image"]["sha256"],
+            "passed": run["passed"],
+            "qa": _quality_qa_excerpt(run["qa"]),
+        }
+
+    thresholds = runs["existing_captured"]["qa"]["thresholds"]
+    skin_de_max = max(r["qa"]["skin_de"] for r in runs.values())
+    female_runs = {k: v for k, v in runs.items() if v["pack_sex"] == "woman"}
+    female_beard_max = max(r["qa"]["beard_coverage"]
+                           for r in female_runs.values())
+    hair_seam_max = max(r["qa"]["hair_seam"] for r in runs.values())
+    hatless = runs["hatless_woman_target"]["qa"]["headwear"]
+    keep_hat = runs["existing_generated_keep_hat"]["qa"]["headwear"]
+    acceptance = {
+        "skin_de_max": round(skin_de_max, 4),
+        "skin_de_limit": thresholds["skin_de_max"],
+        "skin_de_ok": skin_de_max <= thresholds["skin_de_max"],
+        "female_beard_coverage_max": round(female_beard_max, 4),
+        "female_beard_limit": thresholds["beard_coverage_max_female"],
+        "female_beard_ok": female_beard_max <= thresholds[
+            "beard_coverage_max_female"],
+        "hair_seam_max": round(hair_seam_max, 4),
+        "hair_seam_limit": thresholds["hair_seam_max"],
+        "hair_seam_ok": hair_seam_max <= thresholds["hair_seam_max"],
+        "hatless_target_has_no_hat": not hatless["output_detected"],
+        "keep_hat_works": bool(keep_hat["kept"] and
+                               not keep_hat["removed"] and
+                               keep_hat["output_detected"]),
+    }
+    all_runs_passed = all(r["passed"] for r in runs.values())
+    accepted = bool(
+        all_runs_passed and acceptance["skin_de_ok"] and
+        acceptance["female_beard_ok"] and acceptance["hair_seam_ok"] and
+        acceptance["hatless_target_has_no_hat"] and
+        acceptance["keep_hat_works"])
+    summary = {
+        "schema_version": 1,
+        "wave": "W2.5 swapforge-quality",
+        "created_at": CREATED_AT,
+        "note": ("Quality fixture images, outputs and full SwapRun reports "
+                 "stay local under the git-ignored data/swapforge/quality/ "
+                 "tree; this tracked JSON is the small summary."),
+        "targets": {
+            "existing": _quality_target_info(
+                target_path, fixture_root,
+                "existing W2 target (real ESPN public NFL headshot)"),
+            "hatless_woman": _quality_target_info(
+                woman_target, fixture_root,
+                "hatless woman target (local calibration headshot)"),
+            "light_skin": _quality_target_info(
+                light_target, fixture_root,
+                "light-skin target for the dark-skin/light-skin pair"),
+        },
+        "packs": {
+            "captured_man": _sanitize_pack_info(captured),
+            "generated_woman": _sanitize_pack_info(generated),
+            "dark_man": _sanitize_pack_info(dark),
+        },
+        "runs": runs,
+        "acceptance": acceptance,
+        "passed": accepted,
+    }
+    _json_write(fixture_root / "quality_summary.json", summary)
+    if summary_out is not None:
+        _json_write(Path(summary_out), summary)
+    return summary
+
+
 def raster_size(path: Path):
     from swapforge import raster
     return raster.png_header_size(path)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Build and run the W2 SwapForge fixture")
-    parser.add_argument("--root", default=str(DEFAULT_FIXTURE_ROOT),
+    parser = argparse.ArgumentParser(description="Build and run the SwapForge fixture")
+    parser.add_argument("--root", default=None,
                         help="local git-ignored fixture root")
-    parser.add_argument("--summary-out", default=str(DEFAULT_SUMMARY),
+    parser.add_argument("--summary-out", default=None,
                         help="tracked JSON summary path (use '' to skip)")
+    parser.add_argument("--quality", action="store_true",
+                        help="build the W2.5 quality fixture under "
+                             "data/swapforge/quality/")
     args = parser.parse_args(argv)
-    summary_out = Path(args.summary_out) if args.summary_out else None
-    summary = build_fixture(Path(args.root), summary_out)
+    if args.quality:
+        root = Path(args.root) if args.root else DEFAULT_QUALITY_ROOT
+        summary_out = (Path(args.summary_out) if args.summary_out
+                       else DEFAULT_QUALITY_SUMMARY)
+        summary = build_quality_fixture(root, summary_out)
+        print(f"quality fixture {'PASSED' if summary['passed'] else 'FAILED'} — "
+              f"written to {root}; summary {summary_out}")
+        for label, run in summary["runs"].items():
+            qa = run["qa"]
+            print(f"  {label}: identity={qa['identity']['cosine']} "
+                  f"skin_de={qa['skin_de']} "
+                  f"beard={qa['beard_coverage']} "
+                  f"hair_seam={qa['hair_seam']} "
+                  f"passed={run['passed']}")
+        return 0 if summary["passed"] else 1
+    root = Path(args.root) if args.root else DEFAULT_FIXTURE_ROOT
+    summary_out = (Path(args.summary_out) if args.summary_out
+                   else DEFAULT_SUMMARY)
+    if args.summary_out == "":
+        summary_out = None
+    summary = build_fixture(root, summary_out)
     print(f"fixture {'PASSED' if summary['passed'] else 'FAILED'} — "
-          f"written to {args.root}; summary {args.summary_out or '(skipped)'}")
+          f"written to {root}; summary {summary_out or '(skipped)'}")
     for label, run in summary["runs"].items():
         print(f"  {label}: identity={run['qa']['identity']['cosine']} "
               f"seam={run['qa']['seam']['score']} "
