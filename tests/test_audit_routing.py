@@ -93,7 +93,6 @@ def test_normalize_path_strips_dot_slash_and_backslashes():
         "static/players/689.webp",
         "MuPhone",
         "MuPhone/src/simulator/phoneSimClient.ts",
-        "Studio/app.tsx",
         "tools/ui_layout_check.mjs",
         "tools/press_archive_walk.mjs",
         "tests/test_ui_type_scale.py",
@@ -176,21 +175,72 @@ def test_database_migration_defaults_to_kimi_and_additive_is_glm_with_evidence(r
 
     additive = route(rules, path, additive_migration=True)
     assert additive["primary_type"] == "database_additive_migration"
-    assert additive["initial_auditor"] == "glm-5.3"
-    assert additive["initial_auditor_class"] == "glm53"
-    assert additive["rechecker"] == "glm-5.3"
-    assert additive["rechecker_class"] == "glm53"
+    # HIGH-3: additive is GLM-eligible only with named golden-path evidence;
+    # missing evidence fails closed to Kimi by default (no --require-evidence needed).
+    assert additive["initial_auditor"] == "kimi-k3.1-pro"
+    assert additive["initial_auditor_class"] == "kimi"
+    assert additive["fail_closed"] is True
+    assert "golden-path" in additive["fail_closed_reason"]
     assert any("db.migrate status" in item for item in additive["golden_path_evidence_required"])
     assert additive["golden_path_evidence_supplied"] is False
 
     with_evidence = route(
         rules, path, additive_migration=True,
         golden_path_evidence=["python3 -m db.migrate status; init_db parity test passed"],
-        require_evidence=True,
     )
+    assert with_evidence["primary_type"] == "database_additive_migration"
     assert with_evidence["initial_auditor"] == "glm-5.3"
+    assert with_evidence["initial_auditor_class"] == "glm53"
+    assert with_evidence["rechecker"] == "glm-5.3"
+    assert with_evidence["rechecker_class"] == "glm53"
     assert with_evidence["golden_path_evidence_supplied"] is True
     assert with_evidence["evidence_status"] == "supplied"
+    assert with_evidence["fail_closed"] is False
+
+    # --require-evidence remains a backward-compatible no-op.
+    with_flag = route(
+        rules, path, additive_migration=True,
+        golden_path_evidence=["python3 -m db.migrate status; init_db parity test passed"],
+        require_evidence=True,
+    )
+    assert with_flag["initial_auditor"] == "glm-5.3"
+    assert with_flag["fail_closed"] is False
+
+
+def test_additive_migration_flag_only_applies_to_sql_files(rules):
+    # MED-1: Python helpers under db/migrations/** are never downgraded by --additive-migration.
+    py_path = "db/migrations/2027_02_22_backfill_applied_refs.py"
+    result = route(
+        rules, py_path, additive_migration=True,
+        golden_path_evidence=["python3 -m db.migrate status clean"],
+    )
+    assert result["primary_type"] == "database_migration"
+    assert result["initial_auditor"] == "kimi-k3.1-pro"
+    assert result["initial_auditor_class"] == "kimi"
+    assert result["fail_closed"] is False
+
+    mixed = route(
+        rules, "db/migrations/2027_03_13_x.sql", py_path, additive_migration=True,
+        golden_path_evidence=["python3 -m db.migrate status clean"],
+    )
+    assert mixed["primary_type"] == "database_migration"
+    assert mixed["initial_auditor"] == "kimi-k3.1-pro"
+    assert "mixed surfaces" in mixed["fail_closed_reason"]
+
+
+def test_mixed_config_and_additive_migration_fails_closed_to_kimi(rules):
+    # MED-2: two substantive GLM-5.3 types are not a small isolated GLM task.
+    result = route(
+        rules, "pyproject.toml", "db/migrations/2027_03_13_add.sql",
+        additive_migration=True,
+        golden_path_evidence=["tests/test_x.py: passed; db.migrate status clean"],
+    )
+    assert result["primary_type"] == "config_wiring_simple"
+    assert result["initial_auditor"] == "kimi-k3.1-pro"
+    assert result["initial_auditor_class"] == "kimi"
+    assert result["rechecker"] == "qwen4-max"
+    assert result["fail_closed"] is True
+    assert "mixed substantive GLM-5.3 types" in result["fail_closed_reason"]
 
 
 def test_additive_migration_plus_tests_still_fails_closed_to_kimi(rules):
@@ -318,8 +368,11 @@ def test_tools_utility_fallback_fails_closed_to_kimi(rules):
         "verify_output/model_compare/report.md",
     ],
 )
-def test_docs_status_only_uses_glm(rules, path):
-    result = route(rules, path)
+def test_docs_status_only_uses_glm_with_evidence(rules, path):
+    result = route(
+        rules, path,
+        golden_path_evidence=["doc diff read + any spec invariant test passed"],
+    )
     assert result["primary_type"] == "docs_status"
     assert result["initial_auditor"] == "glm-5.3"
     assert result["initial_auditor_class"] == "glm53"
@@ -328,7 +381,27 @@ def test_docs_status_only_uses_glm(rules, path):
     assert result["escalation_flag"] is False
     assert result["fail_closed"] is False
     assert result["specialists"] == []
-    assert result["warnings"]  # golden-path evidence must still be named by the builder
+    assert result["evidence_status"] == "supplied"
+    assert result["fail_closed_reason"] is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/in_progress/SOME_PLAN.md",
+        "PROJECT_SPEC.md",
+        "README.md",
+    ],
+)
+def test_docs_status_without_golden_path_fails_closed_to_kimi(rules, path):
+    result = route(rules, path)
+    assert result["primary_type"] == "docs_status"
+    assert result["initial_auditor"] == "kimi-k3.1-pro"
+    assert result["initial_auditor_class"] == "kimi"
+    assert result["rechecker"] == "qwen4-max"
+    assert result["fail_closed"] is True
+    assert "golden-path" in result["fail_closed_reason"]
+    assert result["golden_path_evidence_supplied"] is False
 
 
 @pytest.mark.parametrize(
@@ -344,8 +417,10 @@ def test_docs_status_only_uses_glm(rules, path):
         "tools/phone_sim/config.json",
     ],
 )
-def test_small_config_wiring_routes_to_glm(rules, path):
-    result = route(rules, path)
+def test_small_config_wiring_routes_to_glm_with_evidence(rules, path):
+    result = route(
+        rules, path, golden_path_evidence=["tests/test_config.py: 2 passed (defaults)"],
+    )
     assert result["primary_type"] == "config_wiring_simple"
     assert result["initial_auditor"] == "glm-5.3"
     assert result["initial_auditor_class"] == "glm53"
@@ -353,8 +428,28 @@ def test_small_config_wiring_routes_to_glm(rules, path):
     assert result["rechecker_class"] == "glm53"
     assert result["escalation_flag"] is False
     assert result["fail_closed"] is False
+    assert result["golden_path_evidence_supplied"] is True
+    assert result["evidence_status"] == "supplied"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pyproject.toml",
+        "requirements.txt",
+        ".env.example",
+        "tools/phone_sim/config.json",
+    ],
+)
+def test_small_config_wiring_without_golden_path_fails_closed_to_kimi(rules, path):
+    result = route(rules, path)
+    assert result["primary_type"] == "config_wiring_simple"
+    assert result["initial_auditor"] == "kimi-k3.1-pro"
+    assert result["initial_auditor_class"] == "kimi"
+    assert result["rechecker"] == "qwen4-max"
+    assert result["fail_closed"] is True
+    assert "golden-path" in result["fail_closed_reason"]
     assert result["golden_path_evidence_supplied"] is False
-    assert "missing" in result["evidence_status"]
 
 
 def test_config_wiring_with_named_golden_path_evidence(rules):
@@ -372,14 +467,27 @@ def test_config_wiring_with_named_golden_path_evidence(rules):
     assert result["fail_closed"] is False
 
 
-def test_config_wiring_require_evidence_fails_closed_without_evidence(rules):
-    result = route(rules, "pyproject.toml", require_evidence=True)
-    assert result["primary_type"] == "config_wiring_simple"
-    assert result["initial_auditor"] == "kimi-k3.1-pro"
-    assert result["initial_auditor_class"] == "kimi"
-    assert result["rechecker"] == "qwen4-max"
-    assert result["fail_closed"] is True
-    assert "golden-path" in result["fail_closed_reason"]
+def test_config_wiring_without_evidence_fails_closed_by_default(rules):
+    for kwargs in ({}, {"require_evidence": True}):
+        result = route(rules, "pyproject.toml", **kwargs)
+        assert result["primary_type"] == "config_wiring_simple"
+        assert result["initial_auditor"] == "kimi-k3.1-pro"
+        assert result["initial_auditor_class"] == "kimi"
+        assert result["rechecker"] == "qwen4-max"
+        assert result["fail_closed"] is True
+        assert "golden-path" in result["fail_closed_reason"]
+
+
+def test_refactor_with_require_evidence_is_elite_without_kimi_fail_reason(rules):
+    # HIGH-3: forced elite is decided before GLM evidence gating; no contradictory Kimi reason.
+    result = route(rules, "pyproject.toml", require_evidence=True, refactor=True)
+    assert result["initial_auditor_class"] == "elite"
+    assert result["rechecker_class"] == "elite"
+    assert result["escalation_flag"] is True
+    assert result["elite_recommended"] is True
+    assert result["fail_closed"] is False
+    assert result["fail_closed_reason"] is None
+    assert all("fail closed to Kimi" not in r for r in result["reasons"])
 
 
 # --------------------------------------------------------------------------- mixed / fail closed
@@ -406,7 +514,10 @@ def test_ui_plus_docs_stays_minimax(rules):
 
 
 def test_docs_companion_does_not_elevate_config(rules):
-    result = route(rules, "pyproject.toml", "PROJECT_SPEC.md", "README.md")
+    result = route(
+        rules, "pyproject.toml", "PROJECT_SPEC.md", "README.md",
+        golden_path_evidence=["tests/test_config.py: 2 passed (defaults)"],
+    )
     assert result["primary_type"] == "config_wiring_simple"
     assert result["initial_auditor"] == "glm-5.3"
     assert result["fail_closed"] is False
@@ -480,18 +591,60 @@ def test_large_change_fails_closed_to_kimi_and_flags_escalation(rules):
     assert result["escalation_triggers"]
 
 
-def test_large_config_only_change_is_not_escalated(rules):
-    paths = ["tools/phone_sim/config_%02d.json" % i for i in range(25)]
-    # config_%02d.json is a tools_utility fallback, not the simple config allowlist; use docs
+def test_large_docs_change_fails_closed_to_kimi_and_flags_escalation(rules):
+    # HIGH-4: docs_status counts toward the large-change threshold.
     docs = ["docs/note_%02d.md" % i for i in range(25)]
-    doc_result = route(rules, *docs)
+    doc_result = route(
+        rules, *docs,
+        golden_path_evidence=["doc diff read + spec invariant test passed"],
+    )
     assert doc_result["primary_type"] == "docs_status"
-    assert doc_result["initial_auditor"] == "glm-5.3"
-    assert doc_result["escalation_flag"] is False
-    assert doc_result["fail_closed"] is False
-    # explicitly allowed repeated simple config paths do not trip the large-change gate either
-    config_result = route(rules, "pyproject.toml", "requirements.txt", ".env.example")
+    assert doc_result["initial_auditor"] == "kimi-k3.1-pro"
+    assert doc_result["initial_auditor_class"] == "kimi"
+    assert doc_result["rechecker"] == "qwen4-max"
+    assert doc_result["escalation_flag"] is True
+    assert doc_result["elite_recommended"] is False
+    assert doc_result["fail_closed"] is True
+    assert "large change" in doc_result["fail_closed_reason"]
+    # explicitly allowed repeated simple config paths below the 20-path gate are not escalated
+    config_result = route(
+        rules, "pyproject.toml", "requirements.txt", ".env.example",
+        golden_path_evidence=["tests/test_config.py: 2 passed (defaults)"],
+    )
     assert config_result["escalation_flag"] is False
+    assert config_result["initial_auditor"] == "glm-5.3"
+    assert config_result["fail_closed"] is False
+
+
+def test_large_additive_migration_change_fails_closed_to_kimi_and_flags_escalation(rules):
+    # HIGH-4: additive migrations count toward the large-change threshold.
+    paths = ["db/migrations/m_%02d.sql" % i for i in range(20)]
+    result = route(
+        rules, *paths,
+        additive_migration=True,
+        golden_path_evidence=["python3 -m db.migrate status clean; init_db parity passed"],
+    )
+    assert result["primary_type"] == "database_additive_migration"
+    assert result["initial_auditor"] == "kimi-k3.1-pro"
+    assert result["initial_auditor_class"] == "kimi"
+    assert result["rechecker"] == "qwen4-max"
+    assert result["escalation_flag"] is True
+    assert result["elite_recommended"] is False
+    assert result["fail_closed"] is True
+    assert "large change" in result["fail_closed_reason"]
+
+
+def test_press_ui_source_guards_stay_tests_fixtures_and_studio_unknown(rules):
+    # NIT-1: Press UI source guards stay tests_fixtures (Kimi, stricter than MiniMax),
+    # matching D56/SKILL's test-file scope; the unused Studio/** rule is removed.
+    for path in ("tests/test_press_archive_ui.py", "tests/test_press_panel_note.py"):
+        result = route(rules, path)
+        assert result["primary_type"] == "tests_fixtures"
+        assert result["initial_auditor"] == "kimi-k3.1-pro"
+    studio = route(rules, "Studio/app.tsx")
+    assert studio["primary_type"] == "unknown"
+    assert studio["initial_auditor"] == "kimi-k3.1-pro"
+    assert studio["fail_closed"] is True
 
 
 def test_refactor_repo_wide_escalates_to_elite(rules):
@@ -617,7 +770,158 @@ def test_cli_errors_usage_and_rules(tmp_path):
 
     bad_commit = run_cli("--commit", "definitely-not-a-rev")
     assert bad_commit.returncode == 2
-    assert "diff-tree" in bad_commit.stderr and "failed" in bad_commit.stderr
+    assert "rev-parse" in bad_commit.stderr and "failed" in bad_commit.stderr
+
+
+def test_cli_malformed_rules_structure_exits_2(tmp_path, rules):
+    cases = []
+
+    bad_paths = json.loads(json.dumps(rules))
+    bad_paths["large_change"]["max_paths"] = "twenty"
+    cases.append(bad_paths)
+
+    bad_bool = json.loads(json.dumps(rules))
+    bad_bool["large_change"]["max_surfaces"] = True
+    cases.append(bad_bool)
+
+    bad_pattern = json.loads(json.dumps(rules))
+    bad_pattern["surfaces"][0]["patterns"] = [123]
+    cases.append(bad_pattern)
+
+    bad_evidence = json.loads(json.dumps(rules))
+    bad_evidence["surfaces"][0]["evidence"] = [""]
+    cases.append(bad_evidence)
+
+    for idx, rules_obj in enumerate(cases):
+        path = tmp_path / ("bad_rules_%d.json" % idx)
+        path.write_text(json.dumps(rules_obj), encoding="utf-8")
+        proc = run_cli("--paths", "pyproject.toml", "--rules", str(path))
+        assert proc.returncode == 2, proc.stdout
+        assert proc.stderr.startswith("audit_routing:"), proc.stderr
+        assert "Traceback" not in proc.stderr
+        assert "must be" in proc.stderr or "invalid" in proc.stderr
+
+    with pytest.raises(ar.RoutingError):
+        ar.classify_paths(["pyproject.toml"], rules=cases[0])
+
+
+def _git_ok(repo, *args):
+    proc = subprocess.run(
+        ["git", *args], cwd=str(repo), capture_output=True, text=True, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.strip()
+
+
+def _init_git_repo(repo):
+    repo.mkdir()
+    _git_ok(repo, "init", "-q", "-b", "main")
+    _git_ok(repo, "config", "user.email", "t@example.com")
+    _git_ok(repo, "config", "user.name", "t")
+
+
+def test_cli_commit_on_merge_commit_diffs_first_parent(tmp_path):
+    repo = tmp_path / "merge_repo"
+    _init_git_repo(repo)
+    (repo / "base.txt").write_text("base\n", encoding="utf-8")
+    _git_ok(repo, "add", ".")
+    _git_ok(repo, "commit", "-q", "-m", "base")
+
+    _git_ok(repo, "checkout", "-q", "-b", "feature")
+    (repo / "engines").mkdir()
+    (repo / "engines" / "gotw_engine.py").write_text("x = 1\n", encoding="utf-8")
+    _git_ok(repo, "add", ".")
+    _git_ok(repo, "commit", "-q", "-m", "feature engine")
+
+    _git_ok(repo, "checkout", "-q", "main")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "note.md").write_text("note\n", encoding="utf-8")
+    _git_ok(repo, "add", ".")
+    _git_ok(repo, "commit", "-q", "-m", "main doc")
+
+    _git_ok(repo, "merge", "--no-ff", "-q", "-m", "merge feature", "feature")
+    merge_sha = _git_ok(repo, "rev-parse", "HEAD")
+    assert _git_ok(repo, "rev-list", "--parents", "-n", "1", merge_sha).count(" ") == 2
+
+    proc = run_cli("--repo", str(repo), "--commit", merge_sha, "--json")
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout)
+    assert result["inputs"]["paths"] == ["engines/gotw_engine.py"]
+    assert result["primary_type"] == "engine_core"
+    assert result["initial_auditor"] == "kimi-k3.1-pro"
+    assert result["rechecker"] == "qwen4-max"
+    assert result["fail_closed"] is False
+
+
+def test_cli_diff_and_commit_disable_renames_for_cross_surface_moves(tmp_path):
+    repo = tmp_path / "rename_repo"
+    _init_git_repo(repo)
+    _git_ok(repo, "config", "diff.renames", "true")
+    (repo / "engines").mkdir()
+    (repo / "engines" / "gotw_engine.py").write_text("x = 1\n" * 50, encoding="utf-8")
+    _git_ok(repo, "add", ".")
+    _git_ok(repo, "commit", "-q", "-m", "engine")
+    c1 = _git_ok(repo, "rev-parse", "HEAD")
+
+    (repo / "Mu_Network" / "src").mkdir(parents=True)
+    _git_ok(repo, "mv", "engines/gotw_engine.py", "Mu_Network/src/gotw_engine.py")
+    _git_ok(repo, "commit", "-q", "-m", "move engine to ui")
+    c2 = _git_ok(repo, "rev-parse", "HEAD")
+
+    expected_paths = {"engines/gotw_engine.py", "Mu_Network/src/gotw_engine.py"}
+    commit_result = json.loads(
+        run_cli("--repo", str(repo), "--commit", c2, "--json").stdout
+    )
+    diff_proc = run_cli("--repo", str(repo), "--diff", "%s..%s" % (c1, c2), "--json")
+    assert diff_proc.returncode == 0, diff_proc.stderr
+    diff_result = json.loads(diff_proc.stdout)
+    for result in (commit_result, diff_result):
+        assert set(result["inputs"]["paths"]) == expected_paths
+        assert result["primary_type"] == "engine_core"
+        assert result["initial_auditor"] == "kimi-k3.1-pro"
+        assert result["rechecker"] == "qwen4-max"
+        assert [s["auditor"] for s in result["specialists"]] == ["minimax-m4"]
+        assert result["fail_closed"] is True
+
+    # engines -> docs rename likewise keeps the old engine surface (Kimi primary, docs companion).
+    _git_ok(repo, "checkout", "-q", "-b", "docs_move", c1)
+    (repo / "docs").mkdir()
+    _git_ok(repo, "mv", "engines/gotw_engine.py", "docs/gotw_engine.md")
+    _git_ok(repo, "commit", "-q", "-m", "move engine to docs")
+    c3 = _git_ok(repo, "rev-parse", "HEAD")
+    docs_result = json.loads(
+        run_cli("--repo", str(repo), "--diff", "%s..%s" % (c1, c3), "--json").stdout
+    )
+    assert set(docs_result["inputs"]["paths"]) == {
+        "engines/gotw_engine.py", "docs/gotw_engine.md"
+    }
+    assert docs_result["primary_type"] == "engine_core"
+    assert docs_result["initial_auditor"] == "kimi-k3.1-pro"
+
+
+def test_cli_rejects_git_option_injection_and_unresolvable_revisions(tmp_path):
+    repo = tmp_path / "inject_repo"
+    _init_git_repo(repo)
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git_ok(repo, "add", ".")
+    _git_ok(repo, "commit", "-q", "-m", "first")
+
+    pwned = tmp_path / "pwned.txt"
+    for flag in ("--diff=--output=%s" % pwned, "--commit=--output=%s" % pwned):
+        proc = run_cli("--repo", str(repo), flag, "--json")
+        assert proc.returncode == 2, proc.stdout
+        assert proc.stderr.startswith("audit_routing:"), proc.stderr
+        assert "Traceback" not in proc.stderr
+        assert not pwned.exists()
+
+    bad_endpoint = run_cli(
+        "--repo", str(repo), "--diff", "HEAD..definitely-not-a-rev", "--json"
+    )
+    assert bad_endpoint.returncode == 2
+    assert bad_endpoint.stderr.startswith("audit_routing:"), bad_endpoint.stderr
+    assert "rev-parse" in bad_endpoint.stderr
+    assert "Traceback" not in bad_endpoint.stderr
+    assert not pwned.exists()
 
 
 def test_cli_commit_and_diff_inputs_read_only(tmp_path):

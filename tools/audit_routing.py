@@ -125,15 +125,70 @@ def glob_to_regex(pattern):
     return re.compile("".join(out))
 
 
+def _nonempty_str(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _positive_int(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def _validate_entry(entry, where):
     if not isinstance(entry, dict):
         raise RoutingError("%s must be an object" % where)
     auditor = entry.get("auditor")
     if auditor not in MODEL_BY_CLASS:
         raise RoutingError("%s has unknown auditor %r" % (where, auditor))
-    if not entry.get("type"):
+    if not _nonempty_str(entry.get("type")):
         raise RoutingError("%s has no commit type" % where)
     return entry
+
+
+def _validate_evidence(entry, where):
+    evidence = entry.get("evidence")
+    if not isinstance(evidence, list) or not evidence:
+        raise RoutingError("%s has no evidence" % where)
+    for item in evidence:
+        if not _nonempty_str(item):
+            raise RoutingError("%s has an invalid evidence entry %r" % (where, item))
+
+
+def _validate_rules(rules, label="rules"):
+    if not isinstance(rules, dict) or rules.get("schema") != RULES_SCHEMA:
+        raise RoutingError("%s schema must be %s" % (label, RULES_SCHEMA))
+    surfaces = rules.get("surfaces")
+    if not isinstance(surfaces, list) or not surfaces:
+        raise RoutingError("%s has no surfaces" % label)
+    seen = set()
+    for idx, surface in enumerate(surfaces):
+        where = "surface[%d]" % idx
+        _validate_entry(surface, where)
+        if surface["type"] in seen:
+            raise RoutingError("duplicate surface type %r" % surface["type"])
+        seen.add(surface["type"])
+        patterns = surface.get("patterns")
+        if not isinstance(patterns, list) or not patterns:
+            raise RoutingError("surface %r has no patterns" % surface["type"])
+        for pat in patterns:
+            if not _nonempty_str(pat):
+                raise RoutingError(
+                    "surface %r has an invalid pattern %r" % (surface["type"], pat)
+                )
+        _validate_evidence(surface, where)
+    mig = rules.get("migration_additive")
+    if mig is not None:
+        _validate_entry(mig, "migration_additive")
+        _validate_evidence(mig, "migration_additive")
+    large = rules.get("large_change")
+    if large is not None:
+        if not isinstance(large, dict):
+            raise RoutingError("%s large_change must be an object" % label)
+        for key in ("max_paths", "max_surfaces"):
+            if not _positive_int(large.get(key)):
+                raise RoutingError(
+                    "%s large_change.%s must be a positive integer" % (label, key)
+                )
+    return rules
 
 
 def load_rules(path=None):
@@ -146,23 +201,7 @@ def load_rules(path=None):
         rules = json.loads(text)
     except ValueError as exc:
         raise RoutingError("rules file %s is not valid JSON: %s" % (p, exc))
-    if not isinstance(rules, dict) or rules.get("schema") != RULES_SCHEMA:
-        raise RoutingError("rules file %s schema must be %s" % (p, RULES_SCHEMA))
-    surfaces = rules.get("surfaces")
-    if not isinstance(surfaces, list) or not surfaces:
-        raise RoutingError("rules file %s has no surfaces" % p)
-    seen = set()
-    for idx, surface in enumerate(surfaces):
-        _validate_entry(surface, "surface[%d]" % idx)
-        if surface["type"] in seen:
-            raise RoutingError("duplicate surface type %r" % surface["type"])
-        seen.add(surface["type"])
-        if not isinstance(surface.get("patterns"), list) or not surface["patterns"]:
-            raise RoutingError("surface %r has no patterns" % surface["type"])
-    mig = rules.get("migration_additive")
-    if mig is not None:
-        _validate_entry(mig, "migration_additive")
-    return rules
+    return _validate_rules(rules, "rules file %s" % p)
 
 
 def _prepare(rules):
@@ -222,9 +261,9 @@ def classify_paths(
     """Classify changed paths and return the audit-routing result dict."""
     if rules is None:
         rules = load_rules(rules_path)
+    else:
+        _validate_rules(rules)
     rules = dict(rules)
-    if rules.get("schema") != RULES_SCHEMA:
-        raise RoutingError("rules schema must be %s" % RULES_SCHEMA)
     surfaces, migration_additive = _prepare(rules)
     entries_by_type = {item["entry"]["type"]: item["entry"] for item in surfaces}
     order_by_type = {item["entry"]["type"]: item["order"] for item in surfaces}
@@ -265,7 +304,8 @@ def classify_paths(
             type_name = entry["type"]
             order = order_by_type[type_name]
             pattern = "%s (--ui-scope -> ui_frontend)" % pattern
-        if additive_migration and type_name == "database_migration" and migration_additive is not None:
+        if (additive_migration and type_name == "database_migration" and migration_additive is not None
+                and p.lower().endswith(".sql")):
             entry = migration_additive["entry"]
             type_name = entry["type"]
             order = migration_additive["order"]
@@ -359,6 +399,15 @@ def classify_paths(
                 "mixed surfaces: %s -> fail closed to %s"
                 % (", ".join(substantive_types), primary["auditor"])
             )
+        elif primary["auditor_class"] == "glm53":
+            msg = (
+                "mixed substantive GLM-5.3 types (%s) are not a small isolated task: "
+                "fail closed to Kimi K3.1 Pro complex"
+                % ", ".join(substantive_types)
+            )
+            fail_reasons.append(msg)
+            reasons.append(msg)
+            forced_kimi_reasons.append(msg)
         else:
             reasons.append(
                 "mixed commit types %s share the same tier (%s)"
@@ -391,14 +440,13 @@ def classify_paths(
         fail_reasons.append(msg)
 
     # Large change: fail closed to Kimi complex; flag as an elite-escalation candidate.
+    # Count every matched path (docs_status, config_wiring_simple and additive migrations
+    # included): D56 restricts GLM-5.3 to small, self-contained tasks.
     large = rules.get("large_change") or {}
     max_paths = int(large.get("max_paths", 20))
     max_surfaces = int(large.get("max_surfaces", 5))
     substantial_paths = []
     for record in records:
-        if record["type"] in ("docs_status", "config_wiring_simple",
-                              "database_additive_migration"):
-            continue
         substantial_paths.extend(record["paths"])
     roots = sorted({p.split("/", 1)[0] if "/" in p else p for p in substantial_paths})
     large_change = (
@@ -406,7 +454,7 @@ def classify_paths(
     )
     if large_change:
         trigger = (
-            "large change: %d substantive path(s) across %d top-level surface(s) "
+            "large change: %d changed path(s) across %d top-level surface(s) "
             "(threshold %d paths / %d surfaces) — Kimi default; escalate to elite if "
             "repo-wide review/refactor or repeated rounds"
             % (len(substantial_paths), len(roots), max_paths, max_surfaces)
@@ -446,21 +494,17 @@ def classify_paths(
     if forced_kimi_reasons and CLASS_RANK[final_class] < CLASS_RANK["kimi"]:
         final_class = "kimi"
         reasons.append("fail-closed override: routed to Kimi K3.1 Pro complex")
-    if final_class == "glm53" and require_evidence and not evidence_supplied:
+    if forced_elite_reason:
+        final_class = "elite"
+    # D56 (M-6088): a GLM-5.3 candidate with no named golden-path evidence fails closed
+    # to Kimi by default. --require-evidence stays a backward-compatible no-op.
+    if final_class == "glm53" and not evidence_supplied:
         msg = ("GLM-5.3 requires a named golden-path test/fixture/smoke + expected result; "
-               "none supplied (--require-evidence): fail closed to Kimi K3.1 Pro complex")
+               "none supplied: fail closed to Kimi K3.1 Pro complex")
         final_class = "kimi"
         fail_reasons.append(msg)
         reasons.append(msg)
         forced_kimi_reasons.append(msg)
-    if forced_elite_reason:
-        final_class = "elite"
-    if final_class == "glm53" and not evidence_supplied:
-        warnings.append(
-            "GLM-5.3 route is valid only when the builder's HANDOFF names the exact existing "
-            "golden-path test/fixture/smoke and expected result; if no golden-path coverage "
-            "exists, fail closed to Kimi K3.1 Pro (use --require-evidence to enforce)"
-        )
 
     model = MODEL_BY_CLASS[final_class]
 
@@ -619,13 +663,9 @@ def render_text(result):
     return "\n".join(lines)
 
 
-def git_changed_paths(repo, *, commit=None, diff=None):
-    """Read-only path list from `git diff-tree` (commit) or `git diff --name-only` (range)."""
-    if commit is not None:
-        cmd = ["git", "-C", repo, "diff-tree", "--no-commit-id", "--name-only",
-               "-r", "--root", commit]
-    else:
-        cmd = ["git", "-C", repo, "diff", "--name-only", diff]
+def _git_output(repo, args):
+    """Run one read-only git subcommand and return stdout, or raise RoutingError."""
+    cmd = ["git", "-C", repo] + list(args)
     try:
         proc = subprocess.run(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False
@@ -635,9 +675,58 @@ def git_changed_paths(repo, *, commit=None, diff=None):
     if proc.returncode != 0:
         raise RoutingError(
             "git %s failed: %s"
-            % (" ".join(cmd[3:]), proc.stderr.strip() or "exit %d" % proc.returncode)
+            % (" ".join(args), proc.stderr.strip() or "exit %d" % proc.returncode)
         )
-    return [line for line in proc.stdout.splitlines() if line.strip()]
+    return proc.stdout
+
+
+def _resolve_commit(repo, rev, *, what):
+    """Reject option-like/invalid revisions and resolve rev to one commit sha."""
+    if not isinstance(rev, str) or not rev.strip() or rev.strip().startswith("-"):
+        raise RoutingError("invalid %s revision %r" % (what, rev))
+    rev = rev.strip()
+    if ".." in rev:
+        raise RoutingError("invalid %s revision %r" % (what, rev))
+    sha = _git_output(repo, ["rev-parse", "--verify", "%s^{commit}" % rev]).strip()
+    if not sha:
+        raise RoutingError("cannot resolve %s revision %r" % (what, rev))
+    return sha
+
+
+def git_changed_paths(repo, *, commit=None, diff=None):
+    """Read-only path list from `git diff-tree` (commit) or `git diff --name-only` (range).
+
+    Merge commits are diffed against their first parent (`git rev-list --parents`).
+    Rename detection is disabled (`--no-renames`) so a cross-surface rename reports
+    both the old and the new path, matching `--commit` and `--diff`.
+    """
+    if commit is not None:
+        sha = _resolve_commit(repo, commit, what="--commit")
+        parents = _git_output(repo, ["rev-list", "--parents", "-n", "1", sha]).split()
+        if len(parents) >= 3:
+            out = _git_output(
+                repo, ["diff", "--no-renames", "--name-only", parents[1], sha]
+            )
+        else:
+            out = _git_output(
+                repo,
+                ["diff-tree", "--no-renames", "--no-commit-id", "--name-only",
+                 "-r", "--root", sha],
+            )
+    else:
+        if not isinstance(diff, str) or not diff.strip() or diff.strip().startswith("-"):
+            raise RoutingError("invalid --diff range %r (want A..B)" % diff)
+        diff_text = diff.strip()
+        parts = diff_text.split("..")
+        if (len(parts) != 2 or not parts[0] or not parts[1] or "..." in diff_text
+                or parts[0].startswith("-") or parts[1].startswith("-")):
+            raise RoutingError("invalid --diff range %r (want A..B)" % diff)
+        left = _resolve_commit(repo, parts[0], what="--diff")
+        right = _resolve_commit(repo, parts[1], what="--diff")
+        out = _git_output(
+            repo, ["diff", "--no-renames", "--name-only", "%s..%s" % (left, right)]
+        )
+    return [line for line in out.splitlines() if line.strip()]
 
 
 def build_parser():
@@ -652,11 +741,13 @@ def build_parser():
     )
     parser.add_argument(
         "--commit", metavar="SHA",
-        help="read changed paths from git diff-tree --name-only -r --root SHA (read-only)",
+        help="read changed paths from git diff-tree --no-renames --name-only -r --root SHA "
+             "(merge commits diff their first parent; read-only, rev-parse verified)",
     )
     parser.add_argument(
         "--diff", metavar="A..B",
-        help="read changed paths from git diff --name-only A..B (read-only)",
+        help="read changed paths from git diff --no-renames --name-only A..B "
+        "(read-only, both endpoints rev-parse verified)",
     )
     parser.add_argument(
         "--repo", default=".", metavar="DIR",
@@ -672,12 +763,14 @@ def build_parser():
     )
     parser.add_argument(
         "--require-evidence", action="store_true",
-        help="reroute a GLM-5.3 candidate to Kimi K3.1 Pro when no --golden-path evidence is supplied",
+        help="backward-compatible no-op: a GLM-5.3 candidate without --golden-path evidence "
+             "always fails closed to Kimi K3.1 Pro",
     )
     parser.add_argument(
         "--additive-migration", action="store_true",
-        help="caller confirms db/migrations/** change is strictly additive; allows GLM-5.3 "
-             "route for database_additive_migration with db.migrate status + init_db parity evidence",
+        help="caller confirms a db/migrations/** .sql change is strictly additive; allows "
+             "GLM-5.3 route for database_additive_migration with db.migrate status + init_db "
+             "parity evidence (non-.sql files stay database_migration -> Kimi)",
     )
     parser.add_argument(
         "--ui-scope", action="store_true",

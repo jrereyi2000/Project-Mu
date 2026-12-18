@@ -10,13 +10,12 @@
     {
       "type": "ui_frontend",
       "auditor": "minimax",
-      "description": "Mu Network, static UI assets, MuPhone UI, Studio front end, UI layout/front-end tooling and UI tests. MiniMax M4 (max reasoning) specialist; findings go to a builder, then Qwen4 Max strict recheck.",
+      "description": "Mu Network, static UI assets, MuPhone UI, UI layout/front-end tooling and UI tests. MiniMax M4 (max reasoning) specialist; findings go to a builder, then Qwen4 Max strict recheck.",
       "patterns": [
         "Mu_Network/**",
         "static/**",
         "MuPhone",
         "MuPhone/**",
-        "Studio/**",
         "tools/ui_layout_check.mjs",
         "tools/press_archive_walk.mjs",
         "tests/test_ui_*",
@@ -296,7 +295,7 @@
     {
       "type": "tests_fixtures",
       "auditor": "kimi",
-      "description": "Tests and fixtures under tests/** (except UI tests/test_ui_* and tests/test_press_history_entry.py, which are MiniMax M4 UI scope). Test-only or golden-fixture changes alter the safety net itself: Kimi K3.1 Pro, never GLM.",
+      "description": "Tests and fixtures under tests/** (except UI tests/test_ui_* and tests/test_press_history_entry.py, which are MiniMax M4 UI scope; tests/test_press_archive_ui.py and tests/test_press_panel_note.py are Press UI source guards and remain here as Kimi, stricter than MiniMax, matching D56/SKILL test-file scope). Test-only or golden-fixture changes alter the safety net itself: Kimi K3.1 Pro, never GLM.",
       "patterns": [
         "tests/**"
       ],
@@ -334,7 +333,7 @@
   "migration_additive": {
     "type": "database_additive_migration",
     "auditor": "glm53",
-    "description": "Strictly additive migration (CREATE/ADD-only) confirmed with --additive-migration; additive happy-path DB plumbing only. Any destructive, semantic, provenance or non-additive migration stays Kimi.",
+    "description": "Strictly additive .sql migration under db/migrations/** confirmed with --additive-migration; additive happy-path DB plumbing only. Non-.sql files under db/migrations/** (for example helper .py backfill scripts) stay database_migration -> Kimi even with --additive-migration. Any destructive, semantic, provenance or non-additive migration stays Kimi.",
     "evidence": [
       "python3 -m db.migrate status clean",
       "init_db mirror parity/readback golden check",
