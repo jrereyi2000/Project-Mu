@@ -11,11 +11,17 @@ from swapforge.raster import Image
 
 @dataclass
 class FaceDetection:
-    """One detected face in image coordinates (x, y, w, h)."""
+    """One detected face in image coordinates (x, y, w, h).
+
+    ``landmarks`` is an optional list of ``[x, y]`` points (InsightFace
+    2d106 when present) used by the W2.6 contour compositor; it stays ``None``
+    for the deterministic mock backend.
+    """
 
     box: dict
     score: float = 1.0
     raw: Any = None
+    landmarks: Optional[list[list[float]]] = None
 
     def to_dict(self) -> dict:
         return {
@@ -26,6 +32,7 @@ class FaceDetection:
                 "h": round(float(self.box["h"]), 3),
             },
             "score": round(float(self.score), 4),
+            "landmarks": len(self.landmarks) if self.landmarks else 0,
         }
 
 

@@ -199,7 +199,18 @@ class LocalInsightFaceBackend(SwapBackend):
         x1, y1, x2, y2 = [float(v) for v in face.bbox]
         box = {"x": x1, "y": y1, "w": max(0.001, x2 - x1),
                "h": max(0.001, y2 - y1)}
-        return FaceDetection(box=box, score=float(face.det_score), raw=face)
+        landmarks = None
+        raw_lm = getattr(face, "landmark_2d_106", None)
+        if raw_lm is None:
+            raw_lm = getattr(face, "kps", None)
+        if raw_lm is not None:
+            try:
+                landmarks = [[float(point[0]), float(point[1])]
+                             for point in raw_lm]
+            except (TypeError, ValueError, IndexError):
+                landmarks = None
+        return FaceDetection(box=box, score=float(face.det_score), raw=face,
+                             landmarks=landmarks)
 
     def detect(self, image: Image) -> list[FaceDetection]:
         bgr = self._to_bgr(image)

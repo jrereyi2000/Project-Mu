@@ -20,6 +20,7 @@ DEFAULT_SETTINGS = {
     "skin_strength": surface.DEFAULT_SKIN_STRENGTH,
     "keep_hat": False,
     "keep_jewellery": False,
+    "keep_target_hair": False,
 }
 
 
@@ -46,6 +47,7 @@ def _resolved_settings(settings: Optional[Mapping[str, Any]]) -> dict:
     merged["skin_strength"] = float(merged["skin_strength"])
     merged["keep_hat"] = bool(merged["keep_hat"])
     merged["keep_jewellery"] = bool(merged["keep_jewellery"])
+    merged["keep_target_hair"] = bool(merged.get("keep_target_hair", False))
     return merged
 
 
@@ -120,19 +122,23 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
 
     source_image = pack_obj.front_image()
     source_box = pack_obj.face_box("front")
+    source_alpha = pack_obj.front_alpha()
+    target_landmarks = target_face.landmarks
 
     swapped = backend_obj.swap(source_image, source_box, target_image,
                                target_face, resolved_settings)
     restored = restore.restore_face(
         swapped, box, strength=resolved_settings["restore_strength"])
-    final_image = composite.composite_face(
+    final_image, composite_info = composite.composite_face_detail(
         target_image, restored, box,
         feather=resolved_settings["feather"],
-        colour_strength=resolved_settings["colour_strength"])
+        colour_strength=resolved_settings["colour_strength"],
+        landmarks=target_landmarks)
     final_image, surface_info = surface.apply_surface(
         target_image, final_image, box,
         source_image=source_image, source_box=source_box,
-        female=pack_obj.is_female, settings=resolved_settings)
+        female=pack_obj.is_female, settings=resolved_settings,
+        landmarks=target_landmarks, source_alpha=source_alpha)
 
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,7 +152,9 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         reference_embedding=reference_embedding,
         output_embedding=output_embedding,
         female_pack=pack_obj.is_female,
-        settings=resolved_settings)
+        settings=resolved_settings, landmarks=target_landmarks,
+        source_image=source_image, source_box=source_box,
+        source_alpha=source_alpha)
 
     report_path_obj = (Path(report_path) if report_path is not None
                        else out_path.with_suffix(".swaprun.json"))
@@ -192,9 +200,15 @@ def swap_image(pack: str | Path, target: str | Path, out: str | Path, *,
         "headwear": qa_block["headwear"],
         "jewellery": qa_block["jewellery"],
         "skin_de": qa_block["skin_de"],
+        "neck_de_left": qa_block["neck_de_left"],
+        "neck_de_right": qa_block["neck_de_right"],
+        "chin_de": qa_block["chin_de"],
+        "jaw_seam": qa_block["jaw_seam"],
         "beard_coverage": qa_block["beard_coverage"],
         "beard_removed": qa_block["beard_removed"],
         "hair_seam": qa_block["hair_seam"],
+        "hair_transferred": qa_block["hair_transferred"],
+        "composite": composite_info,
         "surface": surface_info,
         "drift": {
             "applicable": False,
@@ -222,15 +236,19 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
     backend_info = dict(backend_obj.info())
     target_face = detect_best(backend_obj, target_image, required=True)
     assert target_face is not None
-    reference_embedding = backend_obj.embed(pack_obj.front_image(),
-                                           pack_obj.face_box("front"))
+    source_image = pack_obj.front_image()
+    source_box = pack_obj.face_box("front")
+    source_alpha = pack_obj.front_alpha()
+    reference_embedding = backend_obj.embed(source_image, source_box)
     output_embedding = backend_obj.embed(output_image, None)
     qa_block = qa.evaluate_qa(
         target_image, output_image, target_face.box,
         reference_embedding=reference_embedding,
         output_embedding=output_embedding,
         female_pack=pack_obj.is_female,
-        settings=resolved_settings)
+        settings=resolved_settings, landmarks=target_face.landmarks,
+        source_image=source_image, source_box=source_box,
+        source_alpha=source_alpha)
     result = {
         "schema_version": 1,
         "run_id": _run_id(pack_obj.identity_id + ":qa", target_sha,
@@ -262,9 +280,14 @@ def qa_image(pack: str | Path, target: str | Path, out: str | Path, *,
         "headwear": qa_block["headwear"],
         "jewellery": qa_block["jewellery"],
         "skin_de": qa_block["skin_de"],
+        "neck_de_left": qa_block["neck_de_left"],
+        "neck_de_right": qa_block["neck_de_right"],
+        "chin_de": qa_block["chin_de"],
+        "jaw_seam": qa_block["jaw_seam"],
         "beard_coverage": qa_block["beard_coverage"],
         "beard_removed": qa_block["beard_removed"],
         "hair_seam": qa_block["hair_seam"],
+        "hair_transferred": qa_block["hair_transferred"],
         "drift": {
             "applicable": False,
             "reason": "image swap; temporal drift is W3 video",

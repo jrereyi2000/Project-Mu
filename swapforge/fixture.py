@@ -34,6 +34,9 @@ CREATED_AT = "2026-12-18T00:00:00Z"
 DEFAULT_QUALITY_ROOT = ROOT / "data" / "swapforge" / "quality"
 DEFAULT_QUALITY_SUMMARY = (ROOT / "docs" / "reference" /
                            "SWAPFORGE_QUALITY_SUMMARY.json")
+DEFAULT_COMPOSITE_ROOT = ROOT / "data" / "swapforge" / "composite"
+DEFAULT_COMPOSITE_SUMMARY = (ROOT / "docs" / "reference" /
+                             "SWAPFORGE_COMPOSITE_SUMMARY.json")
 HATLESS_WOMAN_TARGET = (ROOT / "data" / "facescan" / "calibration" /
                         "real" / "alexanzalone.png")
 DARK_SOURCE = (ROOT / "data" / "facescan" / "calibration" / "real" /
@@ -71,6 +74,15 @@ def _pil_rgb(path: Path):
     return im
 
 
+def _pil_source(path: Path):
+    """Open a pack source preserving an alpha matte when the PNG has one."""
+    from PIL import Image
+    im = Image.open(path)
+    if im.mode in ("RGBA", "LA"):
+        return im.convert("RGBA")
+    return im.convert("RGB")
+
+
 def _detect(app, pil_rgb):
     import numpy as np
     arr = np.asarray(pil_rgb, dtype=np.uint8)
@@ -102,6 +114,8 @@ def _fit_crop(pil_rgb, box: dict, out_size: int = FIXTURE_SIZE):
 
 def _derive_views(front):
     from PIL import Image
+    has_alpha = front.mode == "RGBA"
+    fill = (0, 0, 0, 0) if has_alpha else (128, 128, 128)
 
     def transform(degrees: float, squeeze: float = 1.0):
         im = front
@@ -109,12 +123,11 @@ def _derive_views(front):
             w, h = im.size
             new_w = max(1, int(round(w * squeeze)))
             scaled = im.resize((new_w, h), Image.BICUBIC)
-            canvas = Image.new("RGB", (w, h), (128, 128, 128))
+            canvas = Image.new(front.mode, (w, h), fill)
             canvas.paste(scaled, ((w - new_w) // 2, 0))
             im = canvas
         if degrees:
-            im = im.rotate(degrees, resample=Image.BICUBIC,
-                           fillcolor=(128, 128, 128))
+            im = im.rotate(degrees, resample=Image.BICUBIC, fillcolor=fill)
         return im
 
     return {
@@ -144,8 +157,8 @@ def _write_pack(pack_dir: Path, *, identity_id: str, provenance: str,
     from forgecore.identity import validate_pack
     from swapforge import raster
 
-    source_pil = _pil_rgb(source_path)
-    source_det = _detect(app, source_pil)
+    source_pil = _pil_source(source_path)
+    source_det = _detect(app, source_pil.convert("RGB"))
     front = _fit_crop(source_pil, source_det["box"])
     views = _derive_views(front)
 
@@ -161,7 +174,8 @@ def _write_pack(pack_dir: Path, *, identity_id: str, provenance: str,
     for view in FIXTURE_VIEWS:
         view_path = pack_dir / "faces" / f"{view}.png"
         views[view].save(view_path, format="PNG")
-        det = _detect(app, views[view])
+        view_rgb = views[view].convert("RGB")
+        det = _detect(app, view_rgb)
         box = det["box"]
         face_boxes[view] = {
             "x": round(box["x"], 3),
@@ -169,8 +183,8 @@ def _write_pack(pack_dir: Path, *, identity_id: str, provenance: str,
             "w": round(box["w"], 3),
             "h": round(box["h"], 3),
         }
-        sharpness[view] = _sharpness(app, views[view], box)
-        raw_rgb = np.asarray(views[view], dtype=np.uint8).tobytes()
+        sharpness[view] = _sharpness(app, view_rgb, box)
+        raw_rgb = np.asarray(view_rgb, dtype=np.uint8).tobytes()
         core_img = raster.Image(FIXTURE_SIZE, FIXTURE_SIZE, raw_rgb)
         occ = swapforge_qa_occlusion(core_img, box)
         occlusion[view] = bool(occ["occluded"])
@@ -393,7 +407,7 @@ def _quality_qa_excerpt(qa: dict) -> dict:
 def _quality_target_info(target_path: Path, fixture_root: Path,
                          source: str) -> dict:
     return {
-        "path_local": str(target_path.relative_to(ROOT)),
+        "path_local": _rel(target_path),
         "source": source,
         "sha256": _sha256_file(target_path),
         "size": list(raster_size(target_path)),
@@ -541,6 +555,250 @@ def build_quality_fixture(fixture_root: Path = DEFAULT_QUALITY_ROOT,
     return summary
 
 
+def _composite_qa_excerpt(qa: dict) -> dict:
+    return {
+        "identity": qa["identity"],
+        "seam": qa["seam"],
+        "colour": qa["colour"],
+        "occlusion": qa["occlusion"],
+        "skin": qa["skin"],
+        "skin_de": qa["skin_de"],
+        "neck_de_left": qa["neck_de_left"],
+        "neck_de_right": qa["neck_de_right"],
+        "chin_de": qa["chin_de"],
+        "jaw_seam": qa["jaw_seam"],
+        "jaw_seam_detail": qa.get("jaw_seam_detail"),
+        "beard": qa["beard"],
+        "beard_coverage": qa["beard_coverage"],
+        "beard_removed": qa["beard_removed"],
+        "hair": qa["hair"],
+        "hair_seam": qa["hair_seam"],
+        "hair_transferred": qa["hair_transferred"],
+        "headwear": qa["headwear"],
+        "jewellery": qa["jewellery"],
+        "thresholds": qa["thresholds"],
+        "passed": qa["passed"],
+        "reasons": qa["reasons"],
+    }
+
+
+def _rel(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _write_close_crop(output_path: Path, qa_box: dict, crop_path: Path) -> dict:
+    from swapforge import raster
+    image = raster.read_png(output_path)
+    x, y, w, h = (float(qa_box["x"]), float(qa_box["y"]),
+                  float(qa_box["w"]), float(qa_box["h"]))
+    x0 = max(0, int(round(x - 0.06 * w)))
+    x1 = min(image.width, int(round(x + 1.06 * w)))
+    y0 = max(0, int(round(y + 0.52 * h)))
+    y1 = min(image.height, int(round(y + 1.22 * h)))
+    cw, ch = max(1, x1 - x0), max(1, y1 - y0)
+    crop_img = image.crop(x0, y0, cw, ch)
+    raster.write_png(crop_img, crop_path)
+    return {
+        "local_path": _rel(crop_path),
+        "size": [cw, ch],
+        "region": [x0, y0, x0 + cw, y0 + ch],
+    }
+
+
+def build_composite_fixture(fixture_root: Path = DEFAULT_COMPOSITE_ROOT,
+                            summary_out: Optional[Path] = DEFAULT_COMPOSITE_SUMMARY
+                            ) -> dict:
+    """Build and run the W2.6 composite fixture under data/swapforge/composite."""
+    from swapforge import image as swap_image_module
+
+    fixture_root = Path(fixture_root)
+    if fixture_root.exists():
+        shutil.rmtree(fixture_root)
+    fixture_root.mkdir(parents=True)
+    app = _load_app()
+
+    target_path = fixture_root / "target_existing.png"
+    shutil.copy2(REAL_TARGET, target_path)
+    woman_target = fixture_root / "target_hatless_woman.png"
+    shutil.copy2(HATLESS_WOMAN_TARGET, woman_target)
+    light_target = fixture_root / "target_light.png"
+    shutil.copy2(LIGHT_TARGET, light_target)
+
+    captured = _write_pack(
+        fixture_root / "captured_man_pack",
+        identity_id="fixture-composite-captured-man",
+        provenance="captured",
+        source_path=REAL_SOURCE,
+        source_note="existing W2 captured pack source (Cole Bishop)",
+        app=app,
+        sex="man",
+    )
+    generated = _write_pack(
+        fixture_root / "generated_woman_pack",
+        identity_id="fixture-composite-generated-woman",
+        provenance="generated",
+        source_path=GENERATED_SOURCE,
+        source_note=("existing generated college-women headshot "
+                     "(baddie5_01), marked female"),
+        app=app,
+        sex="woman",
+    )
+    dark = _write_pack(
+        fixture_root / "dark_man_pack",
+        identity_id="fixture-composite-dark-man",
+        provenance="captured",
+        source_path=DARK_SOURCE,
+        source_note="dark-skin captured pack source (Devon Achane)",
+        app=app,
+        sex="man",
+    )
+
+    runs_spec = [
+        ("existing_captured", captured, target_path, "man", {}),
+        ("existing_generated", generated, target_path, "woman", {}),
+        ("existing_generated_keep_hat", generated, target_path, "woman",
+         {"keep_hat": True}),
+        ("existing_generated_keep_target_hair", generated, target_path, "woman",
+         {"keep_target_hair": True}),
+        ("hatless_woman_target", generated, woman_target, "woman", {}),
+        ("dark_pack_light_target", dark, light_target, "man", {}),
+    ]
+    runs: dict[str, dict] = {}
+    for label, pack_info, target_img, sex, settings in runs_spec:
+        out_path = fixture_root / f"{label}_output.png"
+        report_path = fixture_root / f"{label}_swap_run.json"
+        run = swap_image_module.swap_image(
+            pack_info["directory"], target_img, out_path,
+            backend="local", report_path=report_path, settings=settings)
+        crop_path = fixture_root / f"{label}_close_crop.png"
+        close_crop = _write_close_crop(out_path, run["qa"]["box"], crop_path)
+        runs[label] = {
+            "identity_id": pack_info["identity_id"],
+            "provenance": pack_info["provenance"],
+            "pack_sex": pack_info.get("sex") or sex,
+            "target": _rel(target_img),
+            "settings": run["settings"],
+            "backend": _sanitize_backend(run["backend"]),
+            "run_id": run["run_id"],
+            "local_output": _rel(out_path),
+            "local_report": _rel(report_path),
+            "local_close_crop": close_crop,
+            "output_sha256": run["outputs"]["image"]["sha256"],
+            "composite": run.get("composite"),
+            "passed": run["passed"],
+            "qa": _composite_qa_excerpt(run["qa"]),
+        }
+
+    thresholds = runs["existing_captured"]["qa"]["thresholds"]
+    neck_max = max(max(r["qa"]["neck_de_left"], r["qa"]["neck_de_right"])
+                   for r in runs.values())
+    chin_max = max(r["qa"]["chin_de"] for r in runs.values())
+    jaw_max = max(r["qa"]["jaw_seam"] for r in runs.values())
+    skin_max = max(r["qa"]["skin_de"] for r in runs.values())
+    female_runs = {k: v for k, v in runs.items() if v["pack_sex"] == "woman"}
+    female_beard_max = max(r["qa"]["beard_coverage"]
+                           for r in female_runs.values())
+    hair_seam_max = max(r["qa"]["hair_seam"] for r in runs.values())
+    identity_min = min(r["qa"]["identity"]["cosine"] for r in runs.values())
+    hatless = runs["hatless_woman_target"]["qa"]["headwear"]
+    keep_hat = runs["existing_generated_keep_hat"]["qa"]["headwear"]
+    keep_hair_run = runs["existing_generated_keep_target_hair"]
+    keep_hair = keep_hair_run["qa"]["headwear"]
+    mask_rectangular = any(
+        bool((r.get("composite") or {}).get("mask", {}).get("rectangular"))
+        for r in runs.values())
+    default_labels = ("existing_captured", "existing_generated",
+                      "hatless_woman_target", "dark_pack_light_target")
+    hair_transferred_ok = all(
+        runs[label]["qa"]["hair_transferred"] for label in default_labels)
+    hair_stayed_ok = all(
+        not runs[label]["qa"]["hair_transferred"]
+        for label in ("existing_generated_keep_hat",
+                      "existing_generated_keep_target_hair"))
+    acceptance = {
+        "identity_min_cosine": round(identity_min, 6),
+        "identity_limit": thresholds["identity_min_cosine"],
+        "identity_ok": identity_min >= thresholds["identity_min_cosine"],
+        "skin_de_max": round(skin_max, 4),
+        "skin_de_limit": thresholds["skin_de_max"],
+        "skin_de_ok": skin_max <= thresholds["skin_de_max"],
+        "neck_de_max": round(neck_max, 4),
+        "neck_de_limit": thresholds["neck_de_max"],
+        "neck_de_ok": neck_max <= thresholds["neck_de_max"],
+        "chin_de_max": round(chin_max, 4),
+        "chin_de_limit": thresholds["chin_de_max"],
+        "chin_de_ok": chin_max <= thresholds["chin_de_max"],
+        "jaw_seam_max_measured": round(jaw_max, 6),
+        "jaw_seam_limit": thresholds["jaw_seam_max"],
+        "jaw_seam_ok": jaw_max <= thresholds["jaw_seam_max"],
+        "female_beard_coverage_max": round(female_beard_max, 4),
+        "female_beard_limit": thresholds["beard_coverage_max_female"],
+        "female_beard_ok": female_beard_max <= thresholds[
+            "beard_coverage_max_female"],
+        "hair_seam_max": round(hair_seam_max, 4),
+        "hair_seam_limit": thresholds["hair_seam_max"],
+        "hair_seam_ok": hair_seam_max <= thresholds["hair_seam_max"],
+        "hair_transferred_ok": bool(hair_transferred_ok),
+        "hair_kept_with_flags_ok": bool(hair_stayed_ok),
+        "hatless_target_has_no_hat": not hatless["output_detected"],
+        "keep_hat_works": bool(keep_hat["kept"] and
+                               not keep_hat["removed"] and
+                               keep_hat["output_detected"]),
+        "keep_target_hair_works": bool(
+            keep_hair.get("kept_target_hair") and
+            not keep_hair_run["qa"]["hair_transferred"] and
+            not keep_hair_run["qa"]["hair"]["expected"]),
+        "no_facebox_edge_mask": not mask_rectangular,
+    }
+    all_runs_passed = all(r["passed"] for r in runs.values())
+    accepted = bool(
+        all_runs_passed and acceptance["identity_ok"] and
+        acceptance["skin_de_ok"] and acceptance["neck_de_ok"] and
+        acceptance["chin_de_ok"] and acceptance["jaw_seam_ok"] and
+        acceptance["female_beard_ok"] and acceptance["hair_seam_ok"] and
+        acceptance["hair_transferred_ok"] and
+        acceptance["hair_kept_with_flags_ok"] and
+        acceptance["hatless_target_has_no_hat"] and
+        acceptance["keep_hat_works"] and
+        acceptance["keep_target_hair_works"] and
+        acceptance["no_facebox_edge_mask"])
+    summary = {
+        "schema_version": 1,
+        "wave": "W2.6 swapforge-composite",
+        "created_at": CREATED_AT,
+        "note": ("Composite fixture images, close crops, outputs and full "
+                 "SwapRun reports stay local under the git-ignored "
+                 "data/swapforge/composite/ tree; this tracked JSON is the "
+                 "small summary."),
+        "targets": {
+            "existing": _quality_target_info(
+                target_path, fixture_root,
+                "existing W2 target (real ESPN public NFL headshot)"),
+            "hatless_woman": _quality_target_info(
+                woman_target, fixture_root,
+                "hatless woman target (local calibration headshot)"),
+            "light_skin": _quality_target_info(
+                light_target, fixture_root,
+                "light-skin target for the dark-head/light-body pair"),
+        },
+        "packs": {
+            "captured_man": _sanitize_pack_info(captured),
+            "generated_woman": _sanitize_pack_info(generated),
+            "dark_man": _sanitize_pack_info(dark),
+        },
+        "runs": runs,
+        "acceptance": acceptance,
+        "passed": accepted,
+    }
+    _json_write(fixture_root / "composite_summary.json", summary)
+    if summary_out is not None:
+        _json_write(Path(summary_out), summary)
+    return summary
+
+
 def raster_size(path: Path):
     from swapforge import raster
     return raster.png_header_size(path)
@@ -555,7 +813,29 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--quality", action="store_true",
                         help="build the W2.5 quality fixture under "
                              "data/swapforge/quality/")
+    parser.add_argument("--composite", action="store_true",
+                        help="build the W2.6 composite fixture under "
+                             "data/swapforge/composite/")
     args = parser.parse_args(argv)
+    if args.composite:
+        root = Path(args.root) if args.root else DEFAULT_COMPOSITE_ROOT
+        summary_out = (Path(args.summary_out) if args.summary_out
+                       else DEFAULT_COMPOSITE_SUMMARY)
+        summary = build_composite_fixture(root, summary_out)
+        print(f"composite fixture {'PASSED' if summary['passed'] else 'FAILED'} — "
+              f"written to {root}; summary {summary_out}")
+        for label, run in summary["runs"].items():
+            qa_block = run["qa"]
+            print(f"  {label}: identity={qa_block['identity']['cosine']} "
+                  f"skin_de={qa_block['skin_de']} "
+                  f"neck={qa_block['neck_de_left']}/{qa_block['neck_de_right']} "
+                  f"chin={qa_block['chin_de']} "
+                  f"jaw_seam={qa_block['jaw_seam']} "
+                  f"beard={qa_block['beard_coverage']} "
+                  f"hair_seam={qa_block['hair_seam']} "
+                  f"hair_transferred={qa_block['hair_transferred']} "
+                  f"passed={run['passed']}")
+        return 0 if summary["passed"] else 1
     if args.quality:
         root = Path(args.root) if args.root else DEFAULT_QUALITY_ROOT
         summary_out = (Path(args.summary_out) if args.summary_out

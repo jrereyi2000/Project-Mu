@@ -35,8 +35,13 @@ THRESHOLDS = {
     "occlusion_max_dark_fraction": 0.35,
     "occlusion_min_contrast": 4.0,
     "skin_de_max": 8.0,
+    "neck_de_max": 5.0,
+    "chin_de_max": 5.0,
     "beard_coverage_max_female": 0.15,
     "hair_seam_max": 0.2,
+    # Set from the measured W2.6 composite fixture (max 0.008618, rounded
+    # up to 0.010; see docs/reference/SWAPFORGE.md).
+    "jaw_seam_max": 0.010,
 }
 
 BOUNDARY_SAMPLES = 360
@@ -264,6 +269,20 @@ def evaluate_scores(scores: Mapping[str, Any],
     if hair_seam_value > th["hair_seam_max"]:
         reasons.append(
             f"hair seam {hair_seam_value:.4f} > {th['hair_seam_max']:.2f}")
+    for key, threshold_key in (("neck_de_left", "neck_de_max"),
+                               ("neck_de_right", "neck_de_max"),
+                               ("chin_de", "chin_de_max")):
+        value = float(scores.get(key, 0.0) or 0.0)
+        if value > th[threshold_key]:
+            reasons.append(
+                f"{key} {value:.3f} > {th[threshold_key]:.1f}")
+    jaw_value = float(scores.get("jaw_seam", 0.0) or 0.0)
+    if jaw_value > th["jaw_seam_max"]:
+        reasons.append(
+            f"jaw seam {jaw_value:.4f} > {th['jaw_seam_max']:.4f}")
+    hair = scores.get("hair") or {}
+    if hair.get("expected") and not hair.get("transferred"):
+        reasons.append("hair not transferred (target hair kept)")
     return {
         "passed": not reasons,
         "reasons": reasons,
@@ -275,7 +294,11 @@ def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
                 reference_embedding: Optional[list[float]],
                 output_embedding: Optional[list[float]],
                 female_pack: bool = False,
-                settings: Optional[Mapping[str, Any]] = None) -> dict:
+                settings: Optional[Mapping[str, Any]] = None,
+                landmarks: Optional[list[list[float]]] = None,
+                source_image: Optional[Image] = None,
+                source_box: Optional[Mapping[str, Any]] = None,
+                source_alpha: Optional[bytes] = None) -> dict:
     """Compute every QA metric for one output and apply the gate."""
     mask_box = crop.expand_box(box, crop.FACEMASK_MARGIN)
     settings = dict(settings or {})
@@ -283,7 +306,11 @@ def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
         target, output, box,
         female=bool(female_pack),
         keep_hat=bool(settings.get("keep_hat", False)),
-        keep_jewellery=bool(settings.get("keep_jewellery", False)))
+        keep_jewellery=bool(settings.get("keep_jewellery", False)),
+        keep_target_hair=bool(settings.get("keep_target_hair", False)),
+        landmarks=landmarks,
+        source_image=source_image, source_box=source_box,
+        source_alpha=source_alpha)
     scores = {
         "identity": identity_score(reference_embedding, output_embedding),
         "seam": seam_score(target, output, mask_box),
@@ -291,11 +318,17 @@ def evaluate_qa(target: Image, output: Image, box: Mapping[str, Any], *,
         "occlusion": occlusion_score(output, box),
         "skin": surface_metrics["skin"],
         "skin_de": surface_metrics["skin_de"],
+        "neck_de_left": surface_metrics["neck_de_left"],
+        "neck_de_right": surface_metrics["neck_de_right"],
+        "chin_de": surface_metrics["chin_de"],
+        "jaw_seam": surface_metrics["jaw_seam"],
+        "jaw_seam_detail": surface_metrics.get("jaw_seam_detail"),
         "beard": surface_metrics["beard"],
         "beard_coverage": surface_metrics["beard_coverage"],
         "beard_removed": surface_metrics["beard_removed"],
         "hair": surface_metrics["hair"],
         "hair_seam": surface_metrics["hair_seam"],
+        "hair_transferred": surface_metrics["hair_transferred"],
         "headwear": surface_metrics["headwear"],
         "jewellery": surface_metrics["jewellery"],
     }

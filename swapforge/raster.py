@@ -184,8 +184,8 @@ def write_png(image: Image, path: str | Path) -> Path:
     return target
 
 
-def decode_png(data: bytes) -> Image:
-    """Decode an 8-bit non-interlaced PNG into an RGB ``Image``."""
+def _decode_png_full(data: bytes) -> tuple[Image, Optional[bytes]]:
+    """Decode an 8-bit non-interlaced PNG into RGB plus optional alpha bytes."""
     if not data.startswith(PNG_MAGIC):
         raise ImageDecodeError("not a PNG file (bad signature)")
     pos = len(PNG_MAGIC)
@@ -237,6 +237,8 @@ def decode_png(data: bytes) -> Image:
         raise ImageDecodeError("PNG pixel data is truncated")
 
     rgb = bytearray(width * height * 3)
+    alpha: Optional[bytearray] = (
+        bytearray(width * height) if color_type in (4, 6) else None)
     prev = bytearray(row_bytes)
     off = 0
     for y in range(height):
@@ -265,12 +267,15 @@ def decode_png(data: bytes) -> Image:
         else:
             raise ImageDecodeError(f"unsupported PNG filter type {ftype}")
         base = y * width * 3
+        abase = y * width
         if color_type == 2:
             rgb[base:base + width * 3] = row
         elif color_type == 6:
             rgb[base:base + width * 3:3] = row[0::4]
             rgb[base + 1:base + width * 3:3] = row[1::4]
             rgb[base + 2:base + width * 3:3] = row[2::4]
+            if alpha is not None:
+                alpha[abase:abase + width] = row[3::4]
         elif color_type == 0:
             rgb[base:base + width * 3:3] = row
             rgb[base + 1:base + width * 3:3] = row
@@ -280,8 +285,30 @@ def decode_png(data: bytes) -> Image:
             rgb[base:base + width * 3:3] = grey
             rgb[base + 1:base + width * 3:3] = grey
             rgb[base + 2:base + width * 3:3] = grey
+            if alpha is not None:
+                alpha[abase:abase + width] = row[1::2]
         prev = row
-    return Image(width, height, rgb)
+    return Image(width, height, rgb), (bytes(alpha) if alpha is not None else None)
+
+
+def decode_png(data: bytes) -> Image:
+    """Decode an 8-bit non-interlaced PNG into an RGB ``Image``."""
+    image, _ = _decode_png_full(data)
+    return image
+
+
+def decode_png_rgba(data: bytes) -> tuple[Image, Optional[bytes]]:
+    """Decode a PNG into RGB plus its alpha channel bytes when present."""
+    return _decode_png_full(data)
+
+
+def read_png_rgba(path: str | Path) -> tuple[Image, Optional[bytes]]:
+    target = Path(path)
+    try:
+        data = target.read_bytes()
+    except OSError as exc:
+        raise ImageDecodeError(f"cannot read {target}: {exc}") from exc
+    return decode_png_rgba(data)
 
 
 def read_png(path: str | Path) -> Image:
@@ -321,8 +348,10 @@ __all__ = [
     "Image",
     "encode_png",
     "decode_png",
+    "decode_png_rgba",
     "write_png",
     "read_png",
+    "read_png_rgba",
     "png_header_size",
     "grayscale_matrix",
 ]

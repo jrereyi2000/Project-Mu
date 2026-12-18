@@ -68,6 +68,19 @@ class Pack:
                     str(self.path)) from exc
         return self._front
 
+    def front_alpha(self) -> Optional[bytes]:
+        """Return the pack front PNG alpha channel bytes when present.
+
+        The IdentityPack contract is unchanged: RGB front images simply have
+        no alpha (``None``), in which case the surface stage falls back to a
+        background-derived hair matte.
+        """
+        try:
+            _, alpha = raster.read_png_rgba(self.front_path)
+        except Exception:
+            return None
+        return alpha
+
     def view_image(self, view: str) -> Image:
         if view == "front":
             return self.front_image()
