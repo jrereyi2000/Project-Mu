@@ -1,0 +1,999 @@
+{
+  "asset": "content/broadcastgraphics/mograph/LogoID/LogoID_MH_Widget",
+  "type": "RimeWidgetBlueprint",
+  "file_guid": "ac4657b0-42ba-4972-92cd-d0b53875313c",
+  "object_count": 12,
+  "dependencies": [
+    "2ecaa325-421b-11f0-ba4e-8ca4e9e8901e",
+    "d495c463-ff19-4876-8563-f86631641f58"
+  ],
+  "bundle_ids": [
+    58185,
+    58188
+  ],
+  "color_fields": [
+    {
+      "path": "Object.Layers[0].Elements[0].UvRect",
+      "type": "Vec4",
+      "value": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].UvBorderColor",
+      "type": "RenderBorderColor",
+      "value": "RenderBorderColor_BlackA0"
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.right",
+      "type": "Vec3",
+      "value": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.up",
+      "type": "Vec3",
+      "value": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.forward",
+      "type": "Vec3",
+      "value": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.trans",
+      "type": "Vec3",
+      "value": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.Translate",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.Rotation",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Transform.Scale",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].ColorValue",
+      "type": "ColorListValue",
+      "value": null
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].ColorValue.RawColor",
+      "type": "Vec3",
+      "value": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].ColorValue.SelectedColorId",
+      "type": "CString",
+      "value": null
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].Color",
+      "type": "Vec3",
+      "value": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "path": "Object.Layers[0].Elements[0].TransformPivot",
+      "type": "Vec3",
+      "value": [
+        0.5,
+        0.5,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.right",
+      "type": "Vec3",
+      "value": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.up",
+      "type": "Vec3",
+      "value": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.forward",
+      "type": "Vec3",
+      "value": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.trans",
+      "type": "Vec3",
+      "value": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.Translate",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.Rotation",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[1].BlueprintTransform.Scale",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.right",
+      "type": "Vec3",
+      "value": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.up",
+      "type": "Vec3",
+      "value": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.forward",
+      "type": "Vec3",
+      "value": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.trans",
+      "type": "Vec3",
+      "value": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.Translate",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.Rotation",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    },
+    {
+      "path": "Object.Components[2].BlueprintTransform.Scale",
+      "type": "Vec3",
+      "value": [
+        3.40282347E+38,
+        0,
+        0
+      ]
+    }
+  ],
+  "root": {
+    "$type": "RimeWidgetBlueprint",
+    "$guid": "786b6af4-c877-467e-ab27-ea29ffd5d2a0",
+    "ProbeTargetDensity": "ProbeTargetDensity_None",
+    "Object": {
+      "$type": "RimeWidgetEntityData",
+      "$guid": "00000000-0000-0000-0000-000000000001",
+      "Layers": [
+        {
+          "$type": "RimeLayerEntityData",
+          "$guid": "00000000-0000-0000-0000-000000000009",
+          "InclusionSettings": {
+            "$type": "RimeLayerInclusionSettings",
+            "CustomInclusionCritera": [],
+            "IncludeOnPlatform": {
+              "$type": "PlatformScalableBool",
+              "Ios": true,
+              "Default": true,
+              "Xbsx": true,
+              "Osx": true,
+              "Xb1": true,
+              "Ps5": true,
+              "Sprout": true,
+              "Nx": true,
+              "Ps4": true,
+              "Android": true,
+              "Linux": true
+            },
+            "IsCoopLayer": true,
+            "IsSingleplayerLayer": true,
+            "IsMultiplayerLayer": true,
+            "IsNotCoopLayer": true
+          },
+          "Elements": [
+            {
+              "$type": "RimeMovieElementData",
+              "$guid": "00000000-0000-0000-0000-000000000004",
+              "UvRect": {
+                "$type": "Vec4",
+                "x": 0,
+                "y": 0,
+                "z": 1,
+                "w": 1
+              },
+              "Movie": null,
+              "AspectRatio": -1,
+              "PlaybackSpeed": 1,
+              "SyncAudioEndThreshold": 0,
+              "VerticalAlignment": "RimeVerticalContentAlignment_Center",
+              "HorizontalAlignment": "RimeHorizontalContentAlignment_Center",
+              "ResizeMode": "RimeTextureResizeMode_Stretch",
+              "UvBorderColor": "RenderBorderColor_BlackA0",
+              "SyncAudioStartThreshold": 0.05,
+              "AddressU": "TaClamp",
+              "SyncAudioPitch": 0.01,
+              "BufferSize": 8,
+              "RenderSideTimingMode": "RenderSideTimingMode_Default",
+              "Volume": 1,
+              "AddressV": "TaClamp",
+              "FullScreen": false,
+              "FlipHorizontal": false,
+              "Preload": false,
+              "Loop": false,
+              "AutoStart": false,
+              "UseRenderSideTiming": false,
+              "SyncAudioToSim": false,
+              "ClipToBounds": false,
+              "FlipVertical": false,
+              "UseLocaleDirection": false,
+              "Transform": {
+                "$type": "LinearTransform",
+                "right": {
+                  "$type": "Vec3",
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "up": {
+                  "$type": "Vec3",
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "forward": {
+                  "$type": "Vec3",
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "trans": {
+                  "$type": "Vec3",
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "Translate": {
+                  "$type": "Vec3",
+                  "x": 3.40282347E+38,
+                  "y": 0,
+                  "z": 0
+                },
+                "Rotation": {
+                  "$type": "Vec3",
+                  "x": 3.40282347E+38,
+                  "y": 0,
+                  "z": 0
+                },
+                "Scale": {
+                  "$type": "Vec3",
+                  "x": 3.40282347E+38,
+                  "y": 0,
+                  "z": 0
+                }
+              },
+              "ColorValue": {
+                "$type": "ColorListValue",
+                "RawColor": {
+                  "$type": "Vec3",
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                },
+                "Asset": null,
+                "AccessibleAsset": null,
+                "SelectedColorId": ""
+              },
+              "Color": {
+                "$type": "Vec3",
+                "x": 1,
+                "y": 1,
+                "z": 1
+              },
+              "TransformPivot": {
+                "$type": "Vec3",
+                "x": 0.5,
+                "y": 0.5,
+                "z": 0
+              },
+              "VerticalLayout": {
+                "$type": "RimeAxisLayoutData",
+                "SizingWeight": 0,
+                "SizingPivot": 0.5,
+                "OffsetStart": 0,
+                "AnchorStart": 0,
+                "AnchorEnd": 1,
+                "OffsetEnd": 0
+              },
+              "HorizontalLayout": {
+                "$type": "RimeAxisLayoutData",
+                "SizingWeight": 0,
+                "SizingPivot": 0.5,
+                "OffsetStart": 0,
+                "AnchorStart": 0,
+                "AnchorEnd": 1,
+                "OffsetEnd": 0
+              },
+              "Padding": {
+                "$type": "RimeEdgeSizes",
+                "Left": 0,
+                "Top": 0,
+                "Right": 0,
+                "Bottom": 0
+              },
+              "HeightConstraint": {
+                "$type": "RimeAxisSizeConstraint",
+                "Minimum": {
+                  "$type": "RimeConditionalConstraint",
+                  "Value": 0,
+                  "UseConstraint": false
+                },
+                "Maximum": {
+                  "$type": "RimeConditionalConstraint",
+                  "Value": 256,
+                  "UseConstraint": false
+                }
+              },
+              "WidthConstraint": {
+                "$type": "RimeAxisSizeConstraint",
+                "Minimum": {
+                  "$type": "RimeConditionalConstraint",
+                  "Value": 0,
+                  "UseConstraint": false
+                },
+                "Maximum": {
+                  "$type": "RimeConditionalConstraint",
+                  "Value": 256,
+                  "UseConstraint": false
+                }
+              },
+              "Height": 1440,
+              "InstanceNameHash": 416481741,
+              "BlendMode": "RimeBlendMode_Normal",
+              "Width": 2560,
+              "Alpha": 1,
+              "FitWidthToContent": false,
+              "Visible": true,
+              "FitHeightToContent": false,
+              "Flags": 171806350,
+              "__Id": "RimeMovieElementData",
+              "__InstanceGuid": {
+                "$type": "AssetClassGuid",
+                "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+                "InternalId": 4,
+                "IsExported": false
+              }
+            }
+          ],
+          "Visible": true,
+          "Flags": 27869934,
+          "__Id": "RimeLayerEntityData",
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 9,
+            "IsExported": false
+          }
+        }
+      ],
+      "Components": [
+        {
+          "$type": "TimelineEntityData",
+          "$guid": "00000000-0000-0000-0000-000000000002",
+          "DebugName": "Timeline",
+          "TimelineData": {
+            "$type": "TimelineData",
+            "$guid": "00000000-0000-0000-0000-00000000000a",
+            "Children": [
+              {
+                "$type": "EventTrackData",
+                "$guid": "00000000-0000-0000-0000-00000000000b",
+                "Keyframes": [
+                  {
+                    "$type": "EventKeyframe",
+                    "Time": 1
+                  }
+                ],
+                "UndoEventId": 0,
+                "AntiEventId": 0,
+                "FireEventsUponSkip": false,
+                "UpdatePropertiesAtEvents": false,
+                "FieldInfo": null,
+                "SourcePinId": 129841784,
+                "TargetPinId": 0,
+                "TargetPinNameHash": -1231091820,
+                "__Id": "EventTrackData",
+                "Conditions": [],
+                "RuntimeExtraData": [],
+                "BucketPreChildrenOrder": 0,
+                "UpdatePassFlags": 3072,
+                "BucketOrder": 1,
+                "AllowRecord": false,
+                "ExposePins": true,
+                "IsDisabled": false,
+                "IsMuted": false,
+                "__InstanceGuid": {
+                  "$type": "AssetClassGuid",
+                  "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+                  "InternalId": 11,
+                  "IsExported": false
+                }
+              }
+            ],
+            "__Id": "TimelineData",
+            "Conditions": [],
+            "RuntimeExtraData": [],
+            "BucketPreChildrenOrder": 0,
+            "UpdatePassFlags": 7168,
+            "BucketOrder": 2,
+            "AllowRecord": false,
+            "ExposePins": false,
+            "IsDisabled": false,
+            "IsMuted": false,
+            "__InstanceGuid": {
+              "$type": "AssetClassGuid",
+              "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+              "InternalId": 10,
+              "IsExported": false
+            }
+          },
+          "InitTime": 0,
+          "AutoPlayOption": "AutoPlay_None",
+          "StartTime": 0,
+          "EncodedRuntimeFramerate": -60,
+          "EndRule": "EndRule_Finish",
+          "BlendInLength": 0,
+          "Realm": "Realm_Client",
+          "DebugDashboardMode": "Mode_Off",
+          "BlendOutStart": 0,
+          "BlendInStart": 0,
+          "DeltaTimeClock": "Clock_SimTimeWithTimeDilation",
+          "PlaybackRate": 1,
+          "EndTime": 2,
+          "TimeDilationType": "TimeDeltaType_None",
+          "BlendOutLength": 0,
+          "UpdatePassFlags": 6176,
+          "ResetTimeOnStarted": true,
+          "PredictedTimelines": false,
+          "ExposeStartQueueRenderPin": false,
+          "PrintCurrentTime": false,
+          "AllowAnimationCarryForward": false,
+          "SyncTimelines": false,
+          "Flags": 38792297,
+          "__Id": "TimelineEntityData",
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 2,
+            "IsExported": false
+          }
+        },
+        {
+          "$type": "LogicPrefabReferenceObjectData",
+          "$guid": "00000000-0000-0000-0000-000000000003",
+          "LocalPlayerId": "LocalPlayerId_Invalid",
+          "SubRealm": "SubRealm_All",
+          "BlueprintTransform": {
+            "$type": "LinearTransform",
+            "right": {
+              "$type": "Vec3",
+              "x": 1,
+              "y": 0,
+              "z": 0
+            },
+            "up": {
+              "$type": "Vec3",
+              "x": 0,
+              "y": 1,
+              "z": 0
+            },
+            "forward": {
+              "$type": "Vec3",
+              "x": 0,
+              "y": 0,
+              "z": 1
+            },
+            "trans": {
+              "$type": "Vec3",
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "Translate": {
+              "$type": "Vec3",
+              "x": 3.40282347E+38,
+              "y": 0,
+              "z": 0
+            },
+            "Rotation": {
+              "$type": "Vec3",
+              "x": 3.40282347E+38,
+              "y": 0,
+              "z": 0
+            },
+            "Scale": {
+              "$type": "Vec3",
+              "x": 3.40282347E+38,
+              "y": 0,
+              "z": 0
+            }
+          },
+          "Blueprint": {
+            "$external": "ContentShared/global/DSub/InGame/Common/SchemChan/EnvironmentData_Write",
+            "file_guid": "d495c463-ff19-4876-8563-f86631641f58",
+            "class_guid": "f5dc5cf1-c795-48e2-b3e4-d78782dc0891"
+          },
+          "PerInstanceOverrides": [],
+          "Template": null,
+          "ObjectVariation": null,
+          "RenderingOverrides": {
+            "$type": "RenderingOverrides",
+            "ShadowEnable": "BoolOverride_Inherit",
+            "SunShadowEnable": "BoolOverride_Inherit",
+            "LocalShadowEnable": "BoolOverride_Inherit",
+            "DynamicReflectionEnable": "BoolOverride_Inherit",
+            "StaticReflectionEnable": "BoolOverride_Inherit",
+            "PlanarShadowEnable": "BoolOverride_Inherit",
+            "DistantShadowCacheEnable": "BoolOverride_Inherit",
+            "RaytraceEnable": "BoolOverride_Inherit",
+            "RaytraceForceVisibleEnable": "BoolOverride_Inherit"
+          },
+          "RadiosityTypeOverride": "RadiosityTypeOverride_None",
+          "GibsModeOverride": "GibsModeOverride_Auto",
+          "ObjectSubVariation": 0,
+          "ProbeTargetDensity": "ProbeTargetDensity_Auto",
+          "StreamRealm": "StreamRealm_None",
+          "LightmapResolutionScale": 1,
+          "ScaleLightmapUVsWithInstanceSize": true,
+          "SecondaryLane": false,
+          "Excluded": false,
+          "Flags": 37348168,
+          "__Id": "LogicPrefabReferenceObjectData",
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 3,
+            "IsExported": false
+          }
+        },
+        {
+          "$type": "LogicPrefabReferenceObjectData",
+          "$guid": "00000000-0000-0000-0000-000000000006",
+          "LocalPlayerId": "LocalPlayerId_Invalid",
+          "SubRealm": "SubRealm_All",
+          "BlueprintTransform": {
+            "$type": "LinearTransform",
+            "right": {
+              "$type": "Vec3",
+              "x": 1,
+              "y": 0,
+              "z": 0
+            },
+            "up": {
+              "$type": "Vec3",
+              "x": 0,
+              "y": 1,
+              "z": 0
+            },
+            "forward": {
+              "$type": "Vec3",
+              "x": 0,
+              "y": 0,
+              "z": 1
+            },
+            "trans": {
+              "$type": "Vec3",
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "Translate": {
+              "$type": "Vec3",
+              "x": 3.40282347E+38,
+              "y": 0,
+              "z": 0
+            },
+            "Rotation": {
+              "$type": "Vec3",
+              "x": 3.40282347E+38,
+              "y": 0,
+              "z": 0
+            },
+            "Scale": {
+              "$type": "Vec3",
+              "x": 3.40282347E+38,
+              "y": 0,
+              "z": 0
+            }
+          },
+          "Blueprint": {
+            "$external": "global/Logic/InGame/UI/MovieQuality_Prefab",
+            "file_guid": "2ecaa325-421b-11f0-ba4e-8ca4e9e8901e",
+            "class_guid": "0e467bc1-113a-0390-a418-afa035c308c4"
+          },
+          "PerInstanceOverrides": [],
+          "Template": null,
+          "ObjectVariation": null,
+          "RenderingOverrides": {
+            "$type": "RenderingOverrides",
+            "ShadowEnable": "BoolOverride_Inherit",
+            "SunShadowEnable": "BoolOverride_Inherit",
+            "LocalShadowEnable": "BoolOverride_Inherit",
+            "DynamicReflectionEnable": "BoolOverride_Inherit",
+            "StaticReflectionEnable": "BoolOverride_Inherit",
+            "PlanarShadowEnable": "BoolOverride_Inherit",
+            "DistantShadowCacheEnable": "BoolOverride_Inherit",
+            "RaytraceEnable": "BoolOverride_Inherit",
+            "RaytraceForceVisibleEnable": "BoolOverride_Inherit"
+          },
+          "RadiosityTypeOverride": "RadiosityTypeOverride_None",
+          "GibsModeOverride": "GibsModeOverride_Auto",
+          "ObjectSubVariation": 0,
+          "ProbeTargetDensity": "ProbeTargetDensity_Auto",
+          "StreamRealm": "StreamRealm_None",
+          "LightmapResolutionScale": 1,
+          "ScaleLightmapUVsWithInstanceSize": true,
+          "SecondaryLane": false,
+          "Excluded": false,
+          "Flags": 171420269,
+          "__Id": "LogicPrefabReferenceObjectData",
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 6,
+            "IsExported": false
+          }
+        },
+        {
+          "$type": "StringEntityData",
+          "$guid": "00000000-0000-0000-0000-000000000007",
+          "DefaultString": "WipeReplay_SN_In",
+          "Realm": "Realm_Client",
+          "Flags": 1090148,
+          "__Id": "StringEntityData",
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 7,
+            "IsExported": false
+          }
+        },
+        {
+          "$type": "FloatEntityData",
+          "$guid": "00000000-0000-0000-0000-000000000008",
+          "In": 0,
+          "Realm": "Realm_Client",
+          "DefaultValue": 2,
+          "IncDecValue": 1,
+          "Flags": 26969331,
+          "__Id": "FloatEntityData",
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 8,
+            "IsExported": false
+          }
+        }
+      ],
+      "Width": 2560,
+      "Height": 1440,
+      "FitHeightToContent": false,
+      "FitWidthToContent": false,
+      "WidgetVisible": true,
+      "Flags": 169125703,
+      "__Id": "RimeWidgetEntityData",
+      "__InstanceGuid": {
+        "$type": "AssetClassGuid",
+        "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+        "InternalId": 1,
+        "IsExported": false
+      }
+    },
+    "Objects": [],
+    "ClientSchematics": null,
+    "ServerSchematics": null,
+    "SchematicsBusFieldOffset": {
+      "$type": "SchematicsFieldOffset",
+      "OffsetOrHash": 65535
+    },
+    "EventConnections": [
+      {
+        "$type": "EventConnection",
+        "Source": {
+          "$ref": "Object.Components[0]"
+        },
+        "Target": {
+          "$ref": "Object.Components[1]"
+        },
+        "TargetType": "EventConnectionTargetType_Client",
+        "TargetEvent": {
+          "$type": "EventSpec",
+          "Id": 555465445,
+          "Name": "0x211bbae5"
+        },
+        "SourceEvent": {
+          "$type": "EventSpec",
+          "Id": 129841784,
+          "Name": "0x07bd3a78"
+        }
+      },
+      {
+        "$type": "EventConnection",
+        "Source": {
+          "$ref": "Object.Layers[0].Elements[0]"
+        },
+        "Target": {
+          "$ref": "Object.Components[0]"
+        },
+        "TargetType": "EventConnectionTargetType_Client",
+        "TargetEvent": {
+          "$type": "EventSpec",
+          "Id": 2089460481,
+          "Name": "0x7c8aa301"
+        },
+        "SourceEvent": {
+          "$type": "EventSpec",
+          "Id": -1193365339,
+          "Name": "0xb8deb0a5"
+        }
+      },
+      {
+        "$type": "EventConnection",
+        "Source": {
+          "$ref": "Object.Components[0]"
+        },
+        "Target": {
+          "$type": "InterfaceDescriptorData",
+          "$guid": "00000000-0000-0000-0000-000000000005",
+          "OutputLinks": [],
+          "InputEvents": [
+            {
+              "$type": "DynamicEvent",
+              "Id": 2089460481,
+              "Name": "0x7c8aa301"
+            }
+          ],
+          "OutputEvents": [
+            {
+              "$type": "DynamicEvent",
+              "Id": -1231091820,
+              "Name": "0xb69f0794"
+            }
+          ],
+          "InputLinks": [],
+          "__Id": "InterfaceDescriptorData",
+          "Fields": [
+            {
+              "$type": "DataField",
+              "BoxedValue": {
+                "$BoxedValueRef": "BoxedValueRef '(null)'",
+                "value": null
+              },
+              "ValueType": {
+                "$type": "TypeInfoRef",
+                "Asset": null,
+                "TypeInfo": {
+                  "$TypeRef": "TypeRef 'Float32'"
+                }
+              },
+              "AccessType": "FieldAccessType_Source",
+              "Id": 1828507227,
+              "ValueTypeIsArray": false,
+              "Name": "0x6cfcce5b"
+            }
+          ],
+          "__InstanceGuid": {
+            "$type": "AssetClassGuid",
+            "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+            "InternalId": 5,
+            "IsExported": false
+          }
+        },
+        "TargetType": "EventConnectionTargetType_Client",
+        "TargetEvent": {
+          "$type": "EventSpec",
+          "Id": -1231091820,
+          "Name": "0xb69f0794"
+        },
+        "SourceEvent": {
+          "$type": "EventSpec",
+          "Id": 129841784,
+          "Name": "0x07bd3a78"
+        }
+      },
+      {
+        "$type": "EventConnection",
+        "Source": {
+          "$ref": "EventConnections[2].Target"
+        },
+        "Target": {
+          "$ref": "Object.Components[2]"
+        },
+        "TargetType": "EventConnectionTargetType_Client",
+        "TargetEvent": {
+          "$type": "EventSpec",
+          "Id": -567682269,
+          "Name": "0xde29db23"
+        },
+        "SourceEvent": {
+          "$type": "EventSpec",
+          "Id": 2089460481,
+          "Name": "0x7c8aa301"
+        }
+      },
+      {
+        "$type": "EventConnection",
+        "Source": {
+          "$ref": "Object.Components[2]"
+        },
+        "Target": {
+          "$ref": "Object.Layers[0].Elements[0]"
+        },
+        "TargetType": "EventConnectionTargetType_Client",
+        "TargetEvent": {
+          "$type": "EventSpec",
+          "Id": 2089460481,
+          "Name": "0x7c8aa301"
+        },
+        "SourceEvent": {
+          "$type": "EventSpec",
+          "Id": 1667638187,
+          "Name": "0x636623ab"
+        }
+      }
+    ],
+    "Interface": {
+      "$ref": "EventConnections[2].Target"
+    },
+    "PropertyConnections": [
+      {
+        "$type": "PropertyConnection",
+        "Source": {
+          "$ref": "Object.Components[3]"
+        },
+        "Target": {
+          "$ref": "Object.Components[2]"
+        },
+        "Flags": 18,
+        "TargetFieldId": 1134474212,
+        "SourceFieldId": -974853808,
+        "SourceField": "0xc5e4e950",
+        "TargetField": "0x439eb3e4"
+      },
+      {
+        "$type": "PropertyConnection",
+        "Source": {
+          "$ref": "Object.Components[2]"
+        },
+        "Target": {
+          "$ref": "Object.Layers[0].Elements[0]"
+        },
+        "Flags": 2,
+        "TargetFieldId": 210030653,
+        "SourceFieldId": 210030653,
+        "SourceField": "0x0c84d03d",
+        "TargetField": "0x0c84d03d"
+      },
+      {
+        "$type": "PropertyConnection",
+        "Source": {
+          "$ref": "Object.Components[4]"
+        },
+        "Target": {
+          "$ref": "EventConnections[2].Target"
+        },
+        "Flags": 18,
+        "TargetFieldId": 1828507227,
+        "SourceFieldId": 225375086,
+        "SourceField": "0x0d6ef36e",
+        "TargetField": "0x6cfcce5b"
+      }
+    ],
+    "LinkConnections": [],
+    "Flags": 2,
+    "__Id": "RimeWidgetBlueprint",
+    "Name": "content/broadcastgraphics/mograph/LogoID/LogoID_MH_Widget",
+    "__InstanceGuid": {
+      "$type": "AssetClassGuid",
+      "ExportedGuid": "786b6af4-c877-467e-ab27-ea29ffd5d2a0",
+      "InternalId": 0,
+      "IsExported": true
+    }
+  }
+}

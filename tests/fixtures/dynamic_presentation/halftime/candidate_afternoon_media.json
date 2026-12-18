@@ -1,0 +1,960 @@
+{
+  "schema_version": 1,
+  "track": "dyn-pres-halftime (M-6136)",
+  "scope": "Candidate owned-mod afternoon halftime/replay/skip media identities and graph-patch receipts (offline research candidate; U2 owns the 28-asset media rows; U3 owns the widget graph/clone specs on top of U2).",
+  "source_evidence": {
+    "capture_metadata": "verify_output/dynamic_presentation/2026-11-01/r5/afternoon_media_trace/capture_{cbs,fox}/verified_media.json",
+    "retained_probe_projects": "C:/Madden27Modding/MuHolidayTrace/EventHub/{AfternoonHalftimeProbe,AfternoonReplayProbe,HalftimeOneShotProbe}",
+    "v0_41_widget_readback": {
+      "fixture": "tests/fixtures/dynamic_presentation/halftime/v041_widget.json",
+      "sha256": "9a21d4524142c9af52e201ecae49c4a1c7946fab1d245f9cf776c96cb39b5ccc",
+      "source_artifact": "data/mod_builds/halftime_outro_marker/work/baseline_widget.json"
+    },
+    "v0_42_logoid_marker_readback": {
+      "fixture": "tests/fixtures/dynamic_presentation/halftime/v042_logoid_marker_widget.json",
+      "sha256": "6d986cc0bfcc2560b9d1a72aeea466646af941ee8a4388064d74d07a3e8225aa",
+      "source_artifact": "data/mod_builds/halftime_route_marker/work/readback.json"
+    },
+    "native_widget_readback": {
+      "fixture": "tests/fixtures/dynamic_presentation/halftime/native_widget_008.json",
+      "sha256": "0cfbabf5e202a557e0f003c7e25e0b20af3f21755af2f9c580ad855fa1421f3d",
+      "source_artifact": "HalftimeRoutingTrace/008.json (dump of the stock Bumper_HalftimeReport_Widget)"
+    },
+    "conference_map": "tools/mmc_harness/research/dynamic_presentation_conference_map.json"
+  },
+  "channel_contracts": {
+    "legacy_research_channel": {
+      "asset": "mu/research/cbs-banner-network-channel",
+      "file_guid": "47b01580-892d-465b-8f69-49e603ba0f1c",
+      "class_guid": "ca80c7e1-de66-4ad6-89a5-8ba112bc1c35",
+      "values": {
+        "0": "Fox",
+        "1": "Cbs"
+      },
+      "used_by_v0_37_replay_widgets": true,
+      "used_by_v0_41_halftime_widget": false,
+      "used_by_owned_build1_mod": false
+    },
+    "owned_build1_channel": {
+      "owned_asset": "mu/presentation/shared/network-channel",
+      "values": {
+        "Native_or_default": 0,
+        "Cbs": 1,
+        "Fox": 2
+      },
+      "unknown_policy": "default/Case 0 -> Native (stock MH); never a branded fallback",
+      "publisher": "owned ScoreHudWrapper away-conference decision for ScoreHud_Standard",
+      "consumer_switch": "Cases [1,2]; Case 1 -> Cbs, Case 2 -> Fox, Default/Case 0 -> Native",
+      "bundle_requirement": "include the wrapper/consumer bundles (v0.29 channel rules)"
+    }
+  },
+  "registry": {
+    "resource": "content/FMV/high_movies_brt",
+    "res_rid": "5c7e0e7b8cf26f2d",
+    "res_type": "BundleRefTable",
+    "rule": "existing_bundle_alias_only",
+    "no_new_bundle": true,
+    "alias_count": 18,
+    "lookup_key_count": 36,
+    "lookup_hash_algorithm": "Frosty HashString64 FNV-1 64-bit lowercase: key = fnv1_64(dest_asset) and fnv1_64(lower(alias)+\"_high\")",
+    "stock_lookup_keys_preserved": 710,
+    "key_formula_cross_check": "matches all 24 halftime + 8 replay alias keys in Afternoon{Replay,Halftime}Probe/export_receipt.json"
+  },
+  "movie_aliases": [
+    {
+      "alias": "Bumper_HalftimeReport_MuCBS_Dusk02_Loop",
+      "group": "halftime",
+      "network": "cbs",
+      "variant": "02_loop",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mucbs_dusk02_loop_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_dusk02_loop_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "ec8ae65112b7e59ef07a09ff3d81506e6ee74f06",
+        "chunk_guid": "05158538-acb4-2f6e-22a6-e49ab97abcfc",
+        "chunk_sha1": "1879f5a62575b7257c6f7364ab0473ac222d4a7b",
+        "payload_bytes": 902436,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuCBS_Dusk02_Loop.mkv",
+        "sha256": "99499f7685234394a91929f6adeb337473f7c38326dde91d21a04089abe06e02",
+        "bytes": 902436
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mucbs_dusk02_loop_high",
+        "new_chunk_guid": "2ffe1821-2e9b-5101-ae79-fef583957b8f",
+        "old_chunk_guid": "05158538-acb4-2f6e-22a6-e49ab97abcfc",
+        "new_file_guid": "38207716-b284-557f-aa25-bbadab218a9e",
+        "new_root_guid": "269af1e7-7b3e-5877-bc18-020577c28ac5"
+      },
+      "registry_lookup_keys": [
+        "2879efadecfe6130",
+        "c67ddf559afae696"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuCBS_Day03_Outro",
+      "group": "halftime",
+      "network": "cbs",
+      "variant": "03_outro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mucbs_day03_outro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_day03_outro_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "191dbd273c34ad404cf384118942512261c00ce0",
+        "chunk_guid": "1ec1885e-6609-d4c4-02e5-231935543fbc",
+        "chunk_sha1": "ef20ee5b3204fb8dabef1b7cfbe144b9b81481ef",
+        "payload_bytes": 1881747,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuCBS_Day03_Outro.mkv",
+        "sha256": "b07fee1457fda05e395887e3668ee6288097edd6bbc05c38d8ac57b129ff64dd",
+        "bytes": 1881747
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mucbs_day03_outro_high",
+        "new_chunk_guid": "6f266c56-06f9-5650-9a5e-a7c5b9bc4aff",
+        "old_chunk_guid": "1ec1885e-6609-d4c4-02e5-231935543fbc",
+        "new_file_guid": "7cd56845-e7c8-560f-af41-09a232b56f9b",
+        "new_root_guid": "73eafaa7-f48f-5be9-ace3-b63dde7b9f5c"
+      },
+      "registry_lookup_keys": [
+        "639aadb3ca1b3d21",
+        "86db2ebd3eb002ab"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuCBS_Dusk03_Outro",
+      "group": "halftime",
+      "network": "cbs",
+      "variant": "03_outro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mucbs_dusk03_outro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_dusk03_outro_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "bd0d265dd58aca5f0408a99f768eb7ed12e3fd05",
+        "chunk_guid": "2b945c29-8a30-df67-c689-0a6ce6ef9860",
+        "chunk_sha1": "ef20ee5b3204fb8dabef1b7cfbe144b9b81481ef",
+        "payload_bytes": 1881747,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuCBS_Dusk03_Outro.mkv",
+        "sha256": "b07fee1457fda05e395887e3668ee6288097edd6bbc05c38d8ac57b129ff64dd",
+        "bytes": 1881747
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mucbs_dusk03_outro_high",
+        "new_chunk_guid": "fa7bd7f7-f43b-5b94-bb4e-807d7e560a84",
+        "old_chunk_guid": "2b945c29-8a30-df67-c689-0a6ce6ef9860",
+        "new_file_guid": "e7e00b0f-0eb7-5e70-9eeb-79880a3d8865",
+        "new_root_guid": "4216c36f-7e24-5590-bfa0-52fdb2f641db"
+      },
+      "registry_lookup_keys": [
+        "1a2a041f31f1e0a0",
+        "86bc3132a4a53146"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuCBS_Day02_Loop",
+      "group": "halftime",
+      "network": "cbs",
+      "variant": "02_loop",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mucbs_day02_loop_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_day02_loop_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "07777521da969a069fba437daea402b80ce66111",
+        "chunk_guid": "b3c79cf5-f2d1-923b-d88e-d477ae41144c",
+        "chunk_sha1": "1879f5a62575b7257c6f7364ab0473ac222d4a7b",
+        "payload_bytes": 902436,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuCBS_Day02_Loop.mkv",
+        "sha256": "99499f7685234394a91929f6adeb337473f7c38326dde91d21a04089abe06e02",
+        "bytes": 902436
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mucbs_day02_loop_high",
+        "new_chunk_guid": "e5f53ed7-f45f-5b0f-872a-4599ef319d44",
+        "old_chunk_guid": "b3c79cf5-f2d1-923b-d88e-d477ae41144c",
+        "new_file_guid": "b320a8ae-a4ad-5bce-ae5e-b8fa6dfb6cd8",
+        "new_root_guid": "cb9362d5-4c13-5037-ab95-12fd4b8176c8"
+      },
+      "registry_lookup_keys": [
+        "059e45d89b5abd3b",
+        "8cdaf6ff56581955"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuCBS_Day01_Intro",
+      "group": "halftime",
+      "network": "cbs",
+      "variant": "01_intro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mucbs_day01_intro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_day01_intro_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "ae871fa017c2befd375ff40b708ee4d68aa8940f",
+        "chunk_guid": "e6716a74-d85e-a2b5-a429-08c7d9fc45f4",
+        "chunk_sha1": "d2369f585d4c154ee6b2434528489d1ba46fe538",
+        "payload_bytes": 4938306,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuCBS_Day01_Intro.mkv",
+        "sha256": "7d6cdf9353e7a800f183df498f14938e98da6c690f1ce85d15f0c24c341f515d",
+        "bytes": 4938306
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mucbs_day01_intro_high",
+        "new_chunk_guid": "396fd9d0-dad4-54a0-b31d-c2f0839bca2a",
+        "old_chunk_guid": "e6716a74-d85e-a2b5-a429-08c7d9fc45f4",
+        "new_file_guid": "adb1ba7b-492d-56d6-a064-8cdff86dde01",
+        "new_root_guid": "92ca3aaf-4ba9-5384-95d7-da9529015114"
+      },
+      "registry_lookup_keys": [
+        "9904986fa212313a",
+        "f5b7757b9d5111d8"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuCBS_Dusk01_Intro",
+      "group": "halftime",
+      "network": "cbs",
+      "variant": "01_intro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mucbs_dusk01_intro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_dusk01_intro_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "4248b18ad39868cb39f1fdb4d814776be67d2f56",
+        "chunk_guid": "94e5aa21-0cf6-2411-ddbb-056185942a58",
+        "chunk_sha1": "d2369f585d4c154ee6b2434528489d1ba46fe538",
+        "payload_bytes": 4938306,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuCBS_Dusk01_Intro.mkv",
+        "sha256": "7d6cdf9353e7a800f183df498f14938e98da6c690f1ce85d15f0c24c341f515d",
+        "bytes": 4938306
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mucbs_dusk01_intro_high",
+        "new_chunk_guid": "8535e319-2049-5c0b-b123-04e186fc21f8",
+        "old_chunk_guid": "94e5aa21-0cf6-2411-ddbb-056185942a58",
+        "new_file_guid": "008016a7-a32e-512b-87a2-51740a91ee54",
+        "new_root_guid": "9da1da24-413f-57d6-be65-666f7bd07908"
+      },
+      "registry_lookup_keys": [
+        "7eea6a898ad0168b",
+        "123601c0bcdbeef5"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuFOX_Dusk02_Loop",
+      "group": "halftime",
+      "network": "fox",
+      "variant": "02_loop",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mufox_dusk02_loop_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_dusk02_loop_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "cfd02ec15f255883f168a54d7a63bb81fbdf7c18",
+        "chunk_guid": "05158538-acb4-2f6e-22a6-e49ab97abcfc",
+        "chunk_sha1": "b20599d18c8772a6c07f291623d5b5a485c93620",
+        "payload_bytes": 2704914,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuFOX_Dusk02_Loop.mkv",
+        "sha256": "294e53b233e70e534b4310e77d6ec0055753158f9a5eb8be040733b6a4ae6954",
+        "bytes": 2704914
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mufox_dusk02_loop_high",
+        "new_chunk_guid": "dea89d6a-d13a-55b1-9244-2fdec901d849",
+        "old_chunk_guid": "05158538-acb4-2f6e-22a6-e49ab97abcfc",
+        "new_file_guid": "b9075485-d659-5a37-8f30-2b8c469ff784",
+        "new_root_guid": "5ed7532b-34b7-5b76-963c-df8fcf1632d6"
+      },
+      "registry_lookup_keys": [
+        "5b4e7812cb737943",
+        "ca3e2384a2353f2d"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuFOX_Day03_Outro",
+      "group": "halftime",
+      "network": "fox",
+      "variant": "03_outro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mufox_day03_outro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_day03_outro_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "6353933e683f92e67234216721ffa5122ba61567",
+        "chunk_guid": "1ec1885e-6609-d4c4-02e5-231935543fbc",
+        "chunk_sha1": "236dc66807405b34b40094da9613acc0731f4e4b",
+        "payload_bytes": 1430079,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuFOX_Day03_Outro.mkv",
+        "sha256": "23574d068d8866c64eba1de099dcdeaff5c552f70d9435ad9e979dfc6f71b8ca",
+        "bytes": 1430079
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mufox_day03_outro_high",
+        "new_chunk_guid": "44f31ed5-28b7-5143-9d8a-a37334e59783",
+        "old_chunk_guid": "1ec1885e-6609-d4c4-02e5-231935543fbc",
+        "new_file_guid": "a7703e94-4914-5784-b43a-5ed1bfc3670e",
+        "new_root_guid": "0299a4d8-27af-52a7-a9fc-26395ddc551b"
+      },
+      "registry_lookup_keys": [
+        "efa370470ead409a",
+        "edc997254c111438"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuFOX_Dusk03_Outro",
+      "group": "halftime",
+      "network": "fox",
+      "variant": "03_outro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mufox_dusk03_outro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_dusk03_outro_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "fbe8d139d7b7f7832ca09e3ba2db4fb6a91cc9e2",
+        "chunk_guid": "2b945c29-8a30-df67-c689-0a6ce6ef9860",
+        "chunk_sha1": "236dc66807405b34b40094da9613acc0731f4e4b",
+        "payload_bytes": 1430079,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuFOX_Dusk03_Outro.mkv",
+        "sha256": "23574d068d8866c64eba1de099dcdeaff5c552f70d9435ad9e979dfc6f71b8ca",
+        "bytes": 1430079
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mufox_dusk03_outro_high",
+        "new_chunk_guid": "1b95dcd0-1de2-551b-acbb-dbfc4ab0745d",
+        "old_chunk_guid": "2b945c29-8a30-df67-c689-0a6ce6ef9860",
+        "new_file_guid": "82a72329-7f89-5a1b-a8e0-54120fcaaf30",
+        "new_root_guid": "76009824-bc94-5550-9b57-7cff2d4d99f6"
+      },
+      "registry_lookup_keys": [
+        "530c24cb5dd622e9",
+        "b82d12da1fb22ba3"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuFOX_Day02_Loop",
+      "group": "halftime",
+      "network": "fox",
+      "variant": "02_loop",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mufox_day02_loop_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_day02_loop_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "c0513dc685672ab7dbf06ed419958238b69055ec",
+        "chunk_guid": "b3c79cf5-f2d1-923b-d88e-d477ae41144c",
+        "chunk_sha1": "b20599d18c8772a6c07f291623d5b5a485c93620",
+        "payload_bytes": 2704914,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuFOX_Day02_Loop.mkv",
+        "sha256": "294e53b233e70e534b4310e77d6ec0055753158f9a5eb8be040733b6a4ae6954",
+        "bytes": 2704914
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mufox_day02_loop_high",
+        "new_chunk_guid": "60e79a97-7df9-563e-b985-6c54ada1f31c",
+        "old_chunk_guid": "b3c79cf5-f2d1-923b-d88e-d477ae41144c",
+        "new_file_guid": "07f051a0-5966-5ea2-a4d8-1fe36afba4d1",
+        "new_root_guid": "7215c390-6fec-53cd-81e7-b78d88861fc0"
+      },
+      "registry_lookup_keys": [
+        "80e8b5e2bb7c7a1a",
+        "b214b19b3b8d4288"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuFOX_Day01_Intro",
+      "group": "halftime",
+      "network": "fox",
+      "variant": "01_intro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mufox_day01_intro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_day01_intro_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "c92233a0dece697bf7155e7e40355ededef29a37",
+        "chunk_guid": "e6716a74-d85e-a2b5-a429-08c7d9fc45f4",
+        "chunk_sha1": "9fe4add034fab6583fda639c969ef980adeba722",
+        "payload_bytes": 4545518,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuFOX_Day01_Intro.mkv",
+        "sha256": "0a5e1244e4a6b4f606e2a0ed03349847a6b9b04aacc7bb74e4553550194f4eea",
+        "bytes": 4545518
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mufox_day01_intro_high",
+        "new_chunk_guid": "a78dcc84-dbe1-5c79-ba57-7fca4db37a82",
+        "old_chunk_guid": "e6716a74-d85e-a2b5-a429-08c7d9fc45f4",
+        "new_file_guid": "4db328a9-1aea-50bd-b091-b8a2287e5130",
+        "new_root_guid": "d414f0ea-b585-5243-aa10-e98f81174904"
+      },
+      "registry_lookup_keys": [
+        "97101176344b4181",
+        "30d96ddbf9b23f33"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Bumper_HalftimeReport_MuFOX_Dusk01_Intro",
+      "group": "halftime",
+      "network": "fox",
+      "variant": "01_intro",
+      "dest_asset": "content/fmv/ig/high/bumper_halftimereport_mufox_dusk01_intro_high",
+      "stock_asset": "content/fmv/ig/high/bumper_halftimereport_mh_dusk01_intro_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "596e29a5405d488e14732c9876499d251607262e",
+        "chunk_guid": "94e5aa21-0cf6-2411-ddbb-056185942a58",
+        "chunk_sha1": "9fe4add034fab6583fda639c969ef980adeba722",
+        "payload_bytes": 4545518,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonHalftimeProbe\\Bumper_HalftimeReport_MuFOX_Dusk01_Intro.mkv",
+        "sha256": "0a5e1244e4a6b4f606e2a0ed03349847a6b9b04aacc7bb74e4553550194f4eea",
+        "bytes": 4545518
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/bumper_halftimereport_mufox_dusk01_intro_high",
+        "new_chunk_guid": "733d4f2c-1f12-5c42-a8e3-0e8aa40c3ecd",
+        "old_chunk_guid": "94e5aa21-0cf6-2411-ddbb-056185942a58",
+        "new_file_guid": "d836d73f-9b0f-5c9c-87c4-df68f6258d7a",
+        "new_root_guid": "956de734-f8ae-5f7e-90e2-27e48273bb99"
+      },
+      "registry_lookup_keys": [
+        "a0f590cba4ae63d2",
+        "df5dfdaa28d2d460"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "WipeReplay_MuCBS_In",
+      "group": "replay",
+      "network": "cbs",
+      "variant": "In",
+      "dest_asset": "content/fmv/ig/high/wipereplay_mucbs_in_high",
+      "stock_asset": "content/fmv/ig/high/wipereplay_mh_in_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "8f5b4cd6d3ea1dee284e010872422ceb4877593e",
+        "chunk_guid": "b1a9dae5-f5d2-7ca4-c4e0-426676ad7684",
+        "chunk_sha1": "3e822d9728eeca95040c63a9585ea18159600e86",
+        "payload_bytes": 1992925,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonReplayProbe\\WipeReplay_MuCBS_In.mkv",
+        "sha256": "0b5d445c82e482153837689b41b72e30d2c92f51c9bb412c178ababe2a155317",
+        "bytes": 1992925
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/wipereplay_mucbs_in_high",
+        "new_chunk_guid": "a82759f2-4c62-5a73-8c0b-70c5b0dd61b4",
+        "old_chunk_guid": "b1a9dae5-f5d2-7ca4-c4e0-426676ad7684",
+        "new_file_guid": "08cd99f3-e7f6-5a83-9323-c50e86c51f97",
+        "new_root_guid": "149475c5-f8de-5783-86be-39722f9e24f9"
+      },
+      "registry_lookup_keys": [
+        "321ffed549b57eb7",
+        "9859a627641e2b95"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "WipeReplay_MuFOX_In",
+      "group": "replay",
+      "network": "fox",
+      "variant": "In",
+      "dest_asset": "content/fmv/ig/high/wipereplay_mufox_in_high",
+      "stock_asset": "content/fmv/ig/high/wipereplay_mh_in_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "70a8f6df6671de9d128fec30af431b47b710b503",
+        "chunk_guid": "b1a9dae5-f5d2-7ca4-c4e0-426676ad7684",
+        "chunk_sha1": "69ec147e855062e9c8bf4ebcc30201933128b023",
+        "payload_bytes": 4049247,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonReplayProbe\\WipeReplay_MuFOX_In.mkv",
+        "sha256": "8d89c8fc9792a08fd14ead9d293fcdb0e014a0a676da513570890af83dbb8aec",
+        "bytes": 4049247
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/wipereplay_mufox_in_high",
+        "new_chunk_guid": "e837a00e-1300-5ff2-88dd-b0f5cc6449d5",
+        "old_chunk_guid": "b1a9dae5-f5d2-7ca4-c4e0-426676ad7684",
+        "new_file_guid": "caed7c29-35c8-578b-9977-6c80bdc68a8b",
+        "new_root_guid": "7f01097e-5259-5fe1-926c-cbcaf52caece"
+      },
+      "registry_lookup_keys": [
+        "e0ea84ddddaf2fd6",
+        "4bca1e7a8de499d8"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "WipeReplay_MuCBS_Out",
+      "group": "replay",
+      "network": "cbs",
+      "variant": "Out",
+      "dest_asset": "content/fmv/ig/high/wipereplay_mucbs_out_high",
+      "stock_asset": "content/fmv/ig/high/wipereplay_mh_out_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "5e566ebbe83466a3af1f72042a6714347b084c0b",
+        "chunk_guid": "ce85f236-0b8e-81f2-89f7-c9c9adfc64c0",
+        "chunk_sha1": "3e822d9728eeca95040c63a9585ea18159600e86",
+        "payload_bytes": 1992925,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonReplayProbe\\WipeReplay_MuCBS_Out.mkv",
+        "sha256": "0b5d445c82e482153837689b41b72e30d2c92f51c9bb412c178ababe2a155317",
+        "bytes": 1992925
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/wipereplay_mucbs_out_high",
+        "new_chunk_guid": "24aed815-b675-540c-9bc7-84660d252515",
+        "old_chunk_guid": "ce85f236-0b8e-81f2-89f7-c9c9adfc64c0",
+        "new_file_guid": "69e92f9e-9394-501d-a2bf-89a2987374da",
+        "new_root_guid": "a66e195d-c4eb-59d8-82a7-c4bed1251583"
+      },
+      "registry_lookup_keys": [
+        "1d6175ef30652a3a",
+        "ec36dd87cd23e374"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "WipeReplay_MuFOX_Out",
+      "group": "replay",
+      "network": "fox",
+      "variant": "Out",
+      "dest_asset": "content/fmv/ig/high/wipereplay_mufox_out_high",
+      "stock_asset": "content/fmv/ig/high/wipereplay_mh_out_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "9715c6c711d843ee36ea888e8df85cfe47c5901a",
+        "chunk_guid": "ce85f236-0b8e-81f2-89f7-c9c9adfc64c0",
+        "chunk_sha1": "783e9348a8b53fb0bb13ff49482973252a1fcbee",
+        "payload_bytes": 3569248,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonReplayProbe\\WipeReplay_MuFOX_Out.mkv",
+        "sha256": "2f7255e8713b561cc3ec4800bace7fbc083e8b3194dc4917ddb4e87c693c7094",
+        "bytes": 3569248
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/wipereplay_mufox_out_high",
+        "new_chunk_guid": "883b475a-4b73-55ed-aed7-7029f8e7dad3",
+        "old_chunk_guid": "ce85f236-0b8e-81f2-89f7-c9c9adfc64c0",
+        "new_file_guid": "43924150-e8dd-5c3c-beb3-4340e69b7d7b",
+        "new_root_guid": "2be5c76b-82d9-5262-af4a-3374405b0ee4"
+      },
+      "registry_lookup_keys": [
+        "bb6a6dfed080e929",
+        "d151566626197a97"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Logoid_MuCBS",
+      "group": "skip_logoid",
+      "network": "cbs",
+      "variant": "logoid_high",
+      "dest_asset": "content/fmv/ig/high/logoid_mucbs_high",
+      "stock_asset": "content/fmv/ig/high/logoid_mh_high",
+      "source_capture": {
+        "capture": "capture_cbs",
+        "ebx_sha1": "97f4934404a20bf31df182662aa94627c3ad6cd0",
+        "chunk_guid": "7c78e049-5a3e-6c5e-3525-71f42ebd9fac",
+        "chunk_sha1": "d3cd756c215e7af7f78fdda614050e472591812c",
+        "payload_bytes": 2509498,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonMediaTrace\\capture_cbs\\d3cd756c215e7af7f78fdda614050e472591812c.casrecord",
+        "sha256": null,
+        "bytes": null,
+        "note": "WebM/EBML payload inside source-verified chunk casrecord; decode at staging and pin sha256 (expected logical_size payload_bytes)"
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/logoid_mucbs_high",
+        "new_chunk_guid": "5fcb03c1-37fb-58a0-b300-2721e7b12f0d",
+        "old_chunk_guid": "7c78e049-5a3e-6c5e-3525-71f42ebd9fac",
+        "new_file_guid": "79cc47ce-e65d-5f5c-802f-6965c0160c50",
+        "new_root_guid": "42c828a1-684a-5d77-bbfa-ba3d172bbe1c"
+      },
+      "registry_lookup_keys": [
+        "d198c9fc5b8d3d93",
+        "9432717638653c81"
+      ],
+      "registry_keys_in_stock": false
+    },
+    {
+      "alias": "Logoid_MuFOX",
+      "group": "skip_logoid",
+      "network": "fox",
+      "variant": "logoid_high",
+      "dest_asset": "content/fmv/ig/high/logoid_mufox_high",
+      "stock_asset": "content/fmv/ig/high/logoid_mh_high",
+      "source_capture": {
+        "capture": "capture_fox",
+        "ebx_sha1": "a3466f9f438620df2d1ada16f84fb139226cff7a",
+        "chunk_guid": "7c78e049-5a3e-6c5e-3525-71f42ebd9fac",
+        "chunk_sha1": "3187af244e0bf89a6a441d03b78362a72ef0a93f",
+        "payload_bytes": 2804963,
+        "chunk_guid_offset": 120
+      },
+      "staged_payload": {
+        "windows_path": "C:\\Madden27Modding\\MuHolidayTrace\\EventHub\\AfternoonMediaTrace\\capture_fox\\3187af244e0bf89a6a441d03b78362a72ef0a93f.casrecord",
+        "sha256": null,
+        "bytes": null,
+        "note": "WebM/EBML payload inside source-verified chunk casrecord; decode at staging and pin sha256 (expected logical_size payload_bytes)"
+      },
+      "clone_identity": {
+        "new_asset_name": "content/fmv/ig/high/logoid_mufox_high",
+        "new_chunk_guid": "50dc9805-602e-5c92-a409-587fa86318bb",
+        "old_chunk_guid": "7c78e049-5a3e-6c5e-3525-71f42ebd9fac",
+        "new_file_guid": "c05f9a0d-b325-5a3e-99ec-c1ce869c1e76",
+        "new_root_guid": "641274e7-5825-53fe-8f5e-beae542e09bc"
+      },
+      "registry_lookup_keys": [
+        "1700190576ed7ec4",
+        "0fc21bfd29cb1e96"
+      ],
+      "registry_keys_in_stock": false
+    }
+  ],
+  "widget_targets": {
+    "halftime_widget": {
+      "asset": "content/broadcastgraphics/mograph/bumper_halftimereport/bumper_halftimereport_widget",
+      "bundle_ids": [
+        58170
+      ],
+      "v0_41_readback_components": 64,
+      "v0_41_event_connections": 129,
+      "v0_41_property_connections": 76,
+      "builders": {
+        "intro": 32,
+        "loop": 31,
+        "outro": 30
+      },
+      "shared_movie_selector": 62,
+      "network_selector": 59,
+      "away_switch": 58,
+      "one_shot_gate": 63,
+      "intro_ready_gate": 22,
+      "outro_prefab": 24,
+      "outro_selector": 40,
+      "outro_gate_chain": [
+        25,
+        29,
+        40,
+        30,
+        24
+      ]
+    },
+    "replay_in_widget": {
+      "asset": "content/broadcastgraphics/mograph/WipeReplay_In/WipeReplay_In_MH_Widget",
+      "stock_tokens": [
+        "WipeReplay_MH_In"
+      ],
+      "v0_37_routes": {
+        "Default": "Native",
+        "Case 0": "Fox",
+        "Case 1": "Cbs"
+      },
+      "owned_build1_note": "must read the owned channel (legacy research channel absent from Build 1); route Case 1 -> Cbs, Case 2 -> Fox, Default -> Native"
+    },
+    "replay_out_widget": {
+      "asset": "content/broadcastgraphics/mograph/WipeReplay_Out/WipeReplay_Out_MH_Widget",
+      "stock_tokens": [
+        "WipeReplay_MH_Out"
+      ],
+      "v0_37_routes": {
+        "Default": "Native",
+        "Case 0": "Fox",
+        "Case 1": "Cbs"
+      },
+      "owned_build1_note": "same owned-channel selector as replay-in"
+    },
+    "logoid_widget": {
+      "asset": "content/broadcastgraphics/mograph/LogoID/LogoID_MH_Widget",
+      "bundle_ids": [
+        58185,
+        58188
+      ],
+      "v0_42_marker_readback_components": 5,
+      "base_constant": "LogoID_MH",
+      "candidate_tokens": {
+        "Native": "LogoID_MH",
+        "Cbs": "Logoid_MuCBS",
+        "Fox": "Logoid_MuFOX"
+      },
+      "prefab_component": 2,
+      "movie_name_field": "0x439eb3e4",
+      "called_by": "SkipTransition -> common/LogoID_LP (also observed at initial game loading in v0.42 run)"
+    }
+  },
+  "candidate_patch_receipts": {
+    "halftime_patch_legacy": {
+      "channel_mapping": "legacy",
+      "channel_ref": {
+        "$external": "mu/research/cbs-banner-network-channel",
+        "file_guid": "47b01580-892d-465b-8f69-49e603ba0f1c",
+        "class_guid": "ca80c7e1-de66-4ad6-89a5-8ba112bc1c35"
+      },
+      "reader_component": 64,
+      "switch_component": 65,
+      "selector_component": 59,
+      "shared_movie_selector_component": 62,
+      "route_table": {
+        "Case 0": "Fox",
+        "Case 1": "Cbs",
+        "Default": "Native"
+      },
+      "cases": [
+        0,
+        1
+      ],
+      "components": 66,
+      "event_connections": 96,
+      "property_connections": 77,
+      "intro_load_source": 22,
+      "builders_from_selector_62": [
+        30,
+        31,
+        32
+      ],
+      "old_teams_switch_58_events_removed": true,
+      "old_gate_63_events_removed": true,
+      "patched_graph_sha256": "70ce6dba4121a7ac40937b0564f1f0d591edd380d537c013f612b9712b06c811",
+      "patched_sha256": "394e8fd72b4d077861ba91df21b35bd86f7d22210647a88298233a229b9c87d8",
+      "removed_event_count": 37,
+      "added_component_indices": [
+        64,
+        65
+      ]
+    },
+    "logoid_patch_legacy": {
+      "channel_mapping": "legacy",
+      "channel_ref": {
+        "$external": "mu/research/cbs-banner-network-channel",
+        "file_guid": "47b01580-892d-465b-8f69-49e603ba0f1c",
+        "class_guid": "ca80c7e1-de66-4ad6-89a5-8ba112bc1c35"
+      },
+      "reader_component": 5,
+      "switch_component": 6,
+      "selector_component": 7,
+      "tokens": {
+        "Native": "LogoID_MH",
+        "Cbs": "Logoid_MuCBS",
+        "Fox": "Logoid_MuFOX"
+      },
+      "route_table": {
+        "Case 0": "Fox",
+        "Case 1": "Cbs",
+        "Default": "Native"
+      },
+      "cases": [
+        0,
+        1
+      ],
+      "components": 10,
+      "events": 8,
+      "props": 7,
+      "patched_graph_sha256": "285fe4b30af467cf40b061005d4967e07d1c7112aba2f400fcad9ec129ffde4d",
+      "patched_sha256": "a66b80ba4329fba5032854371d23fb7ac1e945ec5e5525149b421cb35ac878de"
+    },
+    "halftime_patch_owned_mapping": {
+      "patched_sha256": "699acc67f806db700e0f540337bafd2254621c45f62ff74c4915c8ea5bb71c6d",
+      "patched_graph_sha256": "fe19daa3ea950a146741c0e29f30f59503705776bbc3426271815e974ce3a65e",
+      "cases": [
+        1,
+        2
+      ],
+      "route_table": {
+        "Case 1": "Cbs",
+        "Case 2": "Fox",
+        "Default": "Native"
+      },
+      "components": 66,
+      "event_connections": 96,
+      "property_connections": 77
+    },
+    "logoid_patch_owned_mapping": {
+      "patched_sha256": "cac261508c6e935e3b529e5e86a4efa431b6bf6a039b0832ce7df313f191dde0",
+      "patched_graph_sha256": "44df360f9aa628a45065b6555b0c593c54833cfafb4b67ca797861aa7e1d172e",
+      "cases": [
+        1,
+        2
+      ],
+      "route_table": {
+        "Case 1": "Cbs",
+        "Case 2": "Fox",
+        "Default": "Native"
+      },
+      "components": 10,
+      "events": 8,
+      "props": 7
+    },
+    "v041_analysis": {
+      "components": 64,
+      "event_connections": 129,
+      "property_connections": 76,
+      "builder_network_sources": {
+        "30": [
+          62
+        ],
+        "31": [
+          62
+        ],
+        "32": [
+          62
+        ]
+      },
+      "selector62_mh_source": [
+        59
+      ],
+      "switch_routes": {
+        "DefaultNativeId(-960509940)": "Fox",
+        "Case 0": "Native",
+        "Case 1": "Fox",
+        "Case 2": "Cbs",
+        "Case 3": "Cbs",
+        "Case 4": "Cbs",
+        "Case 5": "Cbs",
+        "Case 6": "Fox",
+        "Case 7": "Fox",
+        "Case 8": "Cbs",
+        "Case 9": "Cbs",
+        "Case 10": "Cbs",
+        "Case 11": "Fox",
+        "Case 12": "Cbs",
+        "Case 13": "Fox",
+        "Case 14": "Fox",
+        "Case 15": "Fox",
+        "Case 16": "Fox",
+        "Case 17": "Cbs",
+        "Case 18": "Cbs",
+        "Case 19": "Fox",
+        "Case 20": "Fox",
+        "Case 21": "Fox",
+        "Case 22": "Cbs",
+        "Case 23": "Cbs",
+        "Case 24": "Fox",
+        "Case 25": "Cbs",
+        "Case 26": "Fox",
+        "Case 27": "Fox",
+        "Case 28": "Fox",
+        "Case 29": "Cbs",
+        "Case 30": "Cbs",
+        "Case 31": "Fox",
+        "Case 32": "Cbs"
+      },
+      "case_counts": {
+        "Native": 1,
+        "Cbs": 16,
+        "Fox": 16
+      },
+      "cbs_cases": [
+        2,
+        3,
+        4,
+        5,
+        8,
+        9,
+        10,
+        12,
+        17,
+        18,
+        22,
+        23,
+        25,
+        29,
+        30,
+        32
+      ],
+      "fox_cases": [
+        1,
+        6,
+        7,
+        11,
+        13,
+        14,
+        15,
+        16,
+        19,
+        20,
+        21,
+        24,
+        26,
+        27,
+        28,
+        31
+      ],
+      "default_route": "Fox",
+      "unmatched_default_key": "DefaultNativeId(-960509940)",
+      "switch_auto_triggers": {
+        "TriggerOnStart": false,
+        "TriggerOnPropertyChange": false
+      },
+      "intro_load": {
+        "source": 59,
+        "source_event": "OnSelected",
+        "target": 12,
+        "target_event": "0xde29db23"
+      },
+      "outro_builder": 30,
+      "single_shared_selector": 62,
+      "outro_gate_chain": [
+        25,
+        29,
+        40,
+        30,
+        24
+      ]
+    }
+  },
+  "pitfalls_recorded": [
+    "v0.41 away-team switch default/unmatched route targets Fox, not Native (the 34 copied native matchup events: Case 0 -> Native, 16 AFC ids -> Cbs, 16 NFC ids -> Fox, unmatched default -> Fox); an unready/unknown id can therefore select a branded network.",
+    "v0.41 one-shot gate 63 is per widget instance; each instance latches its own MatchLifeDataChannel_Team_reader DBTeamId sample once. A preloaded/reused/second native report instance can disagree with the HUD decision; the observed same-game FOX replay-out wipe proves the shared HUD channel was already FOX while a report instance produced a CBS outro.",
+    "v0.42 LogoID_MH_Widget marker (WipeReplay_SN_In) plays during initial game loading as well as being the skip-route widget; routing the loading transition must default to Native when the network decision is not available.",
+    "v0.37 replay widgets depend on mu/research/cbs-banner-network-channel; P1 Build 1 has no research assets and replaces ScoreHudWrapper with hud-conference-route, so the owned build needs its own channel publisher/reader wiring.",
+    "TNF halftime_p/halftimeshow_p source-applied RES bytes are not retained; the v2.3 source header lists both absent overrides. Recovery needs a fresh isolated TNF-only applied capture (or an explicit recorded stock-fallback gap).",
+    "high_movies_brt is an existing BundleRefTable resource merged by alias; never create a new *_high_movies_brt bundle (v0.34 crash at 0x1fbe8d7)."
+  ]
+}
