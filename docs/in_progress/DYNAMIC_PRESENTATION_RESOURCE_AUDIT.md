@@ -108,7 +108,7 @@ This audit does not authorize or perform those implementation changes.
 
 ## Afternoon presentation, team logos and music add-ons
 
-The original five-source ledger omitted these six separate packages. The expanded comparison covers all 2,175 non-embedded source rows against the v0.29 probe and the two v0.3 branding mods, in priority order. It compares resource identity, declared payload SHA-1 and relevant metadata. It also looks for identical payload hashes under other identities. These figures are separate from the v0.28 baseline ledger.
+The original five-source ledger omitted these six separate packages. The expanded comparison covers all 2,425 non-embedded source rows against the v0.29 probe and the two v0.3 branding mods, in priority order. It compares resource identity, declared payload SHA-1 and relevant metadata. It also looks for identical payload hashes under other identities. These figures are separate from the v0.28 baseline ledger.
 
 | Source package | Source rows | Absent at source key | Same key, different payload |
 |---|---:|---:|---:|
@@ -118,7 +118,7 @@ The original five-source ledger omitted these six separate packages. The expande
 | FOX NFL Team Logos v1.4 | 450 | 450 | 0 |
 | Real Broadcast Music CBS/Primetime v1.4 | 430 | 428 | 2 |
 | Real Broadcast Music FOX/Primetime v1.4 | 698 | 696 | 2 |
-| **Total** | **2,175** | **2,167** | **8** |
+| **Total** | **2,425** | **2,417** | **8** |
 
 No source payload hash from these six packages matches the stack at the same or another resource identity. A reconstructed visual may have a different hash, so the overlap records remain distinct from a claim about every visual in game.
 
